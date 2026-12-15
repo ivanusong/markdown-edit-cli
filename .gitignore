@@ -3,3 +3,4 @@
 /web/dist
 .DS_Store
 *.log
+/build.sh
