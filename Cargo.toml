@@ -1,10 +1,10 @@
 [package]
-name = "rex-markdown-edit"
+name = "markdown-edit-cli"
 version = "0.1.0"
 edition = "2021"
-description = "Single-binary live Markdown web editor CLI for Rex remote sessions"
+description = "Single-binary live Markdown web editor CLI & Neovim plugin"
 license = "MIT"
-repository = "https://github.com/ivanusong/rex-markdown-edit"
+repository = "https://github.com/ivanusong/markdown-edit-cli"
 
 [[bin]]
 name = "mde"

@@ -1,5 +1,5 @@
 {
-  "name": "rex-markdown-edit-web",
+  "name": "markdown-edit-cli-web",
   "version": "0.1.0",
   "private": true,
   "type": "module",

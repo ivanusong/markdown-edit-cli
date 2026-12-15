@@ -1,8 +1,8 @@
-# rex-markdown-edit (`mde`)
+# markdown-edit-cli (`mde`)
 
 [English](README.md)
 
-面向 [Rex](https://www.superlogical.com/rex) 远程开发场景的极简单二进制 CLI 工具：通过浏览器打开本地/远端 Markdown 文件，使用 **Rust (`axum`)** + **Milkdown Crepe** 实时所见即所得与源码双模式编辑，并自动同步写回磁盘。
+极简单二进制 Markdown 实时 Web 编辑器 CLI 与 Neovim 插件：通过浏览器打开本地或远端 Markdown 文件，使用 **Rust (`axum`)** + **Milkdown Crepe** 实时所见即所得与源码双模式编辑并自动同步写回磁盘，同时开箱兼容 [Rex](https://www.superlogical.com/rex) 远程转发。
 
 ## 特性
 
@@ -25,11 +25,11 @@ brew install ivanusong/tap/mde
 
 ### 下载预编译二进制（GitHub Releases）
 
-前往 [Releases](https://github.com/ivanusong/rex-markdown-edit/releases) 下载对应平台压缩包并放到 `PATH` 中：
+前往 [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) 下载对应平台压缩包并放到 `PATH` 中：
 
 ```bash
 # 示例（Linux x86_64）
-curl -fsSL https://github.com/ivanusong/rex-markdown-edit/releases/latest/download/mde-x86_64-unknown-linux-gnu.tar.gz \
+curl -fsSL https://github.com/ivanusong/markdown-edit-cli/releases/latest/download/mde-x86_64-unknown-linux-gnu.tar.gz \
   | tar -xz -C ~/.local/bin
 ```
 
@@ -38,8 +38,8 @@ curl -fsSL https://github.com/ivanusong/rex-markdown-edit/releases/latest/downlo
 需要 **Rust** 与 **Bun**：
 
 ```bash
-git clone https://github.com/ivanusong/rex-markdown-edit.git
-cd rex-markdown-edit
+git clone https://github.com/ivanusong/markdown-edit-cli.git
+cd markdown-edit-cli
 cd web && bun install --frozen-lockfile && bun run build && cd ..
 cargo build --release
 cp target/release/mde ~/.local/bin/mde
@@ -95,7 +95,7 @@ close_grace_ms = 500         # 关闭浏览器标签页后自动退出的宽限�
 
 ```lua
 {
-  "ivanusong/rex-markdown-edit",
+  "ivanusong/markdown-edit-cli",
   ft = "markdown",
   cmd = { "MdeOpen", "MdeStop", "MdeToggle" },
   keys = {

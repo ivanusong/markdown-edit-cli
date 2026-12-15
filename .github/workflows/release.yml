@@ -146,27 +146,27 @@ jobs:
           mkdir -p homebrew-tap/Formula
           cat <<EOF > homebrew-tap/Formula/mde.rb
           class Mde < Formula
-            desc "Single-binary live Markdown web editor CLI for Rex remote sessions"
-            homepage "https://github.com/ivanusong/rex-markdown-edit"
+            desc "Single-binary live Markdown web editor CLI & Neovim plugin"
+            homepage "https://github.com/ivanusong/markdown-edit-cli"
             version "${VERSION}"
             license "MIT"
 
             on_macos do
               if Hardware::CPU.arm?
-                url "https://github.com/ivanusong/rex-markdown-edit/releases/download/v#{version}/mde-aarch64-apple-darwin.tar.gz"
+                url "https://github.com/ivanusong/markdown-edit-cli/releases/download/v#{version}/mde-aarch64-apple-darwin.tar.gz"
                 sha256 "${SHA_DARWIN_ARM64}"
               else
-                url "https://github.com/ivanusong/rex-markdown-edit/releases/download/v#{version}/mde-x86_64-apple-darwin.tar.gz"
+                url "https://github.com/ivanusong/markdown-edit-cli/releases/download/v#{version}/mde-x86_64-apple-darwin.tar.gz"
                 sha256 "${SHA_DARWIN_X64}"
               end
             end
 
             on_linux do
               if Hardware::CPU.arm?
-                url "https://github.com/ivanusong/rex-markdown-edit/releases/download/v#{version}/mde-aarch64-unknown-linux-gnu.tar.gz"
+                url "https://github.com/ivanusong/markdown-edit-cli/releases/download/v#{version}/mde-aarch64-unknown-linux-gnu.tar.gz"
                 sha256 "${SHA_LINUX_ARM64}"
               else
-                url "https://github.com/ivanusong/rex-markdown-edit/releases/download/v#{version}/mde-x86_64-unknown-linux-gnu.tar.gz"
+                url "https://github.com/ivanusong/markdown-edit-cli/releases/download/v#{version}/mde-x86_64-unknown-linux-gnu.tar.gz"
                 sha256 "${SHA_LINUX_X64}"
               end
             end

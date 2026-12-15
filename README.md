@@ -1,8 +1,8 @@
-# rex-markdown-edit (`mde`)
+# markdown-edit-cli (`mde`)
 
 [简体中文](README.zh-CN.md)
 
-A minimal, single-binary CLI that opens any local or remote Markdown file in your browser for live WYSIWYG and source editing — built with **Rust (`axum`)** and **Milkdown Crepe**, tailored for [Rex](https://www.superlogical.com/rex) remote sessions.
+A minimal, single-binary CLI & Neovim plugin that opens any local or remote Markdown file in your browser for live WYSIWYG and source editing — built with **Rust (`axum`)** and **Milkdown Crepe**, with out-of-the-box [Rex](https://www.superlogical.com/rex) remote forwarding support.
 
 ## Features
 
@@ -25,11 +25,11 @@ brew install ivanusong/tap/mde
 
 ### Prebuilt binaries (GitHub Releases)
 
-Download the archive for your platform from [Releases](https://github.com/ivanusong/rex-markdown-edit/releases) and place `mde` on your `PATH`:
+Download the archive for your platform from [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) and place `mde` on your `PATH`:
 
 ```bash
 # Example (Linux x86_64)
-curl -fsSL https://github.com/ivanusong/rex-markdown-edit/releases/latest/download/mde-x86_64-unknown-linux-gnu.tar.gz \
+curl -fsSL https://github.com/ivanusong/markdown-edit-cli/releases/latest/download/mde-x86_64-unknown-linux-gnu.tar.gz \
   | tar -xz -C ~/.local/bin
 ```
 
@@ -38,8 +38,8 @@ curl -fsSL https://github.com/ivanusong/rex-markdown-edit/releases/latest/downlo
 Requires **Rust** and **Bun**:
 
 ```bash
-git clone https://github.com/ivanusong/rex-markdown-edit.git
-cd rex-markdown-edit
+git clone https://github.com/ivanusong/markdown-edit-cli.git
+cd markdown-edit-cli
 cd web && bun install --frozen-lockfile && bun run build && cd ..
 cargo build --release
 cp target/release/mde ~/.local/bin/mde
@@ -97,7 +97,7 @@ This repository is also a lightweight Neovim plugin (`lua/mde` + `plugin/mde.lua
 
 ```lua
 {
-  "ivanusong/rex-markdown-edit",
+  "ivanusong/markdown-edit-cli",
   ft = "markdown",
   cmd = { "MdeOpen", "MdeStop", "MdeToggle" },
   keys = {
