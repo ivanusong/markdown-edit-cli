@@ -22,8 +22,18 @@ type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error';
 
 const AUTO_SAVE_DELAY_MS = 800;
 
-const SUN_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`;
-const MOON_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`;
+const icon = (path: string) =>
+  `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+
+const SUN_ICON = icon('M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.4 1.4 M17.6 17.6 19 19 M5 19l1.4-1.4 M17.6 6.4 19 5');
+const MOON_ICON = icon('M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z');
+const SOURCE_ICON = icon('m7 7-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16');
+const SAVE_ICONS = {
+  saved: icon('m5 12 4 4L19 6'),
+  dirty: icon('M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M7 3v6h9V3 M7 21v-7h10v7'),
+  saving: icon('M21 12a9 9 0 1 1-9-9'),
+  error: icon('M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 8v5 M12 16h.01'),
+};
 
 function buildShell(root: HTMLElement) {
   root.innerHTML = `
@@ -31,31 +41,14 @@ function buildShell(root: HTMLElement) {
       <header class="mde-topbar">
         <div class="mde-topbar-left">
           <span class="mde-filename" id="mde-filename">${text.loading}</span>
-          <span class="mde-status" id="mde-status" data-state="saved">
-            <span class="mde-status-dot"></span>
-            <span id="mde-status-text">${text.saved}</span>
-          </span>
+          <button type="button" class="mde-btn mde-status" id="mde-save-btn"
+            aria-live="polite" aria-keyshortcuts="Control+s Meta+s" disabled hidden></button>
         </div>
         <div class="mde-topbar-right">
-          <button
-            type="button"
-            class="mde-btn mde-btn-mode"
-            id="mde-mode-btn"
-            data-active-mode="wysiwyg"
-            title="${text.switchMode}"
-          >${text.source}</button>
-          <button
-            type="button"
-            class="mde-btn mde-btn-icon"
-            id="mde-theme-btn"
-          ></button>
-          <button
-            type="button"
-            class="mde-btn mde-btn-primary"
-            id="mde-save-btn"
-            title="${text.save} (Ctrl+S / Cmd+S)"
-            disabled
-          >${text.save}</button>
+          <button type="button" class="mde-btn mde-btn-icon" id="mde-mode-btn"
+            aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
+          >${SOURCE_ICON}</button>
+          <button type="button" class="mde-btn mde-btn-icon" id="mde-theme-btn"></button>
         </div>
       </header>
 
@@ -90,8 +83,6 @@ function buildShell(root: HTMLElement) {
 
   return {
     filenameEl: root.querySelector<HTMLSpanElement>('#mde-filename')!,
-    statusEl: root.querySelector<HTMLSpanElement>('#mde-status')!,
-    statusTextEl: root.querySelector<HTMLSpanElement>('#mde-status-text')!,
     modeBtn: root.querySelector<HTMLButtonElement>('#mde-mode-btn')!,
     themeBtn: root.querySelector<HTMLButtonElement>('#mde-theme-btn')!,
     saveBtn: root.querySelector<HTMLButtonElement>('#mde-save-btn')!,
@@ -188,16 +179,22 @@ async function bootstrap(): Promise<void> {
   let isDirty = false;
   let savingContent: string | null = null;
   let resaveRequested = false;
+  let stopped = false;
   let saveStatus: SaveStatus = 'saved';
   let saveTimer: number | null = null;
   let pendingExternal: WsFileChangedMessage | null = null;
   let editor: MarkdownEditorController | null = null;
 
   const setSaveStatus = (next: SaveStatus) => {
+    if (stopped) return;
     saveStatus = next;
-    ui.statusEl.dataset.state = next;
-    ui.statusTextEl.textContent = text[next];
-    ui.saveBtn.disabled = !!pendingExternal || next === 'saving' || (!isDirty && next !== 'error');
+    ui.saveBtn.hidden = false;
+    ui.saveBtn.dataset.state = next;
+    ui.saveBtn.disabled = !!pendingExternal || next === 'saving' || next === 'saved';
+    ui.saveBtn.innerHTML = SAVE_ICONS[next] + text[next];
+    const action = next === 'error' ? text.retry : text.dirty;
+    ui.saveBtn.title = pendingExternal ? text.conflict
+      : ui.saveBtn.disabled ? text[next] : `${action} (Ctrl+S / Cmd+S)`;
   };
 
   const clearSaveTimer = () => {
@@ -217,7 +214,7 @@ async function bootstrap(): Promise<void> {
 
   const saveNow = async (force: boolean): Promise<void> => {
     clearSaveTimer();
-    if (!editor || pendingExternal || (!force && !isDirty)) return;
+    if (stopped || !editor || pendingExternal || (!force && !isDirty)) return;
     if (savingContent !== null) {
       if (force) resaveRequested = true;
       return;
@@ -291,8 +288,8 @@ async function bootstrap(): Promise<void> {
 
   // Mode toggle: WYSIWYG <-> Source
   const renderModeButton = (mode: EditorMode) => {
-    ui.modeBtn.dataset.activeMode = mode;
-    ui.modeBtn.textContent = mode === 'wysiwyg' ? text.source : text.visual;
+    ui.modeBtn.setAttribute('aria-pressed', String(mode === 'source'));
+    ui.modeBtn.title = mode === 'wysiwyg' ? text.source : text.visual;
   };
   renderModeButton('wysiwyg');
 
@@ -354,14 +351,16 @@ async function bootstrap(): Promise<void> {
   connectFileSocket({
     hasUnsavedChanges,
     onShutdown: () => {
+      stopped = true;
       clearSaveTimer();
       document.title = `[${text.stopped}] ${initialFile.filename} - mde`;
-      ui.statusEl.textContent = text.disconnected;
-      ui.statusEl.dataset.state = 'error';
+      ui.saveBtn.textContent = text.disconnected;
+      ui.saveBtn.title = text.disconnected;
+      ui.saveBtn.dataset.state = 'error';
       ui.saveBtn.disabled = true;
       // Attempt to close the tab (browsers may block this for non-script-opened tabs).
       if (hasUnsavedChanges()) {
-        ui.statusEl.textContent = text.copyChanges;
+        ui.saveBtn.textContent = text.copyChanges;
       } else {
         window.close();
       }
@@ -398,6 +397,7 @@ async function bootstrap(): Promise<void> {
 
       clearSaveTimer();
       ui.saveBtn.disabled = true;
+      ui.saveBtn.title = text.conflict;
       ui.reloadBtn.disabled = savingContent !== null;
       pendingExternal = msg;
       ui.bannerEl.hidden = false;
