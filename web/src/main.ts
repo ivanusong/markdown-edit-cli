@@ -1,6 +1,7 @@
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame.css';
 import './styles/theme.css';
+import { isChinese, text } from './i18n.ts';
 
 import {
   connectFileSocket,
@@ -21,13 +22,6 @@ type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error';
 
 const AUTO_SAVE_DELAY_MS = 800;
 
-const STATUS_LABELS: Record<SaveStatus, string> = {
-  saved: '已保存',
-  dirty: '编辑中...',
-  saving: '保存中...',
-  error: '保存失败',
-};
-
 const SUN_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`;
 const MOON_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`;
 
@@ -36,10 +30,10 @@ function buildShell(root: HTMLElement) {
     <div class="mde-shell">
       <header class="mde-topbar">
         <div class="mde-topbar-left">
-          <span class="mde-filename" id="mde-filename">加载中...</span>
+          <span class="mde-filename" id="mde-filename">${text.loading}</span>
           <span class="mde-status" id="mde-status" data-state="saved">
             <span class="mde-status-dot"></span>
-            <span id="mde-status-text">已保存</span>
+            <span id="mde-status-text">${text.saved}</span>
           </span>
         </div>
         <div class="mde-topbar-right">
@@ -48,45 +42,43 @@ function buildShell(root: HTMLElement) {
             class="mde-btn mde-btn-mode"
             id="mde-mode-btn"
             data-active-mode="wysiwyg"
-            title="切换 WYSIWYG / Markdown 源码视图"
-          >源码</button>
+            title="${text.switchMode}"
+          >${text.source}</button>
           <button
             type="button"
             class="mde-btn mde-btn-icon"
             id="mde-theme-btn"
-            aria-label="切换主题"
-            title="切换白天 / 夜间主题"
           ></button>
           <button
             type="button"
             class="mde-btn mde-btn-primary"
             id="mde-save-btn"
-            title="保存 (Ctrl+S / Cmd+S)"
+            title="${text.save} (Ctrl+S / Cmd+S)"
             disabled
-          >保存</button>
+          >${text.save}</button>
         </div>
       </header>
 
       <div class="mde-banner" id="mde-conflict-banner" hidden>
-        <span>磁盘文件已被外部修改</span>
+        <span>${text.conflict}</span>
         <div class="mde-banner-actions">
-          <button type="button" class="mde-btn" id="mde-reload-btn">重新加载</button>
-          <button type="button" class="mde-btn" id="mde-ignore-btn">忽略</button>
+          <button type="button" class="mde-btn" id="mde-reload-btn">${text.reload}</button>
+          <button type="button" class="mde-btn" id="mde-ignore-btn">${text.ignore}</button>
         </div>
       </div>
 
       <main class="mde-main">
-        <div class="mde-message-state" id="mde-loading-state">正在加载文件…</div>
+        <div class="mde-message-state" id="mde-loading-state">${text.loadingFile}</div>
         <div class="mde-editor-host" id="mde-wysiwyg-host" hidden>
           <div class="mde-crepe-root" id="mde-crepe-root"></div>
         </div>
         <div class="mde-source-host" id="mde-source-host" hidden>
           <div class="mde-source-card">
             <div class="mde-source-toolbar">
-              <span class="mde-source-title">Markdown 源码</span>
+              <span class="mde-source-title">${text.sourceTitle}</span>
               <label class="mde-source-wrap-toggle">
                 <input type="checkbox" id="mde-source-wrap-checkbox" />
-                <span>自动换行</span>
+                <span>${text.wrap}</span>
               </label>
             </div>
             <div class="mde-source-editor" id="mde-source-editor"></div>
@@ -116,6 +108,7 @@ function buildShell(root: HTMLElement) {
 }
 
 async function bootstrap(): Promise<void> {
+  document.documentElement.lang = isChinese ? 'zh-CN' : 'en';
   const appRoot = document.getElementById('app');
   if (!appRoot) return;
 
@@ -127,7 +120,8 @@ async function bootstrap(): Promise<void> {
     currentTheme = theme;
     applyTheme(theme);
     ui.themeBtn.innerHTML = theme === 'dark' ? SUN_ICON : MOON_ICON;
-    ui.themeBtn.title = theme === 'dark' ? '切换到白天主题' : '切换到夜间主题';
+    ui.themeBtn.title = theme === 'dark' ? text.light : text.dark;
+    ui.themeBtn.setAttribute('aria-label', ui.themeBtn.title);
   };
   renderTheme(currentTheme);
   watchSystemTheme((systemTheme) => {
@@ -145,7 +139,7 @@ async function bootstrap(): Promise<void> {
     initialFile = await fetchFile();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    ui.loadingEl.textContent = `加载文件失败：${msg}`;
+    ui.loadingEl.textContent = `${text.loadFailed}${msg}`;
     return;
   }
 
@@ -202,7 +196,7 @@ async function bootstrap(): Promise<void> {
   const setSaveStatus = (next: SaveStatus) => {
     saveStatus = next;
     ui.statusEl.dataset.state = next;
-    ui.statusTextEl.textContent = STATUS_LABELS[next];
+    ui.statusTextEl.textContent = text[next];
     ui.saveBtn.disabled = !!pendingExternal || next === 'saving' || (!isDirty && next !== 'error');
   };
 
@@ -298,7 +292,7 @@ async function bootstrap(): Promise<void> {
   // Mode toggle: WYSIWYG <-> Source
   const renderModeButton = (mode: EditorMode) => {
     ui.modeBtn.dataset.activeMode = mode;
-    ui.modeBtn.textContent = mode === 'wysiwyg' ? '源码' : 'WYSIWYG';
+    ui.modeBtn.textContent = mode === 'wysiwyg' ? text.source : text.visual;
   };
   renderModeButton('wysiwyg');
 
@@ -361,13 +355,13 @@ async function bootstrap(): Promise<void> {
     hasUnsavedChanges,
     onShutdown: () => {
       clearSaveTimer();
-      document.title = `[已停止] ${initialFile.filename} - mde`;
-      ui.statusEl.textContent = '服务已停止';
-      ui.statusEl.dataset.status = 'error';
+      document.title = `[${text.stopped}] ${initialFile.filename} - mde`;
+      ui.statusEl.textContent = text.disconnected;
+      ui.statusEl.dataset.state = 'error';
       ui.saveBtn.disabled = true;
       // Attempt to close the tab (browsers may block this for non-script-opened tabs).
       if (hasUnsavedChanges()) {
-        ui.statusEl.textContent = '服务已停止，请复制未保存的修改';
+        ui.statusEl.textContent = text.copyChanges;
       } else {
         window.close();
       }

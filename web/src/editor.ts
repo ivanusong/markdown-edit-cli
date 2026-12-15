@@ -1,4 +1,6 @@
 import { Crepe } from '@milkdown/crepe';
+import { isChinese, text } from './i18n.ts';
+import { zhCrepeFeatures } from './crepe-i18n.ts';
 import { upload, uploadConfig, type Uploader } from '@milkdown/plugin-upload';
 import { resolveAssetUrl, uploadFile, uploadImage } from './api.ts';
 import {
@@ -118,10 +120,12 @@ export class MarkdownEditorController {
       root: options.crepeRoot,
       defaultValue: this.fmState.body,
       featureConfigs: {
+        ...(isChinese && zhCrepeFeatures),
         [Crepe.Feature.Placeholder]: {
-          text: '开始输入 Markdown…',
+          text: text.placeholder,
         },
         [Crepe.Feature.ImageBlock]: {
+          ...(isChinese && zhCrepeFeatures[Crepe.Feature.ImageBlock]),
           proxyDomURL: (url) => resolveAssetUrl(url),
           onUpload: (file) => uploadImage(file),
           inlineOnUpload: (file) => uploadImage(file),

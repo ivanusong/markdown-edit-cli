@@ -1,18 +1,5 @@
-import { Crepe, CrepeFeature } from '@milkdown/crepe';
+import { CrepeFeature, type CrepeConfig } from '@milkdown/crepe';
 
-// Crepe 不导出 featureConfigs 的类型，从构造函数推导，升级后仍能跟着变。
-type CrepeFeatureConfigs = NonNullable<
-  NonNullable<ConstructorParameters<typeof Crepe>[0]>['featureConfigs']
->;
-
-/**
- * Crepe 内置界面的中文文案：斜杠菜单、浮动工具栏、链接输入、图片上传、代码块搜索/预览。
- * 只含纯文案，行为配置（proxyDomURL、onUpload 等）由调用处在展开后自行合并：
- *
- * ```ts
- * featureConfigs: { ...zhCrepeFeatures, [Crepe.Feature.ImageBlock]: { proxyDomURL } }
- * ```
- */
 export const zhCrepeFeatures = {
   [CrepeFeature.BlockEdit]: {
     textGroup: {
@@ -69,4 +56,4 @@ export const zhCrepeFeatures = {
     previewToggleText: (previewOnlyMode: boolean) =>
       previewOnlyMode ? '编辑' : '隐藏',
   },
-} satisfies CrepeFeatureConfigs;
+} satisfies CrepeConfig['featureConfigs'];

@@ -7,6 +7,7 @@
 ## 特性
 
 - **单二进制、运行零依赖**：Rust 通过 `include_dir!` 将前端构建产物直接内嵌。
+- **中英双语**：浏览器首选语言为中文时使用简体中文，其他语言默认使用英文。
 - **Notion 风格 WYSIWYG + CodeMirror 6 源码模式**：昼夜双主题、行号、Markdown 语法高亮、可切换自动换行。
 - **双向实时同步**：编辑自动防抖保存 + `Ctrl/Cmd+S` 即时保存；外部修改文件（如 Neovim）通过 WebSocket 自动推送到浏览器并带冲突保护。
 - **无损 YAML Frontmatter 保护**：WYSIWYG 模式不展示干扰性区块，保存时无损保留原始 frontmatter，源码模式可随时编辑。

@@ -1,3 +1,4 @@
+import { text } from './i18n.ts';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
@@ -173,6 +174,7 @@ export class SourceEditorController {
     const state = EditorState.create({
       doc: options.initialValue,
       extensions: [
+        EditorView.contentAttributes.of({ 'aria-label': text.sourceTitle }),
         lineNumbers(),
         highlightActiveLine(),
         highlightActiveLineGutter(),
@@ -180,7 +182,7 @@ export class SourceEditorController {
         keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
         markdown({ base: markdownLanguage }),
         syntaxHighlighting(markdownHighlightStyle),
-        placeholder('在此输入 Markdown 源码…'),
+        placeholder(text.sourcePlaceholder),
         this.wrapCompartment.of(this.lineWrapping ? EditorView.lineWrapping : []),
         sourceEditorTheme,
         EditorView.updateListener.of((update) => {

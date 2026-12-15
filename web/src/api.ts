@@ -1,3 +1,5 @@
+import { text } from './i18n.ts';
+
 export interface FileConfig {
   font_family?: string | null;
   font_size?: number | null;
@@ -59,7 +61,7 @@ export async function saveFile(content: string): Promise<SaveResult> {
   }
   const data = (await res.json()) as SaveResult;
   if (!data.ok) {
-    throw new Error('Save rejected by server');
+    throw new Error(text.saveRejected);
   }
   return data;
 }
@@ -88,7 +90,7 @@ export async function uploadFile(file: File): Promise<UploadResult> {
   }
   const data = (await res.json()) as UploadResult;
   if (!data.url) {
-    throw new Error('Upload response missing url');
+    throw new Error(text.missingUrl);
   }
   return data;
 }

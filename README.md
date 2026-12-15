@@ -7,6 +7,7 @@ A minimal, single-binary CLI & Neovim plugin that opens any local or remote Mark
 ## Features
 
 - **Single binary, zero runtime dependencies**: Rust embeds the compiled frontend via `include_dir!`.
+- **English and Simplified Chinese**: The editor uses Simplified Chinese when the browser’s primary language is Chinese and English otherwise.
 - **Notion-like WYSIWYG + CodeMirror 6 source mode**: Clean typography, light/dark themes, line numbers, Markdown syntax highlighting, and toggleable line wrapping.
 - **Bidirectional real-time sync**: Debounced auto-save + `Ctrl/Cmd+S` save back to disk; external edits (e.g. from Neovim) stream to the browser over WebSocket with conflict protection.
 - **Lossless YAML frontmatter protection**: Preserves original frontmatter bytes, indentation, and comments without cluttering the WYSIWYG canvas (editable in source mode).
