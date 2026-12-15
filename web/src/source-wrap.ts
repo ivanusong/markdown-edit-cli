@@ -1,0 +1,19 @@
+const WRAP_STORAGE_KEY = 'mde-source-wrap';
+
+export function loadWrapPreference(): boolean {
+  try {
+    const saved = localStorage.getItem(WRAP_STORAGE_KEY);
+    if (saved === 'true' || saved === 'false') return saved === 'true';
+  } catch {
+    // Use the device default when storage is unavailable.
+  }
+  return window.matchMedia('(pointer: coarse), (hover: none)').matches;
+}
+
+export function saveWrapPreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(WRAP_STORAGE_KEY, String(enabled));
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}

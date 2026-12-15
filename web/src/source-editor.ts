@@ -12,32 +12,12 @@ import {
   placeholder,
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-
-const WRAP_STORAGE_KEY = 'mde-source-wrap';
+import { loadWrapPreference, saveWrapPreference } from './source-wrap.ts';
 
 export interface SourceSelectionSnapshot {
   anchor: number;
   head: number;
   scrollTop: number;
-}
-
-function loadWrapPreference(): boolean {
-  try {
-    const saved = localStorage.getItem(WRAP_STORAGE_KEY);
-    if (saved === 'true') return true;
-    if (saved === 'false') return false;
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-function saveWrapPreference(enabled: boolean): void {
-  try {
-    localStorage.setItem(WRAP_STORAGE_KEY, String(enabled));
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
 }
 
 // Use CSS variables so light/dark theme switches apply immediately without recreating the editor.
