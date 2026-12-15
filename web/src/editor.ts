@@ -95,6 +95,7 @@ export class MarkdownEditorController {
   private readonly onUserChange: (content: string) => void;
   private readonly handlePointerDown: (event: PointerEvent) => void;
   private readonly handleSelectionEnd: () => void;
+  private readonly handleLinkClick: (event: MouseEvent) => void;
 
   constructor(options: EditorControllerOptions) {
     this.wysiwygHost = options.wysiwygHost;
@@ -161,6 +162,29 @@ export class MarkdownEditorController {
     this.handleSelectionEnd = () => {
       this.wysiwygHost.classList.remove('is-selecting');
     };
+    // Rewrite clicks on relative local attachment links (in Milkdown's link tooltip
+    // or Cmd/Ctrl+Click in editor) to `/api/assets/<path>` without mutating Markdown.
+    this.handleLinkClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+
+      const isTooltipLink = anchor.classList.contains('link-display');
+      const isModifierClick = event.metaKey || event.ctrlKey;
+      if (!isTooltipLink && !isModifierClick) return;
+
+      const rawHref = anchor.getAttribute('href')?.trim();
+      if (!rawHref) return;
+
+      const resolved = resolveAssetUrl(rawHref);
+      if (resolved !== rawHref || isModifierClick) {
+        event.preventDefault();
+        event.stopPropagation();
+        window.open(resolved, '_blank', 'noopener,noreferrer');
+      }
+    };
+    this.wysiwygHost.addEventListener('click', this.handleLinkClick);
+
     this.wysiwygHost.addEventListener('pointerdown', this.handlePointerDown);
     window.addEventListener('pointerup', this.handleSelectionEnd);
     window.addEventListener('pointercancel', this.handleSelectionEnd);
@@ -295,6 +319,7 @@ export class MarkdownEditorController {
   }
 
   async destroy(): Promise<void> {
+    this.wysiwygHost.removeEventListener('click', this.handleLinkClick);
     this.wysiwygHost.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointerup', this.handleSelectionEnd);
     window.removeEventListener('pointercancel', this.handleSelectionEnd);

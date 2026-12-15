@@ -13,11 +13,11 @@ use axum::{Json, Router};
 use include_dir::{include_dir, Dir};
 use notify::RecommendedWatcher;
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::{broadcast, Notify, RwLock};
 use tracing::{debug, error, info, warn};
 
-const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
+const MAX_UPLOAD_BYTES: usize = 100 * 1024 * 1024;
 
 static WEB_DIST: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/web/dist");
 
@@ -474,7 +474,43 @@ fn is_rel_path_within_base(rel: &Path) -> bool {
     depth > 0
 }
 
-async fn get_asset(State(state): State<AppState>, AxumPath(rel_path): AxumPath<String>) -> Response {
+fn parse_byte_range(header_val: &str, file_len: u64) -> Option<(u64, u64)> {
+    if file_len == 0 {
+        return None;
+    }
+    let spec = header_val.trim().strip_prefix("bytes=")?;
+    let first = spec.split(',').next()?.trim();
+    let (start_str, end_str) = first.split_once('-')?;
+
+    if start_str.is_empty() {
+        let suffix_len: u64 = end_str.parse().ok()?;
+        if suffix_len == 0 {
+            return None;
+        }
+        let start = file_len.saturating_sub(suffix_len);
+        Some((start, file_len - 1))
+    } else {
+        let start: u64 = start_str.parse().ok()?;
+        if start >= file_len {
+            return None;
+        }
+        let end = if end_str.is_empty() {
+            file_len - 1
+        } else {
+            end_str.parse::<u64>().ok()?.min(file_len - 1)
+        };
+        if end < start {
+            return None;
+        }
+        Some((start, end))
+    }
+}
+
+async fn get_asset(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(rel_path): AxumPath<String>,
+) -> Response {
     if rel_path.is_empty() || rel_path.contains('\0') {
         return (StatusCode::BAD_REQUEST, "invalid asset path").into_response();
     }
@@ -519,10 +555,58 @@ async fn get_asset(State(state): State<AppState>, AxumPath(rel_path): AxumPath<S
         return (StatusCode::FORBIDDEN, "path traversal denied").into_response();
     }
 
-    match tokio::fs::metadata(&canonical).await {
-        Ok(meta) if meta.is_file() => {}
+    let file_len = match tokio::fs::metadata(&canonical).await {
+        Ok(meta) if meta.is_file() => meta.len(),
         Ok(_) => return (StatusCode::NOT_FOUND, "asset not found").into_response(),
         Err(_) => return (StatusCode::NOT_FOUND, "asset not found").into_response(),
+    };
+
+    let mime = mime_guess::from_path(&canonical).first_or_octet_stream();
+
+    if let Some(range_val) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        let Some((start, end)) = parse_byte_range(range_val, file_len) else {
+            return (
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                [
+                    (header::CONTENT_RANGE, format!("bytes */{file_len}")),
+                    (header::ACCEPT_RANGES, "bytes".to_string()),
+                ],
+            )
+                .into_response();
+        };
+
+        let chunk_len = (end - start + 1) as usize;
+        let mut file = match tokio::fs::File::open(&canonical).await {
+            Ok(f) => f,
+            Err(err) => {
+                warn!(path = %canonical.display(), error = %err, "failed to open asset");
+                return (StatusCode::INTERNAL_SERVER_ERROR, "failed to read asset").into_response();
+            }
+        };
+        if let Err(err) = file.seek(std::io::SeekFrom::Start(start)).await {
+            warn!(path = %canonical.display(), error = %err, "failed to seek asset");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "failed to read asset").into_response();
+        }
+        let mut buf = Vec::with_capacity(chunk_len);
+        if let Err(err) = file.take(chunk_len as u64).read_to_end(&mut buf).await {
+            warn!(path = %canonical.display(), error = %err, "failed to read asset range");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "failed to read asset").into_response();
+        }
+
+        return (
+            StatusCode::PARTIAL_CONTENT,
+            [
+                (header::CONTENT_TYPE, mime.as_ref().to_string()),
+                (header::ACCEPT_RANGES, "bytes".to_string()),
+                (
+                    header::CONTENT_RANGE,
+                    format!("bytes {start}-{end}/{file_len}"),
+                ),
+                (header::CONTENT_LENGTH, buf.len().to_string()),
+            ],
+            buf,
+        )
+            .into_response();
     }
 
     let bytes = match tokio::fs::read(&canonical).await {
@@ -533,10 +617,12 @@ async fn get_asset(State(state): State<AppState>, AxumPath(rel_path): AxumPath<S
         }
     };
 
-    let mime = mime_guess::from_path(&canonical).first_or_octet_stream();
     (
         StatusCode::OK,
-        [(header::CONTENT_TYPE, mime.as_ref().to_string())],
+        [
+            (header::CONTENT_TYPE, mime.as_ref().to_string()),
+            (header::ACCEPT_RANGES, "bytes".to_string()),
+        ],
         bytes,
     )
         .into_response()
