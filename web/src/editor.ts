@@ -43,7 +43,14 @@ const attachmentUploader: Uploader = async (files, schema) => {
     const label = res.filename || file.name || res.url;
     let node: ReturnType<typeof schema.text> | null = null;
 
-    if (isImageFile(file) && schema.nodes.image) {
+    const imageBlock = schema.nodes['image-block'];
+    if (isImageFile(file) && imageBlock) {
+      node = imageBlock.createAndFill({
+        src: res.url,
+        caption: '',
+        ratio: 1,
+      });
+    } else if (isImageFile(file) && schema.nodes.image) {
       node = schema.nodes.image.createAndFill({
         src: res.url,
         alt: label,
@@ -56,7 +63,8 @@ const attachmentUploader: Uploader = async (files, schema) => {
     }
 
     if (node) {
-      if (nodes.length > 0) {
+      const prev = nodes[nodes.length - 1];
+      if (prev && prev.isInline && node.isInline) {
         nodes.push(schema.text(' '));
       }
       nodes.push(node);
