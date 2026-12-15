@@ -80,7 +80,8 @@ export interface EditorControllerOptions {
   sourceHost: HTMLElement;
   sourceEditorHost: HTMLElement;
   initialContent: string;
-  onUserChange: (content: string) => void;
+  /** Called on user edits only; no content is serialized, callers read getContent() when needed. */
+  onUserChange: () => void;
 }
 
 export class MarkdownEditorController {
@@ -92,7 +93,7 @@ export class MarkdownEditorController {
   private fmState: FrontmatterParts;
   private readonly wysiwygHost: HTMLElement;
   private readonly sourceHost: HTMLElement;
-  private readonly onUserChange: (content: string) => void;
+  private readonly onUserChange: () => void;
   private readonly handlePointerDown: (event: PointerEvent) => void;
   private readonly handleSelectionEnd: () => void;
   private readonly handleLinkClick: (event: MouseEvent) => void;
@@ -106,10 +107,10 @@ export class MarkdownEditorController {
 
     this.sourceEditor = new SourceEditorController({
       parent: options.sourceEditorHost,
-      initialValue: options.initialContent,
-      onUserChange: (content) => {
+      initialValue: '',
+      onUserChange: () => {
         if (this.suppressExternal || this.mode !== 'source') return;
-        this.onUserChange(content);
+        this.onUserChange();
       },
     });
 
@@ -139,16 +140,11 @@ export class MarkdownEditorController {
       .use(upload);
 
     this.crepe.on((listener) => {
-      listener.markdownUpdated((_ctx, markdown, _prevMarkdown, info) => {
-        if (this.suppressExternal) return;
-        if (info.origins.includes('external') || info.origins.includes('mode-switch')) {
-          return;
-        }
-        if (this.mode === 'wysiwyg') {
-          this.lastUserEditAt = Date.now();
-          this.fmState.body = markdown;
-          this.onUserChange(joinFrontmatter(this.fmState, markdown));
-        }
+      // Mark edits before a mode switch or socket update can race the debounced listener.
+      listener.stateUpdated((_ctx, state, prev) => {
+        if (this.suppressExternal || this.mode !== 'wysiwyg' || state.doc === prev.doc) return;
+        this.lastUserEditAt = Date.now();
+        this.onUserChange();
       });
     });
 
@@ -249,10 +245,13 @@ export class MarkdownEditorController {
    * Apply content coming from disk/WebSocket without marking dirty or firing save callbacks.
    */
   applyExternalContent(content: string): void {
+    if (this.mode === 'source') {
+      this.sourceEditor.setValue(content);
+      return;
+    }
     this.fmState = splitFrontmatter(content);
     this.suppressExternal = true;
     try {
-      this.sourceEditor.setValue(content);
       this.crepe.setMarkdown(this.fmState.body, {
         addToHistory: false,
         origin: 'external',

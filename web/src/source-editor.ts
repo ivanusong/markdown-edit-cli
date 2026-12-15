@@ -155,13 +155,14 @@ const sourceEditorTheme = EditorView.theme({
 export interface SourceEditorOptions {
   parent: HTMLElement;
   initialValue: string;
-  onUserChange: (value: string) => void;
+  /** Called on user edits only; no document text is built, callers read getValue() when needed. */
+  onUserChange: () => void;
 }
 
 export class SourceEditorController {
   private readonly view: EditorView;
   private readonly wrapCompartment = new Compartment();
-  private readonly onUserChange: (value: string) => void;
+  private readonly onUserChange: () => void;
   private lineWrapping: boolean;
   private suppressChange = false;
 
@@ -184,7 +185,7 @@ export class SourceEditorController {
         sourceEditorTheme,
         EditorView.updateListener.of((update) => {
           if (!update.docChanged || this.suppressChange) return;
-          this.onUserChange(update.state.doc.toString());
+          this.onUserChange();
         }),
       ],
     });
