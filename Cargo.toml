@@ -1,6 +1,7 @@
 [package]
 name = "markdown-edit-cli"
-version = "0.1.0"
+# 占位值：真实版本号由 build.rs 从 git tag 推导并注入 MDE_VERSION，发版时无需改这里。
+version = "0.0.0-dev"
 edition = "2021"
 description = "Single-binary live Markdown web editor CLI & Neovim plugin"
 license = "MIT"
