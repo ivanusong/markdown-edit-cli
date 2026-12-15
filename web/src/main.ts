@@ -4,9 +4,11 @@ import './styles/theme.css';
 import { isChinese, text } from './i18n.ts';
 
 import {
+  SessionMismatchError,
   connectFileSocket,
   fetchFile,
   saveFile,
+  setSessionId,
   type FilePayload,
 } from './api.ts';
 import { isTouchDevice } from './editor-preferences.ts';
@@ -156,6 +158,7 @@ async function bootstrap(): Promise<void> {
     ui.loadingEl.textContent = `${text.loadFailed}${msg}`;
     return;
   }
+  setSessionId(initialFile.session_id ?? null);
 
   const customFontFamily = initialFile.config?.font_family?.trim();
   if (customFontFamily) {
@@ -188,7 +191,7 @@ async function bootstrap(): Promise<void> {
   const loadStylesheet = (path: string) => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = `${path}?t=${Date.now()}`;
+    link.href = path;
     document.head.appendChild(link);
   };
   if (initialFile.config?.has_theme) loadStylesheet('/api/theme.css');
@@ -212,6 +215,29 @@ async function bootstrap(): Promise<void> {
   let saveTimer: number | null = null;
   let pendingExternal: FilePayload | null = null;
   let editor: MarkdownEditorController | null = null;
+  let disconnectSocket: (() => void) | null = null;
+
+  const hasUnsavedChanges = () =>
+    !!pendingExternal || isDirty || savingContent !== null || saveStatus === 'error';
+
+  const stopForDisconnect = (allowAutoClose: boolean) => {
+    if (stopped) return;
+    stopped = true;
+    clearSaveTimer();
+    disconnectSocket?.();
+    disconnectSocket = null;
+    document.title = `[${text.stopped}] ${initialFile.filename} - mde`;
+    ui.saveBtn.textContent = text.disconnected;
+    ui.saveBtn.title = text.disconnected;
+    ui.saveBtn.dataset.state = 'error';
+    ui.saveBtn.disabled = true;
+    if (hasUnsavedChanges()) {
+      ui.saveBtn.textContent = text.copyChanges;
+    } else if (allowAutoClose) {
+      // Attempt to close the tab (browsers may block this for non-script-opened tabs).
+      window.close();
+    }
+  };
 
   const setSaveStatus = (next: SaveStatus) => {
     if (stopped) return;
@@ -284,8 +310,12 @@ async function bootstrap(): Promise<void> {
         isDirty = false;
         setSaveStatus('saved');
       }
-    } catch {
+    } catch (err) {
       isDirty = true;
+      if (err instanceof SessionMismatchError) {
+        stopForDisconnect(false);
+        return;
+      }
       setSaveStatus('error');
     } finally {
       savingContent = null;
@@ -352,10 +382,21 @@ async function bootstrap(): Promise<void> {
   renderModeButton('wysiwyg');
 
   ui.modeBtn.addEventListener('click', () => {
-    if (!editor) return;
+    if (!editor || ui.modeBtn.disabled) return;
     const nextMode: EditorMode = editor.getMode() === 'wysiwyg' ? 'source' : 'wysiwyg';
-    editor.setMode(nextMode);
-    renderModeButton(nextMode);
+    ui.modeBtn.disabled = true;
+    void editor
+      .setMode(nextMode)
+      .then(() => {
+        if (editor) renderModeButton(editor.getMode());
+      })
+      .catch((err) => {
+        console.error('Failed to switch editor mode:', err);
+        ui.modeBtn.title = text.sourceLoadFailed;
+      })
+      .finally(() => {
+        ui.modeBtn.disabled = false;
+      });
   });
 
   // Manual save button & Ctrl/Cmd+S shortcut
@@ -384,7 +425,6 @@ async function bootstrap(): Promise<void> {
   });
 
   // Warn before closing with unsaved changes
-  const hasUnsavedChanges = () => !!pendingExternal || isDirty || savingContent !== null || saveStatus === 'error';
   window.addEventListener('beforeunload', (event) => {
     if (hasUnsavedChanges()) {
       event.preventDefault();
@@ -430,7 +470,11 @@ async function bootstrap(): Promise<void> {
     let disk: FilePayload;
     try {
       disk = await fetchFile();
-    } catch {
+    } catch (err) {
+      if (err instanceof SessionMismatchError) {
+        stopForDisconnect(false);
+        return;
+      }
       if (id === refreshId) setSaveStatus('error');
       return;
     }
@@ -471,23 +515,9 @@ async function bootstrap(): Promise<void> {
   }
 
   // WebSocket live external file change listener
-  connectFileSocket({
+  disconnectSocket = connectFileSocket({
     hasUnsavedChanges,
-    onShutdown: () => {
-      stopped = true;
-      clearSaveTimer();
-      document.title = `[${text.stopped}] ${initialFile.filename} - mde`;
-      ui.saveBtn.textContent = text.disconnected;
-      ui.saveBtn.title = text.disconnected;
-      ui.saveBtn.dataset.state = 'error';
-      ui.saveBtn.disabled = true;
-      // Attempt to close the tab (browsers may block this for non-script-opened tabs).
-      if (hasUnsavedChanges()) {
-        ui.saveBtn.textContent = text.copyChanges;
-      } else {
-        window.close();
-      }
-    },
+    onShutdown: () => stopForDisconnect(true),
     onCursor: (msg) => {
       if (!composing) editor?.scrollToCursor(msg.line, msg.total_lines, msg.text);
     },

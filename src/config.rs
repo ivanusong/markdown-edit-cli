@@ -6,7 +6,8 @@ use serde::Deserialize;
 use crate::opener::RexMode;
 
 pub const DEFAULT_HOST: &str = "127.0.0.1";
-pub const DEFAULT_PORT: u16 = 0;
+pub const DEFAULT_PORT_START: u16 = 4101;
+pub const DEFAULT_PORT_END: u16 = 4199;
 pub const DEFAULT_CLOSE_GRACE_MS: u64 = 500;
 
 #[derive(Debug, Default, Clone, Deserialize, PartialEq)]
@@ -43,7 +44,7 @@ pub struct CliOverrides {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedConfig {
     pub host: String,
-    pub port: u16,
+    pub port: Option<u16>,
     pub open: bool,
     pub rex: RexMode,
     pub keep_alive: bool,
@@ -68,8 +69,12 @@ pub fn default_config_path_with(xdg: Option<&OsStr>, home: Option<&OsStr>) -> Op
     if let Some(dir) = xdg.filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(dir).join("mde").join("config.toml"));
     }
-    home.filter(|v| !v.is_empty())
-        .map(|dir| PathBuf::from(dir).join(".config").join("mde").join("config.toml"))
+    home.filter(|v| !v.is_empty()).map(|dir| {
+        PathBuf::from(dir)
+            .join(".config")
+            .join("mde")
+            .join("config.toml")
+    })
 }
 
 pub fn load_config(explicit_path: Option<&Path>) -> Result<FileConfig, String> {
@@ -94,7 +99,10 @@ pub fn load_config_with_default(
             return Ok(FileConfig::default());
         }
         Err(err) => {
-            return Err(format!("failed to read config file {}: {err}", path.display()));
+            return Err(format!(
+                "failed to read config file {}: {err}",
+                path.display()
+            ));
         }
     };
 
@@ -147,7 +155,7 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         .or_else(|| file.host.clone())
         .unwrap_or_else(|| DEFAULT_HOST.to_string());
 
-    let port = cli.port.or(file.port).unwrap_or(DEFAULT_PORT);
+    let port = cli.port.or(file.port);
 
     let open = if cli.no_open {
         false
@@ -342,7 +350,7 @@ mod tests {
             defaults,
             ResolvedConfig {
                 host: "127.0.0.1".to_string(),
-                port: 0,
+                port: None,
                 open: true,
                 rex: RexMode::Auto,
                 keep_alive: false,
@@ -380,7 +388,7 @@ mod tests {
             from_file,
             ResolvedConfig {
                 host: "0.0.0.0".to_string(),
-                port: 8080,
+                port: Some(8080),
                 open: false,
                 rex: RexMode::ForceOn,
                 keep_alive: true,
@@ -428,7 +436,7 @@ mod tests {
             from_cli,
             ResolvedConfig {
                 host: "127.0.0.2".to_string(),
-                port: 9090,
+                port: Some(9090),
                 open: false,
                 rex: RexMode::ForceOff,
                 keep_alive: true,

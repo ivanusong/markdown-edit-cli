@@ -12,7 +12,6 @@ import {
   placeholder,
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-import { loadWrapPreference, saveWrapPreference } from './editor-preferences.ts';
 
 export interface SourceSelectionSnapshot {
   anchor: number;
@@ -142,6 +141,7 @@ const sourceEditorTheme = EditorView.theme({
 export interface SourceEditorOptions {
   parent: HTMLElement;
   initialValue: string;
+  lineWrapping: boolean;
   /** Called on user edits only; no document text is built, callers read getValue() when needed. */
   onUserChange: () => void;
 }
@@ -150,12 +150,10 @@ export class SourceEditorController {
   private readonly view: EditorView;
   private readonly wrapCompartment = new Compartment();
   private readonly onUserChange: () => void;
-  private lineWrapping: boolean;
   private suppressChange = false;
 
   constructor(options: SourceEditorOptions) {
     this.onUserChange = options.onUserChange;
-    this.lineWrapping = loadWrapPreference();
 
     const state = EditorState.create({
       doc: options.initialValue,
@@ -169,7 +167,7 @@ export class SourceEditorController {
         markdown({ base: markdownLanguage }),
         syntaxHighlighting(markdownHighlightStyle),
         placeholder(text.sourcePlaceholder),
-        this.wrapCompartment.of(this.lineWrapping ? EditorView.lineWrapping : []),
+        this.wrapCompartment.of(options.lineWrapping ? EditorView.lineWrapping : []),
         sourceEditorTheme,
         EditorView.updateListener.of((update) => {
           if (!update.docChanged || this.suppressChange) return;
@@ -202,15 +200,13 @@ export class SourceEditorController {
   }
 
   setLineWrapping(enabled: boolean): void {
-    this.lineWrapping = enabled;
-    saveWrapPreference(enabled);
     this.view.dispatch({
       effects: this.wrapCompartment.reconfigure(enabled ? EditorView.lineWrapping : []),
     });
   }
 
-  isLineWrapping(): boolean {
-    return this.lineWrapping;
+  hasFocus(): boolean {
+    return this.view.hasFocus;
   }
 
   getSelectionSnapshot(): SourceSelectionSnapshot {

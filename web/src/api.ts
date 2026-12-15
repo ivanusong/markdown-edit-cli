@@ -11,12 +11,30 @@ export interface FileConfig {
 }
 
 export interface FilePayload {
+  session_id?: string;
   version: string;
   path: string;
   filename: string;
   content: string;
   mtime_ms: number;
   config?: FileConfig;
+}
+
+export class SessionMismatchError extends Error {
+  constructor() {
+    super('Session mismatch');
+    this.name = 'SessionMismatchError';
+  }
+}
+
+let activeSessionId: string | null = null;
+
+export function setSessionId(id: string | null): void {
+  activeSessionId = id;
+}
+
+function sessionHeaders(): Record<string, string> {
+  return activeSessionId ? { 'X-Mde-Session': activeSessionId } : {};
 }
 
 export interface UploadResult {
@@ -35,9 +53,12 @@ export interface SaveResult {
 export async function fetchFile(): Promise<FilePayload> {
   const res = await fetch('/api/file', {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...sessionHeaders() },
     cache: 'no-store',
   });
+  if (res.status === 410) {
+    throw new SessionMismatchError();
+  }
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
@@ -50,9 +71,13 @@ export async function saveFile(content: string, baseVersion: string): Promise<Sa
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...sessionHeaders(),
     },
     body: JSON.stringify({ content, base_version: baseVersion }),
   });
+  if (res.status === 410) {
+    throw new SessionMismatchError();
+  }
   if (res.status === 409) return null;
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -71,9 +96,13 @@ export async function uploadFile(file: File): Promise<UploadResult> {
     headers: {
       'Content-Type': file.type || 'application/octet-stream',
       Accept: 'application/json',
+      ...sessionHeaders(),
     },
     body: file,
   });
+  if (res.status === 410) {
+    throw new SessionMismatchError();
+  }
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
     try {
@@ -110,7 +139,14 @@ export function resolveAssetUrl(rawUrl: string): string {
     return rawUrl;
   }
   const normalized = url.replace(/^\.\//, '');
-  return `/api/assets/${normalized}`;
+  if (!activeSessionId) {
+    return `/api/assets/${normalized}`;
+  }
+  const hashIdx = normalized.indexOf('#');
+  const base = hashIdx >= 0 ? normalized.slice(0, hashIdx) : normalized;
+  const hash = hashIdx >= 0 ? normalized.slice(hashIdx) : '';
+  const sep = base.includes('?') ? '&' : '?';
+  return `/api/assets/${base}${sep}s=${encodeURIComponent(activeSessionId)}${hash}`;
 }
 
 export interface WsCursorMessage {
@@ -136,7 +172,8 @@ export function connectFileSocket(handlers: SocketHandlers): () => void {
   const connect = () => {
     if (closed) return;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    const sessionQuery = activeSessionId ? `?session=${encodeURIComponent(activeSessionId)}` : '';
+    const wsUrl = `${protocol}//${window.location.host}/ws${sessionQuery}`;
     socket = new WebSocket(wsUrl);
 
     socket.addEventListener('open', () => {
@@ -153,7 +190,7 @@ export function connectFileSocket(handlers: SocketHandlers): () => void {
           total_lines?: unknown;
           text?: unknown;
         };
-        if (msg.type === 'shutdown') {
+        if (msg.type === 'shutdown' || msg.type === 'session_mismatch') {
           closed = true;
           handlers.onShutdown?.();
           return;
@@ -179,10 +216,15 @@ export function connectFileSocket(handlers: SocketHandlers): () => void {
       }
     });
 
-    socket.addEventListener('close', () => {
+    socket.addEventListener('close', (event) => {
       socket = null;
       if (closed) return;
-      const delay = Math.min(1000 * Math.pow(1.5, attempt), 10_000);
+      if (event.code === 4001) {
+        closed = true;
+        handlers.onShutdown?.();
+        return;
+      }
+      const delay = Math.min(200 * Math.pow(1.5, attempt), 10_000);
       attempt += 1;
       reconnectTimer = window.setTimeout(connect, delay);
     });

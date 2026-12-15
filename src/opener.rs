@@ -70,7 +70,12 @@ pub fn open_browser(url: &str, port: u16, use_rex: bool) -> Option<u16> {
         {
             (
                 "cmd",
-                vec!["/C".to_string(), "start".to_string(), String::new(), url.to_string()],
+                vec![
+                    "/C".to_string(),
+                    "start".to_string(),
+                    String::new(),
+                    url.to_string(),
+                ],
             )
         }
         #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
@@ -226,7 +231,10 @@ mod tests {
                 {"block_id": "", "direction": "local", "connect": "localhost:8080"}
             ]
         }"#;
-        assert_eq!(find_matching_rex_block_ids(json, 8080), vec!["blk-1", "blk-2"]);
+        assert_eq!(
+            find_matching_rex_block_ids(json, 8080),
+            vec!["blk-1", "blk-2"]
+        );
         assert!(find_matching_rex_block_ids("not json", 8080).is_empty());
     }
 }

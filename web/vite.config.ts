@@ -1,6 +1,31 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+function pruneLegacyKatexFonts(): Plugin {
+  return {
+    name: 'prune-legacy-katex-fonts',
+    generateBundle(_options, bundle) {
+      for (const [fileName, chunk] of Object.entries(bundle)) {
+        if (/^assets\/KaTeX_.*\.(woff|ttf)$/.test(fileName)) {
+          delete bundle[fileName];
+          continue;
+        }
+        if (
+          chunk.type === 'asset' &&
+          fileName.endsWith('.css') &&
+          typeof chunk.source === 'string'
+        ) {
+          chunk.source = chunk.source.replace(
+            /,url\([^)]*KaTeX_[^)]*\.(?:woff|ttf)\)\s*format\(["'](?:woff|truetype)["']\)/g,
+            '',
+          );
+        }
+      }
+    },
+  };
+}
 
 export default defineConfig({
+  plugins: [pruneLegacyKatexFonts()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,

@@ -60,7 +60,7 @@ Common flags:
 | Flag | Description |
 | :--- | :--- |
 | `--config <PATH>` | Path to TOML config file (default: `~/.config/mde/config.toml`) |
-| `--port <PORT>` | Port to listen on (`0` picks a random free port) |
+| `--port <PORT>` | Port to listen on (defaults to first available in `4101–4199`, falling back to a random port; `0` forces a random free port) |
 | `--host <HOST>` | Host address to bind (default: `127.0.0.1`) |
 | `--no-open` | Do not open a browser automatically; print URL only |
 | `--rex` / `--no-rex` | Force enable or disable `rex open` |
@@ -88,7 +88,7 @@ assets_dir = ""
 
 # Behavior
 host = "127.0.0.1"
-port = 0
+# port = 4101  # omit to auto-pick first available in 4101–4199 (0 for random)
 open = true
 rex = "auto"                 # "auto" | "on" | "off"
 keep_alive = false

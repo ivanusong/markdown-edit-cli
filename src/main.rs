@@ -33,7 +33,7 @@ struct Cli {
     #[arg(long)]
     config: Option<PathBuf>,
 
-    /// Port to listen on (0 for system-assigned free port)
+    /// Port to listen on (defaults to first available in 4101-4199; 0 for system-assigned free port)
     #[arg(long)]
     port: Option<u16>,
 
@@ -126,6 +126,38 @@ fn resolve_target_file(input: &Path) -> Result<(PathBuf, PathBuf, String), Strin
     Ok((file_path, base_dir, filename))
 }
 
+fn format_bind_addr(host: &str, port: u16) -> String {
+    if matches!(host.parse::<IpAddr>(), Ok(IpAddr::V6(_))) {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+async fn bind_listener_in_range(
+    host: &str,
+    range: std::ops::RangeInclusive<u16>,
+) -> std::io::Result<TcpListener> {
+    for port in range {
+        match TcpListener::bind(format_bind_addr(host, port)).await {
+            Ok(listener) => return Ok(listener),
+            Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    TcpListener::bind(format_bind_addr(host, 0)).await
+}
+
+async fn bind_listener(host: &str, explicit_port: Option<u16>) -> std::io::Result<TcpListener> {
+    match explicit_port {
+        Some(port) => TcpListener::bind(format_bind_addr(host, port)).await,
+        None => {
+            bind_listener_in_range(host, config::DEFAULT_PORT_START..=config::DEFAULT_PORT_END)
+                .await
+        }
+    }
+}
+
 fn format_browser_url(host: &str, port: u16) -> String {
     let display_host = match host {
         "0.0.0.0" | "::" => "127.0.0.1",
@@ -138,7 +170,7 @@ fn format_browser_url(host: &str, port: u16) -> String {
     }
 }
 
-async fn shutdown_signal(shutdown_notify: Arc<Notify>) {
+async fn shutdown_signal(shutdown_notify: Arc<Notify>, rex_port: Option<u16>) {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
@@ -169,6 +201,12 @@ async fn shutdown_signal(shutdown_notify: Arc<Notify>) {
                 shutdown_notify.notify_waiters();
             }
         }
+    }
+
+    // Close Rex forwards before `axum::serve` drops the TCP listener so a newly
+    // started `mde` process cannot reclaim the same port mid-cleanup.
+    if let Some(port) = rex_port {
+        cleanup_rex_forwards(port).await;
     }
 }
 
@@ -240,6 +278,7 @@ async fn main() {
 
     let shutdown_notify = Arc::new(Notify::new());
     let state = AppState {
+        session_id: server::new_session_id(),
         file_path: file_path.clone(),
         base_dir,
         filename: filename.clone(),
@@ -262,11 +301,10 @@ async fn main() {
         custom_css: cfg.custom_css.clone(),
     };
 
-    let bind_addr = format!("{}:{}", cfg.host, cfg.port);
-    let listener = match TcpListener::bind(&bind_addr).await {
+    let listener = match bind_listener(&cfg.host, cfg.port).await {
         Ok(l) => l,
         Err(err) => {
-            error!(bind_addr = %bind_addr, error = %err, "failed to bind TCP listener");
+            error!(host = %cfg.host, port = ?cfg.port, error = %err, "failed to bind TCP listener");
             std::process::exit(1);
         }
     };
@@ -302,14 +340,10 @@ async fn main() {
     let active_clients = state.active_ws_clients.clone();
     let app = router(state);
     if let Err(err) = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal(shutdown_notify))
+        .with_graceful_shutdown(shutdown_signal(shutdown_notify, opened_rex_port))
         .await
     {
         error!(error = %err, "HTTP server exited with error");
-    }
-
-    if let Some(port) = opened_rex_port {
-        cleanup_rex_forwards(port).await;
     }
 
     info!(file = %file_path.display(), "shutdown complete");
@@ -318,5 +352,38 @@ async fn main() {
         && active_clients.load(Ordering::SeqCst) == 0
     {
         println!("Saved {filename}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn bind_listener_in_range_skips_occupied_port_and_falls_back_to_ephemeral() {
+        let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let occupied_port = probe.local_addr().unwrap().port();
+
+        // When the entire range is occupied, falls back to an ephemeral port.
+        let fallback = bind_listener_in_range("127.0.0.1", occupied_port..=occupied_port)
+            .await
+            .unwrap();
+        assert_ne!(fallback.local_addr().unwrap().port(), occupied_port);
+        drop(fallback);
+
+        // When the first port in range is occupied, skips to a free port in range (or ephemeral).
+        if occupied_port < u16::MAX {
+            let next = bind_listener_in_range("127.0.0.1", occupied_port..=(occupied_port + 1))
+                .await
+                .unwrap();
+            assert_ne!(next.local_addr().unwrap().port(), occupied_port);
+        }
+        drop(probe);
+    }
+
+    #[tokio::test]
+    async fn bind_listener_explicit_port_zero_binds_ephemeral() {
+        let listener = bind_listener("127.0.0.1", Some(0)).await.unwrap();
+        assert!(listener.local_addr().unwrap().port() > 0);
     }
 }

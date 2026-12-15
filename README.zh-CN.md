@@ -58,7 +58,7 @@ mde post.md --assets-dir assets --keep-alive -v
 常用参数：
 
 - `--config <PATH>`：指定配置文件路径（默认 `~/.config/mde/config.toml`）
-- `--port <PORT>`：监听端口（默认 `0` 自动分配空闲端口）
+- `--port <PORT>`：监听端口（默认从 `4101–4199` 顺延选用首个可用端口，全被占时回退到随机端口；传 `0` 强制随机端口）
 - `--host <HOST>`：绑定地址（默认 `127.0.0.1`）
 - `--no-open`：不自动打开浏览器，仅打印 URL
 - `--rex` / `--no-rex`：强制开启或关闭 `rex open`
@@ -86,7 +86,7 @@ assets_dir = ""
 
 # 行为配置
 host = "127.0.0.1"
-port = 0
+# port = 4101  # 省略时默认从 4101–4199 顺延选用可用端口（填 0 强制随机）
 open = true
 rex = "auto"                 # "auto" | "on" | "off"
 keep_alive = false

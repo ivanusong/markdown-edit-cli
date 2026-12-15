@@ -1,4 +1,4 @@
-import { isTouchDevice } from './editor-preferences.ts';
+import { isTouchDevice, loadWrapPreference, saveWrapPreference } from './editor-preferences.ts';
 import { Crepe } from '@milkdown/crepe';
 import { isChinese, text } from './i18n.ts';
 import { zhCrepeFeatures } from './crepe-i18n.ts';
@@ -12,7 +12,7 @@ import {
   withDocumentFormat,
   type FrontmatterParts,
 } from './frontmatter.ts';
-import { SourceEditorController } from './source-editor.ts';
+import type { SourceEditorController } from './source-editor.ts';
 
 export type EditorMode = 'wysiwyg' | 'source';
 
@@ -92,13 +92,16 @@ export interface EditorControllerOptions {
 
 export class MarkdownEditorController {
   private crepe: Crepe;
-  private sourceEditor: SourceEditorController;
+  private sourceEditor: SourceEditorController | null = null;
+  private sourceEditorPromise: Promise<SourceEditorController> | null = null;
+  private sourceLineWrapping: boolean;
   private mode: EditorMode = 'wysiwyg';
   private suppressExternal = false;
   private lastUserEditAt = 0;
   private fmState: FrontmatterParts;
   private readonly wysiwygHost: HTMLElement;
   private readonly sourceHost: HTMLElement;
+  private readonly sourceEditorHost: HTMLElement;
   private readonly onUserChange: () => void;
   private readonly handlePointerDown: (event: PointerEvent) => void;
   private readonly handleSelectionEnd: () => void;
@@ -107,21 +110,14 @@ export class MarkdownEditorController {
   constructor(options: EditorControllerOptions) {
     this.wysiwygHost = options.wysiwygHost;
     this.sourceHost = options.sourceHost;
+    this.sourceEditorHost = options.sourceEditorHost;
     this.onUserChange = () => {
       this.lastUserEditAt = Date.now();
       options.onUserChange();
     };
+    this.sourceLineWrapping = loadWrapPreference();
 
     this.fmState = splitFrontmatter(options.initialContent);
-
-    this.sourceEditor = new SourceEditorController({
-      parent: options.sourceEditorHost,
-      initialValue: '',
-      onUserChange: () => {
-        if (this.suppressExternal || this.mode !== 'source') return;
-        this.onUserChange();
-      },
-    });
 
     this.crepe = new Crepe({
       root: options.crepeRoot,
@@ -207,53 +203,42 @@ export class MarkdownEditorController {
   }
 
   isSourceLineWrapping(): boolean {
-    return this.sourceEditor.isLineWrapping();
+    return this.sourceLineWrapping;
   }
 
   setSourceLineWrapping(enabled: boolean): void {
-    this.sourceEditor.setLineWrapping(enabled);
+    this.sourceLineWrapping = enabled;
+    saveWrapPreference(enabled);
+    this.sourceEditor?.setLineWrapping(enabled);
   }
 
-  /**
-   * Printing needs the rendered WYSIWYG view: source mode uses CodeMirror's viewport
-   * rendering, which only has visible lines in the DOM. Returns a callback that
-   * restores the exact source text, selection, and scroll position after printing.
-   */
-  prepareForPrint(): (() => void) | null {
-    if (this.mode !== 'source') return null;
-    const sourceSnapshot = this.sourceEditor.getValue();
-    const selectionSnapshot = this.sourceEditor.getSelectionSnapshot();
-    this.setMode('wysiwyg');
-    return () => {
-      if (this.mode !== 'wysiwyg') return;
-      this.setMode('source');
-      this.sourceEditor.setValue(sourceSnapshot);
-      this.sourceEditor.restoreSelectionSnapshot(selectionSnapshot);
-    };
-  }
-
-  getContent(): string {
-    return this.mode === 'wysiwyg'
-      ? joinFrontmatter(this.fmState, this.crepe.getMarkdown())
-      : applyDocumentFormat(this.sourceEditor.getValue(), this.fmState);
-  }
-
-  setMode(nextMode: EditorMode): void {
-    if (nextMode === this.mode) return;
-
-    if (nextMode === 'source') {
-      const fullContent = joinFrontmatterCanonical(this.fmState, this.crepe.getMarkdown());
-      this.sourceEditor.setValue(fullContent);
-      this.wysiwygHost.hidden = true;
-      this.sourceHost.hidden = false;
-      this.mode = 'source';
-      // Avoid forcing software keyboard / iOS zoom on touch devices when toggling view mode
-      if (!isTouchDevice()) {
-        this.sourceEditor.focus();
-      }
-      return;
+  private ensureSourceEditor(): Promise<SourceEditorController> {
+    if (this.sourceEditor) return Promise.resolve(this.sourceEditor);
+    if (!this.sourceEditorPromise) {
+      this.sourceEditorPromise = import('./source-editor.ts')
+        .then(({ SourceEditorController }) => {
+          const instance = new SourceEditorController({
+            parent: this.sourceEditorHost,
+            initialValue: '',
+            lineWrapping: this.sourceLineWrapping,
+            onUserChange: () => {
+              if (this.suppressExternal || this.mode !== 'source') return;
+              this.onUserChange();
+            },
+          });
+          this.sourceEditor = instance;
+          return instance;
+        })
+        .catch((err) => {
+          this.sourceEditorPromise = null;
+          throw err;
+        });
     }
+    return this.sourceEditorPromise;
+  }
 
+  private switchToWysiwygSync(): void {
+    if (!this.sourceEditor) return;
     const sourceValue = this.sourceEditor.getValue();
     this.fmState = withDocumentFormat(splitFrontmatter(sourceValue), this.fmState);
     this.suppressExternal = true;
@@ -271,11 +256,73 @@ export class MarkdownEditorController {
   }
 
   /**
+   * Printing needs the rendered WYSIWYG view: source mode uses CodeMirror's viewport
+   * rendering, which only has visible lines in the DOM. Keeps logical mode in `'source'`
+   * so saves and external updates continue reading/writing the source editor untouched.
+   */
+  prepareForPrint(): (() => void) | null {
+    if (this.mode !== 'source' || !this.sourceEditor) return null;
+    const sourceEditor = this.sourceEditor;
+    const selectionSnapshot = sourceEditor.getSelectionSnapshot();
+    const hadFocus = sourceEditor.hasFocus();
+    const parts = splitFrontmatter(sourceEditor.getValue());
+
+    this.suppressExternal = true;
+    try {
+      this.crepe.setMarkdown(parts.body, {
+        addToHistory: false,
+        origin: 'print',
+      });
+    } finally {
+      this.suppressExternal = false;
+    }
+
+    this.sourceHost.hidden = true;
+    this.wysiwygHost.hidden = false;
+
+    return () => {
+      if (this.mode !== 'source') return;
+      this.wysiwygHost.hidden = true;
+      this.sourceHost.hidden = false;
+      sourceEditor.restoreSelectionSnapshot(selectionSnapshot);
+      if (hadFocus) {
+        sourceEditor.focus();
+      }
+    };
+  }
+
+  getContent(): string {
+    return this.mode === 'source' && this.sourceEditor
+      ? applyDocumentFormat(this.sourceEditor.getValue(), this.fmState)
+      : joinFrontmatter(this.fmState, this.crepe.getMarkdown());
+  }
+
+  async setMode(nextMode: EditorMode): Promise<void> {
+    if (nextMode === this.mode) return;
+
+    if (nextMode === 'source') {
+      const sourceEditor = await this.ensureSourceEditor();
+      const fullContent = joinFrontmatterCanonical(this.fmState, this.crepe.getMarkdown());
+      sourceEditor.setValue(fullContent);
+      this.wysiwygHost.hidden = true;
+      this.sourceHost.hidden = false;
+      this.mode = 'source';
+      // Avoid forcing software keyboard / iOS zoom on touch devices when toggling view mode
+      if (!isTouchDevice()) {
+        sourceEditor.focus();
+      }
+      return;
+    }
+
+    this.switchToWysiwygSync();
+  }
+
+  /**
    * Apply content coming from disk/WebSocket without marking dirty or firing save callbacks.
    */
   applyExternalContent(content: string): void {
     const parts = splitFrontmatter(content);
-    if (this.mode === 'source') {
+    if (this.mode === 'source' && this.sourceEditor) {
       this.fmState = parts;
       this.sourceEditor.setValue(joinFrontmatterCanonical(parts, parts.body));
       return;
@@ -298,7 +345,7 @@ export class MarkdownEditorController {
       return;
     }
 
-    if (this.mode === 'source') {
+    if (this.mode === 'source' && this.sourceEditor) {
       this.sourceEditor.scrollToLine(line);
       return;
     }
@@ -354,7 +401,7 @@ export class MarkdownEditorController {
     window.removeEventListener('pointerup', this.handleSelectionEnd);
     window.removeEventListener('pointercancel', this.handleSelectionEnd);
     window.removeEventListener('blur', this.handleSelectionEnd);
-    this.sourceEditor.destroy();
+    this.sourceEditor?.destroy();
     await this.crepe.destroy();
   }
 }

@@ -51,7 +51,11 @@ async fn fetch_url_css(url: &str) -> Result<String, String> {
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("curl failed ({}): {}", output.status, stderr.trim()));
+        return Err(format!(
+            "curl failed ({}): {}",
+            output.status,
+            stderr.trim()
+        ));
     }
 
     let css = String::from_utf8(output.stdout).map_err(|e| format!("invalid UTF-8 CSS: {e}"))?;
@@ -98,11 +102,10 @@ pub async fn load_theme_css(spec: &str) -> Result<String, String> {
 
     if let Some(path) = cache_path {
         let css_clone = css.clone();
-        if let Err(err) =
-            tokio::task::spawn_blocking(move || write_cache_atomic(&path, &css_clone))
-                .await
-                .map_err(std::io::Error::other)
-                .and_then(|r| r)
+        if let Err(err) = tokio::task::spawn_blocking(move || write_cache_atomic(&path, &css_clone))
+            .await
+            .map_err(std::io::Error::other)
+            .and_then(|r| r)
         {
             warn!(url = %trimmed, error = %err, "failed to cache downloaded theme");
         }

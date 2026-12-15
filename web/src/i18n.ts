@@ -28,6 +28,7 @@ const en = {
   copyChanges: 'Server stopped. Copy your unsaved changes before closing.',
   saveRejected: 'The server rejected the save request.',
   missingUrl: 'The upload response did not include a URL.',
+  sourceLoadFailed: 'Could not load the source editor.',
 };
 
 export const text: typeof en = isChinese ? {
@@ -58,4 +59,5 @@ export const text: typeof en = isChinese ? {
   copyChanges: '服务已停止，请在关闭前复制未保存的修改。',
   saveRejected: '服务器拒绝了保存请求。',
   missingUrl: '上传响应中缺少 URL。',
+  sourceLoadFailed: '加载源码编辑器失败。',
 } : en;

@@ -4,12 +4,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use axum::body::Bytes;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use flate2::read::GzDecoder;
 use include_dir::{include_dir, Dir};
 use notify::RecommendedWatcher;
 use serde::{Deserialize, Serialize};
@@ -18,8 +19,24 @@ use tokio::sync::{broadcast, Notify, RwLock};
 use tracing::{debug, error, info, warn};
 
 const MAX_BODY_BYTES: usize = 100 * 1024 * 1024;
+const SESSION_HEADER: &str = "x-mde-session";
+const UNEXPECTED_DISCONNECT_GRACE_MS: u64 = 15_000;
+const WS_CLOSE_SESSION_MISMATCH: u16 = 4001;
 
-static WEB_DIST: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/web/dist");
+static WEB_DIST: Dir<'_> = include_dir!("$OUT_DIR/web_dist_embedded");
+
+pub fn new_session_id() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let mut h1 = RandomState::new().build_hasher();
+    h1.write_u32(std::process::id());
+    h1.write_usize(COUNTER.fetch_add(1, Ordering::Relaxed));
+    h1.write_u64(system_time_to_ms(SystemTime::now()));
+    let mut h2 = RandomState::new().build_hasher();
+    h2.write_u64(h1.finish());
+    format!("{:016x}{:016x}", h1.finish(), h2.finish())
+}
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -44,6 +61,7 @@ struct PostCursorRequest {
 
 #[derive(Clone)]
 pub struct AppState {
+    pub session_id: String,
     pub file_path: PathBuf,
     pub base_dir: PathBuf,
     pub filename: String,
@@ -79,12 +97,23 @@ pub struct FileConfigResponse {
 
 #[derive(Serialize)]
 struct GetFileResponse {
+    session_id: String,
     version: String,
     path: String,
     filename: String,
     content: String,
     mtime_ms: u64,
     config: FileConfigResponse,
+}
+
+#[derive(Deserialize)]
+struct WsQuery {
+    session: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AssetQuery {
+    s: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -165,7 +194,24 @@ fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(ErrorResponse { error: msg.into() })).into_response()
 }
 
-async fn get_file(State(state): State<AppState>) -> Response {
+fn check_session_header(
+    headers: &HeaderMap,
+    expected: &str,
+    required: bool,
+) -> Result<(), Response> {
+    match headers.get(SESSION_HEADER).and_then(|v| v.to_str().ok()) {
+        Some(actual) if actual == expected => Ok(()),
+        Some(_) => Err(json_error(StatusCode::GONE, "session mismatch")),
+        None if required => Err(json_error(StatusCode::GONE, "missing session id")),
+        None => Ok(()),
+    }
+}
+
+async fn get_file(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = check_session_header(&headers, &state.session_id, false) {
+        return resp;
+    }
+
     let (content, mtime_ms, version) = match read_file_with_mtime(&state.file_path).await {
         Ok(Some((content, mtime))) => {
             let version = version(&content);
@@ -186,6 +232,7 @@ async fn get_file(State(state): State<AppState>) -> Response {
     );
 
     Json(GetFileResponse {
+        session_id: state.session_id,
         version,
         path: state.file_path.display().to_string(),
         filename: state.filename,
@@ -306,7 +353,15 @@ fn replace_file(path: &Path, req: &PutFileRequest) -> std::io::Result<bool> {
     }
 }
 
-async fn put_file(State(state): State<AppState>, Json(req): Json<PutFileRequest>) -> Response {
+async fn put_file(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<PutFileRequest>,
+) -> Response {
+    if let Err(resp) = check_session_header(&headers, &state.session_id, true) {
+        return resp;
+    }
+
     let mut guard = state.last_version.clone().write_owned().await;
     let writer = state.clone();
     let bytes = req.content.len();
@@ -382,10 +437,18 @@ async fn put_file(State(state): State<AppState>, Json(req): Json<PutFileRequest>
 }
 
 fn extension_from_content_type(headers: &HeaderMap) -> &'static str {
-    let Some(raw) = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()) else {
+    let Some(raw) = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+    else {
         return "png";
     };
-    let mime = raw.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let mime = raw
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
     match mime.as_str() {
         "image/png" => "png",
         "image/jpeg" | "image/jpg" => "jpg",
@@ -435,6 +498,10 @@ async fn upload_asset(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    if let Err(resp) = check_session_header(&headers, &state.session_id, true) {
+        return resp;
+    }
+
     let rel_dir = match crate::config::normalize_assets_dir(&state.assets_dir) {
         Ok(dir) => dir,
         Err(err) => {
@@ -588,9 +655,16 @@ fn parse_byte_range(header_val: &str, file_len: u64) -> Option<(u64, u64)> {
 
 async fn get_asset(
     State(state): State<AppState>,
+    Query(query): Query<AssetQuery>,
     headers: HeaderMap,
     AxumPath(rel_path): AxumPath<String>,
 ) -> Response {
+    let cache_control = match query.s.as_deref() {
+        Some(s) if s == state.session_id => "private, max-age=3600",
+        Some(_) => return json_error(StatusCode::GONE, "session mismatch"),
+        None => "no-store",
+    };
+
     if rel_path.is_empty() || rel_path.contains('\0') {
         return (StatusCode::BAD_REQUEST, "invalid asset path").into_response();
     }
@@ -608,7 +682,10 @@ async fn get_asset(
         }
         Err(err) => {
             warn!(dir = %state.base_dir.display(), error = %err, "failed to canonicalize base dir");
-            return (StatusCode::INTERNAL_SERVER_ERROR, "failed to resolve base dir")
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "failed to resolve base dir",
+            )
                 .into_response();
         }
     };
@@ -677,6 +754,7 @@ async fn get_asset(
             StatusCode::PARTIAL_CONTENT,
             [
                 (header::CONTENT_TYPE, mime.as_ref().to_string()),
+                (header::CACHE_CONTROL, cache_control.to_string()),
                 (header::ACCEPT_RANGES, "bytes".to_string()),
                 (
                     header::CONTENT_RANGE,
@@ -701,6 +779,7 @@ async fn get_asset(
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, mime.as_ref().to_string()),
+            (header::CACHE_CONTROL, cache_control.to_string()),
             (header::ACCEPT_RANGES, "bytes".to_string()),
         ],
         bytes,
@@ -708,8 +787,39 @@ async fn get_asset(
         .into_response()
 }
 
-async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    Query(query): Query<WsQuery>,
+    State(state): State<AppState>,
+) -> Response {
+    let mismatched = query
+        .session
+        .as_deref()
+        .is_some_and(|s| s != state.session_id);
+    if mismatched {
+        return ws.on_upgrade(|mut socket| async move {
+            let _ = socket
+                .send(Message::Text(r#"{"type":"session_mismatch"}"#.into()))
+                .await;
+            let _ = socket
+                .send(Message::Close(Some(CloseFrame {
+                    code: WS_CLOSE_SESSION_MISMATCH,
+                    reason: "session-mismatch".into(),
+                })))
+                .await;
+        });
+    }
     ws.on_upgrade(move |socket| handle_ws(socket, state))
+}
+
+fn disconnect_grace_ms(base_grace_ms: u64, graceful_pagehide: bool) -> u64 {
+    if base_grace_ms == 0 {
+        0
+    } else if graceful_pagehide {
+        base_grace_ms
+    } else {
+        base_grace_ms.max(UNEXPECTED_DISCONNECT_GRACE_MS)
+    }
 }
 
 async fn handle_ws(mut socket: WebSocket, state: AppState) {
@@ -722,6 +832,7 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
         .send(Message::Text(r#"{"type":"file_changed"}"#.into()))
         .await;
     let mut clean_close = false;
+    let mut graceful_pagehide = false;
     loop {
         tokio::select! {
             _ = state.shutdown_notify.notified() => {
@@ -750,6 +861,7 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
                 match incoming {
                     Some(Ok(Message::Close(Some(frame)))) => {
                         clean_close = frame.reason == "pagehide-saved";
+                        graceful_pagehide = frame.reason == "pagehide-saved" || frame.reason == "pagehide-dirty";
                         break;
                     }
                     Some(Ok(Message::Close(None))) | None | Some(Err(_)) => break,
@@ -765,47 +877,130 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
     let remaining = state.active_ws_clients.fetch_sub(1, Ordering::SeqCst) - 1;
     debug!(active_clients = remaining, "websocket client disconnected");
 
-    // Auto-exit after a short grace period when the last browser tab closes,
-    // allowing normal page reloads (F5/Cmd+R) to reconnect without exiting.
+    // Auto-exit after a grace period when the last browser tab closes.
+    // Normal pagehide (tab close / reload) uses the short grace period, while
+    // unexpected drops get a longer window so the browser can reconnect.
     if remaining == 0 && state.auto_exit_on_close {
         let clients = state.active_ws_clients.clone();
         let shutdown = state.shutdown_notify.clone();
-        let grace_ms = state.close_grace_ms;
+        let grace_ms = disconnect_grace_ms(state.close_grace_ms, graceful_pagehide);
         tokio::spawn(async move {
             if grace_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(grace_ms)).await;
             }
             if clients.load(Ordering::SeqCst) == 0 {
-                debug!("all browser tabs closed; triggering graceful shutdown");
+                debug!(
+                    grace_ms,
+                    graceful_pagehide, "all browser tabs closed; triggering graceful shutdown"
+                );
                 shutdown.notify_waiters();
             }
         });
     }
 }
 
-async fn serve_index() -> Response {
-    serve_embedded("index.html")
+async fn serve_index(headers: HeaderMap) -> Response {
+    serve_embedded("index.html", &headers)
 }
 
-async fn serve_static(AxumPath(path): AxumPath<String>) -> Response {
+async fn serve_static(headers: HeaderMap, AxumPath(path): AxumPath<String>) -> Response {
     let trimmed = path.trim_start_matches('/');
     let target = if trimmed.is_empty() {
         "index.html"
     } else {
         trimmed
     };
-    serve_embedded(target)
+    serve_embedded(target, &headers)
 }
 
-fn serve_embedded(path: &str) -> Response {
-    let Some(file) = WEB_DIST.get_file(path) else {
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    let Some(raw) = headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return false;
+    };
+
+    raw.split(',').any(|item| {
+        let mut parts = item.trim().split(';');
+        let encoding = parts.next().unwrap_or("").trim();
+        if !encoding.eq_ignore_ascii_case("gzip") && !encoding.eq_ignore_ascii_case("x-gzip") {
+            return false;
+        }
+        for param in parts {
+            let param = param.trim();
+            if let Some(q_val) = param
+                .strip_prefix("q=")
+                .or_else(|| param.strip_prefix("Q="))
+            {
+                if let Ok(q) = q_val.trim().parse::<f32>() {
+                    return q > 0.0;
+                }
+            }
+        }
+        true
+    })
+}
+
+fn cache_control_for(path: &str) -> &'static str {
+    if path.starts_with("assets/") {
+        "public, max-age=31536000, immutable"
+    } else if path == "index.html" {
+        "no-cache"
+    } else {
+        "public, max-age=3600"
+    }
+}
+
+fn serve_embedded(path: &str, headers: &HeaderMap) -> Response {
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    let cache_control = cache_control_for(path);
+
+    if let Some(file) = WEB_DIST.get_file(path) {
+        return (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, mime.as_ref().to_string()),
+                (header::CACHE_CONTROL, cache_control.to_string()),
+            ],
+            file.contents(),
+        )
+            .into_response();
+    }
+
+    let gz_path = format!("{path}.gz");
+    let Some(gz_file) = WEB_DIST.get_file(&gz_path) else {
         return (StatusCode::NOT_FOUND, "not found").into_response();
     };
-    let mime = mime_guess::from_path(file.path()).first_or_octet_stream();
+
+    if accepts_gzip(headers) {
+        return (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, mime.as_ref().to_string()),
+                (header::CONTENT_ENCODING, "gzip".to_string()),
+                (header::VARY, "Accept-Encoding".to_string()),
+                (header::CACHE_CONTROL, cache_control.to_string()),
+            ],
+            gz_file.contents(),
+        )
+            .into_response();
+    }
+
+    let mut decoder = GzDecoder::new(gz_file.contents());
+    let mut decoded = Vec::new();
+    if std::io::Read::read_to_end(&mut decoder, &mut decoded).is_err() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "failed to decode asset").into_response();
+    }
+
     (
         StatusCode::OK,
-        [(header::CONTENT_TYPE, mime.as_ref().to_string())],
-        file.contents(),
+        [
+            (header::CONTENT_TYPE, mime.as_ref().to_string()),
+            (header::VARY, "Accept-Encoding".to_string()),
+            (header::CACHE_CONTROL, cache_control.to_string()),
+        ],
+        decoded,
     )
         .into_response()
 }
@@ -829,6 +1024,7 @@ mod tests {
         let filename = file_path.file_name().unwrap().to_string_lossy().to_string();
         let (events_tx, _) = broadcast::channel(16);
         let state = AppState {
+            session_id: "test-session".to_string(),
             file_path,
             base_dir,
             filename,
@@ -892,7 +1088,7 @@ mod tests {
     ) -> (u16, String, Vec<u8>) {
         let req = match body {
             Some(b) => format!(
-                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Mde-Session: test-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
                 b.len()
             ),
             None => format!(
@@ -912,7 +1108,7 @@ mod tests {
             .map(|ct| format!("Content-Type: {ct}\r\n"))
             .unwrap_or_default();
         let head = format!(
-            "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n{ct_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Mde-Session: test-session\r\n{ct_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         );
         let mut req = head.into_bytes();
@@ -1057,8 +1253,32 @@ mod tests {
         let (status, headers, body) =
             http_request(addr, "GET", "/api/assets/images/pic.svg", None).await;
         assert_eq!(status, 200);
-        assert!(headers.to_ascii_lowercase().contains("image/svg+xml"));
+        let lower_headers = headers.to_ascii_lowercase();
+        assert!(lower_headers.contains("image/svg+xml"));
+        assert!(lower_headers.contains("cache-control: no-store"));
         assert_eq!(body, b"<svg></svg>");
+
+        let (status, headers, body) = http_request(
+            addr,
+            "GET",
+            "/api/assets/images/pic.svg?s=test-session",
+            None,
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert!(headers
+            .to_ascii_lowercase()
+            .contains("cache-control: private, max-age=3600"));
+        assert_eq!(body, b"<svg></svg>");
+
+        let (status, _, _) = http_request(
+            addr,
+            "GET",
+            "/api/assets/images/pic.svg?s=old-session",
+            None,
+        )
+        .await;
+        assert_eq!(status, 410);
 
         let (status, _, _) = http_request(addr, "GET", "/api/assets/../secret.txt", None).await;
         assert_eq!(status, 403);
@@ -1265,5 +1485,123 @@ mod tests {
         )
         .await;
         assert_eq!(status, 403);
+    }
+
+    #[test]
+    fn accepts_gzip_parses_header_and_q_values() {
+        let mut h = HeaderMap::new();
+        assert!(!accepts_gzip(&h));
+
+        h.insert(
+            header::ACCEPT_ENCODING,
+            "br, gzip, deflate".parse().unwrap(),
+        );
+        assert!(accepts_gzip(&h));
+
+        h.insert(header::ACCEPT_ENCODING, "gzip;q=0, br".parse().unwrap());
+        assert!(!accepts_gzip(&h));
+
+        h.insert(
+            header::ACCEPT_ENCODING,
+            "deflate, gzip;q=0.5".parse().unwrap(),
+        );
+        assert!(accepts_gzip(&h));
+    }
+
+    #[tokio::test]
+    async fn embedded_static_serves_gzip_and_cache_headers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, _) = spawn_test_server(tmp.path().join("note.md")).await;
+
+        // Plain request without Accept-Encoding gets decoded HTML + no-cache
+        let (status, headers, plain_body) = http_request(addr, "GET", "/", None).await;
+        assert_eq!(status, 200);
+        let lower_headers = headers.to_ascii_lowercase();
+        assert!(lower_headers.contains("cache-control: no-cache"));
+        assert!(!lower_headers.contains("content-encoding: gzip"));
+        assert!(String::from_utf8_lossy(&plain_body).contains("<!doctype html>"));
+
+        // Request with Accept-Encoding: gzip gets gzipped bytes that decode identically
+        let req = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip, br\r\nConnection: close\r\n\r\n";
+        let (status, gz_headers, gz_body) = http_raw(addr, req.as_bytes()).await;
+        assert_eq!(status, 200);
+        let lower_gz = gz_headers.to_ascii_lowercase();
+        assert!(lower_gz.contains("content-encoding: gzip"));
+        assert!(lower_gz.contains("vary: accept-encoding"));
+        assert!(lower_gz.contains("cache-control: no-cache"));
+
+        let mut decoded = Vec::new();
+        std::io::Read::read_to_end(&mut GzDecoder::new(gz_body.as_slice()), &mut decoded).unwrap();
+        assert_eq!(decoded, plain_body);
+
+        // Hashed asset under /assets/ gets immutable long-term cache header
+        let html = String::from_utf8_lossy(&plain_body);
+        let start = html
+            .find("/assets/")
+            .expect("index.html must reference /assets/");
+        let rest = &html[start..];
+        let end = rest.find('"').expect("asset url closing quote");
+        let asset_url = &rest[..end];
+        let asset_req = format!(
+            "GET {asset_url} HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n"
+        );
+        let (status, asset_headers, _) = http_raw(addr, asset_req.as_bytes()).await;
+        assert_eq!(status, 200);
+        let lower_asset = asset_headers.to_ascii_lowercase();
+        assert!(lower_asset.contains("cache-control: public, max-age=31536000, immutable"));
+        assert!(lower_asset.contains("content-encoding: gzip"));
+    }
+
+    #[test]
+    fn disconnect_grace_distinguishes_pagehide_from_unexpected_drop() {
+        assert_eq!(disconnect_grace_ms(500, true), 500);
+        assert_eq!(
+            disconnect_grace_ms(500, false),
+            UNEXPECTED_DISCONNECT_GRACE_MS
+        );
+        assert_eq!(disconnect_grace_ms(20_000, false), 20_000);
+        assert_eq!(disconnect_grace_ms(0, true), 0);
+        assert_eq!(disconnect_grace_ms(0, false), 0);
+    }
+
+    #[tokio::test]
+    async fn session_id_prevents_cross_instance_writes_and_reads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file_b = tmp.path().join("b.md");
+        let (addr, _) = spawn_test_server(file_b.clone()).await;
+
+        let (status, _, body) = http_request(addr, "GET", "/api/file", None).await;
+        assert_eq!(status, 200);
+        let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(parsed["session_id"], "test-session");
+
+        // Stale session header on GET /api/file returns 410 Gone
+        let stale_get = "GET /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Mde-Session: old-session\r\nConnection: close\r\n\r\n";
+        let (status, _, _) = http_raw(addr, stale_get.as_bytes()).await;
+        assert_eq!(status, 410);
+
+        // Stale or missing session header on PUT /api/file returns 410 Gone without writing file_b
+        let payload =
+            serde_json::json!({ "base_version": "missing", "content": "from a.md" }).to_string();
+        let stale_put = format!(
+            "PUT /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Mde-Session: old-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            payload.len()
+        );
+        let (status, _, _) = http_raw(addr, stale_put.as_bytes()).await;
+        assert_eq!(status, 410);
+        assert!(!file_b.exists());
+
+        let missing_put = format!(
+            "PUT /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            payload.len()
+        );
+        let (status, _, _) = http_raw(addr, missing_put.as_bytes()).await;
+        assert_eq!(status, 410);
+        assert!(!file_b.exists());
+
+        // Stale session header on POST /api/upload returns 410 Gone
+        let stale_upload = "POST /api/upload?filename=a.png HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Mde-Session: old-session\r\nContent-Type: image/png\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx";
+        let (status, _, _) = http_raw(addr, stale_upload.as_bytes()).await;
+        assert_eq!(status, 410);
     }
 }
