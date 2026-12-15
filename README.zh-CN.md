@@ -17,6 +17,12 @@
 
 ## 安装
 
+### Homebrew（macOS & Linux）
+
+```bash
+brew install ivanusong/tap/mde
+```
+
 ### 下载预编译二进制（GitHub Releases）
 
 前往 [Releases](https://github.com/ivanusong/rex-markdown-edit/releases) 下载对应平台压缩包并放到 `PATH` 中：

@@ -17,6 +17,12 @@ A minimal, single-binary CLI that opens any local or remote Markdown file in you
 
 ## Installation
 
+### Homebrew (macOS & Linux)
+
+```bash
+brew install ivanusong/tap/mde
+```
+
 ### Prebuilt binaries (GitHub Releases)
 
 Download the archive for your platform from [Releases](https://github.com/ivanusong/rex-markdown-edit/releases) and place `mde` on your `PATH`:
