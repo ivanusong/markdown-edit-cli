@@ -766,18 +766,14 @@ body {
     font-size: 16px !important;
   }
 
+  /* Touch devices pin editor typography to 16px: font_size config is desktop-only,
+     and 16px prevents iOS Safari from auto-zooming focused editors. */
+  :root {
+    --mde-font-size: 16px !important;
+  }
+
   .mde-editor-host .milkdown .ProseMirror code:not(pre code) {
-    font-size: max(16px, 0.8125em);
-  }
-
-  /* Rich text uses a configurable (possibly < 16px) font size, so clamp only on touch. */
-  .mde-editor-host .milkdown {
-    --mde-touch-font-size: max(16px, var(--mde-font-size));
-  }
-
-  .mde-editor-host .milkdown .milkdown-list-item-block li .label-wrapper,
-  .mde-editor-host .milkdown .milkdown-list-item-block li .label-wrapper .label {
-    height: calc(var(--mde-touch-font-size) * var(--mde-line-height) + 6px);
+    font-size: 16px;
   }
 
   .mde-editor-host .milkdown .ProseMirror {
@@ -786,7 +782,7 @@ body {
       max(18px, env(safe-area-inset-right, 0px))
       calc(88px + env(safe-area-inset-bottom, 0px) + var(--keyboard-inset, 0px))
       max(18px, env(safe-area-inset-left, 0px));
-    font-size: var(--mde-touch-font-size) !important;
+    font-size: 16px !important;
     overflow-wrap: anywhere;
     touch-action: manipulation;
     -webkit-user-select: text;
