@@ -4,8 +4,11 @@ import { zhCrepeFeatures } from './crepe-i18n.ts';
 import { upload, uploadConfig, type Uploader } from '@milkdown/plugin-upload';
 import { resolveAssetUrl, uploadFile, uploadImage } from './api.ts';
 import {
+  applyDocumentFormat,
   joinFrontmatter,
+  joinFrontmatterCanonical,
   splitFrontmatter,
+  withDocumentFormat,
   type FrontmatterParts,
 } from './frontmatter.ts';
 import { SourceEditorController } from './source-editor.ts';
@@ -210,14 +213,14 @@ export class MarkdownEditorController {
   getContent(): string {
     return this.mode === 'wysiwyg'
       ? joinFrontmatter(this.fmState, this.crepe.getMarkdown())
-      : this.sourceEditor.getValue();
+      : applyDocumentFormat(this.sourceEditor.getValue(), this.fmState);
   }
 
   setMode(nextMode: EditorMode): void {
     if (nextMode === this.mode) return;
 
     if (nextMode === 'source') {
-      const fullContent = joinFrontmatter(this.fmState, this.crepe.getMarkdown());
+      const fullContent = joinFrontmatterCanonical(this.fmState, this.crepe.getMarkdown());
       this.sourceEditor.setValue(fullContent);
       this.wysiwygHost.hidden = true;
       this.sourceHost.hidden = false;
@@ -230,7 +233,7 @@ export class MarkdownEditorController {
     }
 
     const sourceValue = this.sourceEditor.getValue();
-    this.fmState = splitFrontmatter(sourceValue);
+    this.fmState = withDocumentFormat(splitFrontmatter(sourceValue), this.fmState);
     this.suppressExternal = true;
     try {
       this.crepe.setMarkdown(this.fmState.body, {
@@ -249,11 +252,13 @@ export class MarkdownEditorController {
    * Apply content coming from disk/WebSocket without marking dirty or firing save callbacks.
    */
   applyExternalContent(content: string): void {
+    const parts = splitFrontmatter(content);
     if (this.mode === 'source') {
-      this.sourceEditor.setValue(content);
+      this.fmState = parts;
+      this.sourceEditor.setValue(joinFrontmatterCanonical(parts, parts.body));
       return;
     }
-    this.fmState = splitFrontmatter(content);
+    this.fmState = parts;
     this.suppressExternal = true;
     try {
       this.crepe.setMarkdown(this.fmState.body, {
