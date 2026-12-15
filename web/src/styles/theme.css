@@ -765,10 +765,10 @@ body {
     font-size: 16px !important;
   }
 
-  /* Touch devices pin editor typography to 16px: font_size config is desktop-only,
-     and 16px prevents iOS Safari from auto-zooming focused editors. */
+  /* Touch devices pin body typography to 17px: font_size config is desktop-only,
+     and >= 16px prevents iOS Safari from auto-zooming focused editors. */
   :root {
-    --mde-font-size: 16px !important;
+    --mde-font-size: 17px !important;
   }
 
   .mde-editor-host .milkdown .ProseMirror {
@@ -777,7 +777,7 @@ body {
       max(18px, env(safe-area-inset-right, 0px))
       calc(88px + env(safe-area-inset-bottom, 0px) + var(--keyboard-inset, 0px))
       max(18px, env(safe-area-inset-left, 0px));
-    font-size: 16px !important;
+    font-size: var(--mde-font-size) !important;
     overflow-wrap: anywhere;
     touch-action: manipulation;
     -webkit-user-select: text;
