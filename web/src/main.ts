@@ -7,7 +7,7 @@ import {
   connectFileSocket,
   fetchFile,
   saveFile,
-  type WsFileChangedMessage,
+  type FilePayload,
 } from './api.ts';
 import { MarkdownEditorController, type EditorMode } from './editor.ts';
 import {
@@ -175,14 +175,16 @@ async function bootstrap(): Promise<void> {
 
   // State machine
   let lastSavedContent = initialFile.content;
-  let lastSavedMtimeMs = initialFile.mtime_ms;
+  let baseVersion = initialFile.version;
+  let refreshId = 0;
+  let deferredVersion: string | null | undefined = null;
   let isDirty = false;
   let savingContent: string | null = null;
   let resaveRequested = false;
   let stopped = false;
   let saveStatus: SaveStatus = 'saved';
   let saveTimer: number | null = null;
-  let pendingExternal: WsFileChangedMessage | null = null;
+  let pendingExternal: FilePayload | null = null;
   let editor: MarkdownEditorController | null = null;
 
   const setSaveStatus = (next: SaveStatus) => {
@@ -212,7 +214,7 @@ async function bootstrap(): Promise<void> {
     }, AUTO_SAVE_DELAY_MS);
   };
 
-  const saveNow = async (force: boolean): Promise<void> => {
+  const saveNow = async (force: boolean, snapshot?: string): Promise<void> => {
     clearSaveTimer();
     if (stopped || !editor || pendingExternal || (!force && !isDirty)) return;
     if (savingContent !== null) {
@@ -220,7 +222,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    const contentToSave = editor.getContent();
+    const contentToSave = snapshot ?? editor.getContent();
 
     if (!force && contentToSave === lastSavedContent) {
       isDirty = false;
@@ -229,14 +231,22 @@ async function bootstrap(): Promise<void> {
     }
 
     // While the PUT is pending, isDirty tracks edits made after this snapshot.
+    ++refreshId;
     savingContent = contentToSave;
     isDirty = false;
     setSaveStatus('saving');
 
     try {
-      const result = await saveFile(contentToSave);
+      const result = await saveFile(contentToSave, baseVersion);
+      if (!result) {
+        isDirty = true;
+        resaveRequested = false;
+        deferredVersion = undefined;
+        setSaveStatus('dirty');
+        return;
+      }
       lastSavedContent = contentToSave;
-      lastSavedMtimeMs = result.mtime_ms;
+      baseVersion = result.version;
 
       // If user kept editing while save request was in flight, stay dirty & re-debounce
       if (isDirty) {
@@ -253,7 +263,11 @@ async function bootstrap(): Promise<void> {
       setSaveStatus('error');
     } finally {
       savingContent = null;
-      ui.reloadBtn.disabled = false;
+      if (deferredVersion !== null) {
+        const version = deferredVersion;
+        deferredVersion = null;
+        await refreshFile(version);
+      }
       if (resaveRequested) {
         resaveRequested = false;
         void saveNow(true);
@@ -313,7 +327,7 @@ async function bootstrap(): Promise<void> {
   });
 
   // Warn before closing with unsaved changes
-  const hasUnsavedChanges = () => isDirty || savingContent !== null || saveStatus === 'error';
+  const hasUnsavedChanges = () => !!pendingExternal || isDirty || savingContent !== null || saveStatus === 'error';
   window.addEventListener('beforeunload', (event) => {
     if (hasUnsavedChanges()) {
       event.preventDefault();
@@ -325,27 +339,75 @@ async function bootstrap(): Promise<void> {
   ui.reloadBtn.addEventListener('click', () => {
     if (!editor || !pendingExternal || savingContent !== null) return;
     clearSaveTimer();
-    const { content, mtime_ms } = pendingExternal;
+    const { content, version } = pendingExternal;
     pendingExternal = null;
     ui.bannerEl.hidden = true;
 
     editor.applyExternalContent(content);
     lastSavedContent = content;
-    lastSavedMtimeMs = mtime_ms;
+    baseVersion = version;
     isDirty = false;
     setSaveStatus('saved');
   });
 
   ui.ignoreBtn.addEventListener('click', () => {
     if (!pendingExternal) return;
+    // Recreate a deleted, untouched file byte-for-byte without editor serialization.
+    const snapshot = isDirty ? undefined : lastSavedContent;
     lastSavedContent = pendingExternal.content;
-    lastSavedMtimeMs = pendingExternal.mtime_ms;
+    baseVersion = pendingExternal.version;
     pendingExternal = null;
     isDirty = true;
     setSaveStatus('dirty');
-    scheduleAutoSave();
     ui.bannerEl.hidden = true;
+    void saveNow(true, snapshot);
   });
+
+  async function refreshFile(version?: string) {
+    if (savingContent !== null) {
+      deferredVersion = version;
+      return;
+    }
+    const id = ++refreshId;
+    if (version === baseVersion && !pendingExternal) return;
+    let disk: FilePayload;
+    try {
+      disk = await fetchFile();
+    } catch {
+      if (id === refreshId) setSaveStatus('error');
+      return;
+    }
+    // A newer notification or a save can supersede an in-flight GET.
+    if (id !== refreshId || stopped || !editor) return;
+    if (disk.version === baseVersion) {
+      pendingExternal = null;
+      ui.bannerEl.hidden = true;
+      setSaveStatus(isDirty ? 'dirty' : 'saved');
+      if (isDirty) scheduleAutoSave();
+      return;
+    }
+
+    clearSaveTimer();
+    const deleted = disk.version === 'missing';
+    const current = isDirty ? editor.getContent() : lastSavedContent;
+    if (!deleted && (current === lastSavedContent || current === disk.content)) {
+      if (current !== disk.content) editor.applyExternalContent(disk.content);
+      lastSavedContent = disk.content;
+      baseVersion = disk.version;
+      isDirty = false;
+      pendingExternal = null;
+      ui.bannerEl.hidden = true;
+      setSaveStatus('saved');
+      return;
+    }
+
+    pendingExternal = disk;
+    ui.bannerEl.querySelector('span')!.textContent = deleted ? text.deleted : text.conflict;
+    ui.reloadBtn.textContent = deleted ? text.discard : text.reload;
+    ui.ignoreBtn.textContent = deleted ? text.recreate : text.ignore;
+    ui.bannerEl.hidden = false;
+    setSaveStatus('dirty');
+  }
 
   // WebSocket live external file change listener
   connectFileSocket({
@@ -368,40 +430,7 @@ async function bootstrap(): Promise<void> {
     onCursor: (msg) => {
       editor?.scrollToCursor(msg.line, msg.total_lines, msg.text);
     },
-    onFileChanged: (msg) => {
-      if (!editor) return;
-
-      // Ignore self-echo after our own PUT /api/file
-      if (
-        msg.content === savingContent ||
-        (msg.content === lastSavedContent &&
-          (!hasUnsavedChanges() || msg.mtime_ms <= lastSavedMtimeMs))
-      ) {
-        lastSavedMtimeMs = Math.max(lastSavedMtimeMs, msg.mtime_ms);
-        return;
-      }
-
-      // Resolve undo and identical external edits only when a snapshot is needed.
-      const current = isDirty ? editor.getContent() : lastSavedContent;
-      if (savingContent === null && (current === lastSavedContent || current === msg.content)) {
-        clearSaveTimer();
-        if (current !== msg.content) editor.applyExternalContent(msg.content);
-        lastSavedContent = msg.content;
-        lastSavedMtimeMs = msg.mtime_ms;
-        isDirty = false;
-        pendingExternal = null;
-        ui.bannerEl.hidden = true;
-        setSaveStatus('saved');
-        return;
-      }
-
-      clearSaveTimer();
-      ui.saveBtn.disabled = true;
-      ui.saveBtn.title = text.conflict;
-      ui.reloadBtn.disabled = savingContent !== null;
-      pendingExternal = msg;
-      ui.bannerEl.hidden = false;
-    },
+    onFileChanged: refreshFile,
   });
 }
 

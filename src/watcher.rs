@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tokio::sync::{broadcast, mpsc, RwLock};
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
 use crate::server::{read_file_with_mtime, WsEvent};
 
 pub fn spawn_watcher(
     file_path: PathBuf,
-    last_saved_content: Arc<RwLock<String>>,
+    last_version: Arc<RwLock<String>>,
     events_tx: broadcast::Sender<WsEvent>,
 ) -> notify::Result<RecommendedWatcher> {
     let parent_dir = file_path
@@ -64,31 +64,22 @@ pub fn spawn_watcher(
                     Err(_) => break,
                 }
             }
-
-            let mut last_saved = last_saved_content.write().await;
+            let mut last_saved = last_version.write().await;
             match read_file_with_mtime(&file_path).await {
-                Ok(Some((content, mtime_ms))) => {
-                    if content != *last_saved {
-                        let bytes = content.len();
-                        *last_saved = content.clone();
-                        drop(last_saved);
-
+                Ok(snapshot) => {
+                    let version = snapshot.as_ref().map_or_else(
+                        || "missing".to_owned(),
+                        |(content, _)| crate::server::version(content),
+                    );
+                    if *last_saved != version {
+                        *last_saved = version;
                         let receivers = events_tx
-                            .send(WsEvent::FileChanged { content, mtime_ms })
+                            .send(WsEvent::FileChanged {
+                                version: last_saved.clone(),
+                            })
                             .unwrap_or(0);
-                        info!(
-                            path = %file_path.display(),
-                            bytes,
-                            mtime_ms,
-                            receivers,
-                            "broadcast external file change"
-                        );
-                    } else {
-                        debug!(path = %file_path.display(), "ignored self-triggered or unchanged file event");
+                        info!(path = %file_path.display(), receivers, deleted = snapshot.is_none(), "external file change");
                     }
-                }
-                Ok(None) => {
-                    debug!(path = %file_path.display(), "watched file does not exist during debounce check");
                 }
                 Err(err) => {
                     warn!(path = %file_path.display(), error = %err, "failed to read watched file");

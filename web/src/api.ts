@@ -10,6 +10,7 @@ export interface FileConfig {
 }
 
 export interface FilePayload {
+  version: string;
   path: string;
   filename: string;
   content: string;
@@ -24,15 +25,10 @@ export interface UploadResult {
 }
 
 export interface SaveResult {
+  version: string;
   ok: boolean;
   mtime_ms: number;
   bytes: number;
-}
-
-export interface WsFileChangedMessage {
-  type: 'file_changed';
-  content: string;
-  mtime_ms: number;
 }
 
 export async function fetchFile(): Promise<FilePayload> {
@@ -47,15 +43,16 @@ export async function fetchFile(): Promise<FilePayload> {
   return (await res.json()) as FilePayload;
 }
 
-export async function saveFile(content: string): Promise<SaveResult> {
+export async function saveFile(content: string, baseVersion: string): Promise<SaveResult | null> {
   const res = await fetch('/api/file', {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, base_version: baseVersion }),
   });
+  if (res.status === 409) return null;
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
@@ -123,7 +120,7 @@ export interface WsCursorMessage {
 }
 
 export interface SocketHandlers {
-  onFileChanged: (msg: WsFileChangedMessage) => void;
+  onFileChanged: (version?: string) => void;
   hasUnsavedChanges: () => boolean;
   onCursor?: (msg: WsCursorMessage) => void;
   onShutdown?: () => void;
@@ -150,8 +147,7 @@ export function connectFileSocket(handlers: SocketHandlers): () => void {
       try {
         const msg = JSON.parse(event.data) as {
           type?: string;
-          content?: unknown;
-          mtime_ms?: unknown;
+          version?: unknown;
           line?: unknown;
           total_lines?: unknown;
           text?: unknown;
@@ -174,16 +170,8 @@ export function connectFileSocket(handlers: SocketHandlers): () => void {
           });
           return;
         }
-        if (
-          msg.type === 'file_changed' &&
-          typeof msg.content === 'string' &&
-          typeof msg.mtime_ms === 'number'
-        ) {
-          handlers.onFileChanged({
-            type: 'file_changed',
-            content: msg.content,
-            mtime_ms: msg.mtime_ms,
-          });
+        if (msg.type === 'file_changed') {
+          handlers.onFileChanged(typeof msg.version === 'string' ? msg.version : undefined);
         }
       } catch {
         // Ignore malformed messages

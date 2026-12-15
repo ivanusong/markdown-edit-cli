@@ -204,24 +204,20 @@ async fn main() {
         }
     };
 
-    let initial_content = match read_file_with_mtime(&file_path).await {
-        Ok(Some((content, _))) => content,
-        Ok(None) => String::new(),
+    let initial_version = match read_file_with_mtime(&file_path).await {
+        Ok(Some((content, _))) => server::version(&content),
+        Ok(None) => "missing".into(),
         Err(err) => {
             error!(path = %file_path.display(), error = %err, "failed to read initial file");
             std::process::exit(1);
         }
     };
 
-    let last_saved_content = Arc::new(RwLock::new(initial_content));
+    let last_version = Arc::new(RwLock::new(initial_version));
     let (events_tx, _) = broadcast::channel(32);
 
     let initial_watcher = if base_dir.exists() {
-        match spawn_watcher(
-            file_path.clone(),
-            last_saved_content.clone(),
-            events_tx.clone(),
-        ) {
+        match spawn_watcher(file_path.clone(), last_version.clone(), events_tx.clone()) {
             Ok(w) => Some(w),
             Err(err) => {
                 warn!(dir = %base_dir.display(), error = %err, "failed to start file watcher");
@@ -243,7 +239,7 @@ async fn main() {
         filename: filename.clone(),
         saved_changes: Arc::new(AtomicBool::new(false)),
         unconfirmed_close: Arc::new(AtomicBool::new(false)),
-        last_saved_content,
+        last_version,
         events_tx,
         watcher: Arc::new(Mutex::new(initial_watcher)),
         active_ws_clients: Arc::new(AtomicUsize::new(0)),

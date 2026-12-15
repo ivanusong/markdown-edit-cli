@@ -17,7 +17,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::{broadcast, Notify, RwLock};
 use tracing::{debug, error, info, warn};
 
-const MAX_UPLOAD_BYTES: usize = 100 * 1024 * 1024;
+const MAX_BODY_BYTES: usize = 100 * 1024 * 1024;
 
 static WEB_DIST: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/web/dist");
 
@@ -25,8 +25,7 @@ static WEB_DIST: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/web/dist");
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsEvent {
     FileChanged {
-        content: String,
-        mtime_ms: u64,
+        version: String,
     },
     Cursor {
         line: usize,
@@ -50,7 +49,7 @@ pub struct AppState {
     pub filename: String,
     pub saved_changes: Arc<AtomicBool>,
     pub unconfirmed_close: Arc<AtomicBool>,
-    pub last_saved_content: Arc<RwLock<String>>,
+    pub last_version: Arc<RwLock<String>>,
     pub events_tx: broadcast::Sender<WsEvent>,
     pub watcher: Arc<Mutex<Option<RecommendedWatcher>>>,
     pub active_ws_clients: Arc<AtomicUsize>,
@@ -78,6 +77,7 @@ pub struct FileConfigResponse {
 
 #[derive(Serialize)]
 struct GetFileResponse {
+    version: String,
     path: String,
     filename: String,
     content: String,
@@ -99,11 +99,13 @@ struct UploadResponse {
 
 #[derive(Deserialize)]
 struct PutFileRequest {
+    base_version: String,
     content: String,
 }
 
 #[derive(Serialize)]
 struct PutFileResponse {
+    version: String,
     ok: bool,
     mtime_ms: u64,
     bytes: usize,
@@ -116,10 +118,15 @@ struct ErrorResponse {
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/api/file", get(get_file).put(put_file))
+        .route(
+            "/api/file",
+            get(get_file)
+                .put(put_file)
+                .layer(DefaultBodyLimit::max(MAX_BODY_BYTES)),
+        )
         .route(
             "/api/upload",
-            post(upload_asset).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
+            post(upload_asset).layer(DefaultBodyLimit::max(MAX_BODY_BYTES)),
         )
         .route("/api/assets/{*path}", get(get_asset))
         .route("/api/cursor", post(post_cursor))
@@ -156,19 +163,17 @@ fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
 }
 
 async fn get_file(State(state): State<AppState>) -> Response {
-    let (content, mtime_ms) = match read_file_with_mtime(&state.file_path).await {
-        Ok(Some(res)) => res,
-        Ok(None) => (String::new(), 0),
+    let (content, mtime_ms, version) = match read_file_with_mtime(&state.file_path).await {
+        Ok(Some((content, mtime))) => {
+            let version = version(&content);
+            (content, mtime, version)
+        }
+        Ok(None) => (String::new(), 0, "missing".to_owned()),
         Err(err) => {
             error!(path = %state.file_path.display(), error = %err, "failed to read file");
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
         }
     };
-
-    {
-        let mut last_saved = state.last_saved_content.write().await;
-        *last_saved = content.clone();
-    }
 
     info!(
         path = %state.file_path.display(),
@@ -178,6 +183,7 @@ async fn get_file(State(state): State<AppState>) -> Response {
     );
 
     Json(GetFileResponse {
+        version,
         path: state.file_path.display().to_string(),
         filename: state.filename,
         content,
@@ -237,33 +243,95 @@ async fn get_custom_css(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn put_file(State(state): State<AppState>, Json(req): Json<PutFileRequest>) -> Response {
-    // Hold the write lock across disk I/O so the watcher cannot observe a partial write
-    // or miss the updated `last_saved_content`.
-    let mut last_saved = state.last_saved_content.write().await;
+pub fn version(content: &str) -> String {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut hash = DefaultHasher::new();
+    hash.write(content.as_bytes());
+    format!("{:016x}", hash.finish())
+}
 
-    if let Some(parent) = state.file_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            if let Err(err) = tokio::fs::create_dir_all(parent).await {
-                state.saved_changes.store(false, Ordering::Relaxed);
-                error!("Could not save {}: {err}. Copy your changes from the editor before closing it.", state.file_path.display());
-                return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+// Prepare the replacement before checking the base so a slow sync cannot hide an external edit.
+fn replace_file(path: &Path, req: &PutFileRequest) -> std::io::Result<bool> {
+    use std::io::{ErrorKind, Write};
+    let target = match std::fs::canonicalize(path) {
+        Ok(target) => target,
+        Err(err) if err.kind() == ErrorKind::NotFound && !path.is_symlink() => path.to_owned(),
+        Err(err) => return Err(err),
+    };
+    let parent = target.parent().unwrap();
+    if req.base_version == "missing" {
+        std::fs::create_dir_all(parent)?;
+    } else if !parent.exists() {
+        return Ok(false);
+    }
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(req.content.as_bytes())?;
+    match std::fs::metadata(&target) {
+        Ok(meta) => {
+            if meta.permissions().readonly() {
+                return Err(ErrorKind::PermissionDenied.into());
             }
+            tmp.as_file().set_permissions(meta.permissions())?;
         }
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
     }
-
-    if let Err(err) = tokio::fs::write(&state.file_path, req.content.as_bytes()).await {
-        state.saved_changes.store(false, Ordering::Relaxed);
-        error!("Could not save {}: {err}. Copy your changes from the editor before closing it.", state.file_path.display());
-        return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+    tmp.as_file().sync_all()?;
+    if req.base_version == "missing" {
+        return match tmp.persist_noclobber(&target) {
+            Ok(_) => Ok(true),
+            Err(err) if err.error.kind() == ErrorKind::AlreadyExists => Ok(false),
+            Err(err) => Err(err.error),
+        };
     }
+    match std::fs::read_to_string(&target) {
+        Ok(content) if version(&content) == req.base_version => {
+            tmp.persist(&target)?;
+            Ok(true)
+        }
+        Ok(_) => Ok(false),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err),
+    }
+}
 
+async fn put_file(State(state): State<AppState>, Json(req): Json<PutFileRequest>) -> Response {
+    let mut guard = state.last_version.clone().write_owned().await;
+    let writer = state.clone();
     let bytes = req.content.len();
-    if *last_saved != req.content {
-        state.saved_changes.store(true, Ordering::Relaxed);
-    }
-    *last_saved = req.content;
-    drop(last_saved);
+    // Keep saves serialized even if the HTTP request is cancelled during blocking I/O.
+    let result = tokio::task::spawn_blocking(move || {
+        let next = version(&req.content);
+        if !replace_file(&writer.file_path, &req)? {
+            return Ok(None);
+        }
+        *guard = next.clone();
+        if req.base_version != next {
+            writer.saved_changes.store(true, Ordering::Relaxed);
+            let _ = writer.events_tx.send(WsEvent::FileChanged {
+                version: next.clone(),
+            });
+        }
+        Ok(Some(next))
+    })
+    .await
+    .map_err(std::io::Error::other)
+    .and_then(|result| result);
+    let version = match result {
+        Ok(Some(version)) => version,
+        Ok(None) => {
+            warn!(path = %state.file_path.display(), "save conflict");
+            return json_error(StatusCode::CONFLICT, "file changed or deleted");
+        }
+        Err(err) => {
+            state.saved_changes.store(false, Ordering::Relaxed);
+            error!(
+                "Could not save {}: {err}. Copy your changes from the editor before closing it.",
+                state.file_path.display()
+            );
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+        }
+    };
 
     // If the parent directory did not exist at startup, start watching now.
     {
@@ -271,7 +339,7 @@ async fn put_file(State(state): State<AppState>, Json(req): Json<PutFileRequest>
         if guard.is_none() {
             match crate::watcher::spawn_watcher(
                 state.file_path.clone(),
-                state.last_saved_content.clone(),
+                state.last_version.clone(),
                 state.events_tx.clone(),
             ) {
                 Ok(w) => *guard = Some(w),
@@ -294,6 +362,7 @@ async fn put_file(State(state): State<AppState>, Json(req): Json<PutFileRequest>
     );
 
     Json(PutFileResponse {
+        version,
         ok: true,
         mtime_ms,
         bytes,
@@ -637,6 +706,10 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
     let count = state.active_ws_clients.fetch_add(1, Ordering::SeqCst) + 1;
     debug!(active_clients = count, "websocket client connected");
 
+    // Subscribe first so changes during the client's initial refresh are queued.
+    let _ = socket
+        .send(Message::Text(r#"{"type":"file_changed"}"#.into()))
+        .await;
     let mut clean_close = false;
     loop {
         tokio::select! {
@@ -657,6 +730,7 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
                     }
                     Err(broadcast::error::RecvError::Lagged(skipped)) => {
                         warn!(skipped, "websocket receiver lagged");
+                        let _ = socket.send(Message::Text(r#"{"type":"file_changed"}"#.into())).await;
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
@@ -731,33 +805,6 @@ mod tests {
     use tokio::io::AsyncReadExt;
     use tokio::net::{TcpListener, TcpStream};
 
-    struct TempDir {
-        path: PathBuf,
-    }
-
-    impl TempDir {
-        fn new(name: &str) -> Self {
-            let unique = format!(
-                "mde-test-{}-{}-{}",
-                name,
-                std::process::id(),
-                SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            );
-            let path = std::env::temp_dir().join(unique);
-            std::fs::create_dir_all(&path).unwrap();
-            Self { path }
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
-
     async fn spawn_test_server(file_path: PathBuf) -> (std::net::SocketAddr, AppState) {
         spawn_test_server_with_config(file_path, String::new(), None).await
     }
@@ -776,7 +823,7 @@ mod tests {
             filename,
             saved_changes: Arc::new(AtomicBool::new(false)),
             unconfirmed_close: Arc::new(AtomicBool::new(false)),
-            last_saved_content: Arc::new(RwLock::new(String::new())),
+            last_version: Arc::new(RwLock::new(String::new())),
             events_tx,
             watcher: Arc::new(Mutex::new(None)),
             active_ws_clients: Arc::new(AtomicUsize::new(0)),
@@ -863,8 +910,8 @@ mod tests {
 
     #[tokio::test]
     async fn api_get_and_put_creates_missing_file_and_updates_last_saved() {
-        let tmp = TempDir::new("api");
-        let target_file = tmp.path.join("nested/note.md");
+        let tmp = tempfile::tempdir().unwrap();
+        let target_file = tmp.path().join("nested/note.md");
         let (addr, state) = spawn_test_server(target_file.clone()).await;
 
         let (status, _, body) = http_request(addr, "GET", "/api/file", None).await;
@@ -873,16 +920,25 @@ mod tests {
         assert_eq!(parsed["filename"], "note.md");
         assert_eq!(parsed["content"], "");
         assert_eq!(parsed["mtime_ms"], 0);
+        assert_eq!(parsed["version"], "missing");
 
-        let payload = serde_json::json!({ "content": "# Hello\n\nWorld" }).to_string();
+        let payload =
+            serde_json::json!({ "base_version": "missing", "content": "# Hello\n\nWorld" })
+                .to_string();
         let (status, _, body) = http_request(addr, "PUT", "/api/file", Some(&payload)).await;
         assert_eq!(status, 200);
         let put_res: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(put_res["ok"], true);
         assert_eq!(put_res["bytes"], 14);
         assert!(put_res["mtime_ms"].as_u64().unwrap() > 0);
-        assert_eq!(std::fs::read_to_string(&target_file).unwrap(), "# Hello\n\nWorld");
-        assert_eq!(*state.last_saved_content.read().await, "# Hello\n\nWorld");
+        assert_eq!(
+            std::fs::read_to_string(&target_file).unwrap(),
+            "# Hello\n\nWorld"
+        );
+        assert_eq!(
+            *state.last_version.read().await,
+            version("# Hello\n\nWorld")
+        );
 
         let (status, _, body) = http_request(addr, "GET", "/api/file", None).await;
         assert_eq!(status, 200);
@@ -890,15 +946,94 @@ mod tests {
         assert_eq!(parsed["content"], "# Hello\n\nWorld");
     }
 
+    async fn save(addr: std::net::SocketAddr, base: &str, content: &str) -> u16 {
+        let payload = serde_json::json!({"base_version": base, "content": content}).to_string();
+        http_request(addr, "PUT", "/api/file", Some(&payload))
+            .await
+            .0
+    }
+
+    #[tokio::test]
+    async fn large_markdown_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("large.md");
+        let (addr, _) = spawn_test_server(path.clone()).await;
+        let content = "# abc\n".repeat(400_000);
+        assert_eq!(save(addr, "missing", &content).await, 200);
+        let (_, _, body) = http_request(addr, "GET", "/api/file", None).await;
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["version"], version(&content));
+        assert_eq!(json["content"], content);
+    }
+
+    #[tokio::test]
+    async fn stale_saves_preserve_external_edits_and_deletions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("note.md");
+        let (addr, state) = spawn_test_server(path.clone()).await;
+        assert_eq!(save(addr, "missing", "").await, 200);
+        let mut events = state.events_tx.subscribe();
+        std::fs::write(&path, "external").unwrap();
+        assert_eq!(save(addr, &version(""), "stale").await, 409);
+        assert_eq!(save(addr, "missing", "stale").await, 409);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "external");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(save(addr, &version("external"), "stale").await, 409);
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if matches!(events.recv().await.unwrap(), WsEvent::FileChanged { version } if version == "missing") {
+                    break;
+                }
+            }
+        }).await.unwrap();
+        assert_eq!(save(addr, "missing", "restored").await, 200);
+    }
+
+    #[tokio::test]
+    async fn concurrent_saves_from_one_version_only_commit_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("note.md");
+        std::fs::write(&path, "base").unwrap();
+        let (addr, _) = spawn_test_server(path.clone()).await;
+        let base = version("base");
+        let statuses = tokio::join!(save(addr, &base, "left"), save(addr, &base, "right"));
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(matches!(
+            (statuses, content.as_str()),
+            ((200, 409), "left") | ((409, 200), "right")
+        ));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn atomic_save_keeps_symlink_and_permissions() {
+        use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("note.md");
+        let link = tmp.path().join("link.md");
+        std::fs::write(&path, "old").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        symlink("note.md", &link).unwrap();
+        let before = path.metadata().unwrap();
+        let (addr, _) = spawn_test_server(link.clone()).await;
+        assert_eq!(save(addr, &version("old"), "new").await, 200);
+        assert!(link.is_symlink());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert_ne!(before.ino(), path.metadata().unwrap().ino());
+        assert_eq!(before.mode(), path.metadata().unwrap().mode());
+    }
+
     #[tokio::test]
     async fn assets_serves_relative_files_and_blocks_traversal() {
-        let tmp = TempDir::new("assets");
-        let docs_dir = tmp.path.join("docs");
+        let tmp = tempfile::tempdir().unwrap();
+        let docs_dir = tmp.path().join("docs");
         let img_dir = docs_dir.join("images");
         std::fs::create_dir_all(&img_dir).unwrap();
         std::fs::write(img_dir.join("pic.svg"), "<svg></svg>").unwrap();
 
-        let outside_file = tmp.path.join("secret.txt");
+        let outside_file = tmp.path().join("secret.txt");
         std::fs::write(&outside_file, "top-secret").unwrap();
 
         #[cfg(unix)]
@@ -928,8 +1063,8 @@ mod tests {
 
     #[tokio::test]
     async fn api_get_file_includes_config_font_family() {
-        let tmp = TempDir::new("get-config");
-        let target_file = tmp.path.join("note.md");
+        let tmp = tempfile::tempdir().unwrap();
+        let target_file = tmp.path().join("note.md");
         let (addr, _) = spawn_test_server_with_config(
             target_file,
             String::new(),
@@ -945,8 +1080,8 @@ mod tests {
 
     #[tokio::test]
     async fn upload_same_dir_dedup_and_preserves_spaces() {
-        let tmp = TempDir::new("upload-same-dir");
-        let docs_dir = tmp.path.join("docs");
+        let tmp = tempfile::tempdir().unwrap();
+        let docs_dir = tmp.path().join("docs");
         std::fs::create_dir_all(&docs_dir).unwrap();
         let md_file = docs_dir.join("README.md");
         let (addr, _) = spawn_test_server(md_file).await;
@@ -964,7 +1099,10 @@ mod tests {
         assert_eq!(res1["filename"], "my shot.png");
         assert_eq!(res1["url"], "my shot.png");
         assert_eq!(res1["bytes"], payload.len());
-        assert_eq!(std::fs::read(docs_dir.join("my shot.png")).unwrap(), payload);
+        assert_eq!(
+            std::fs::read(docs_dir.join("my shot.png")).unwrap(),
+            payload
+        );
 
         // Second & third uploads deduplicate as stem-1.ext, stem-2.ext
         let (status, _, body) = http_upload(
@@ -998,8 +1136,8 @@ mod tests {
 
     #[tokio::test]
     async fn upload_into_subdir_creates_dir_and_serves_via_assets() {
-        let tmp = TempDir::new("upload-subdir");
-        let docs_dir = tmp.path.join("docs");
+        let tmp = tempfile::tempdir().unwrap();
+        let docs_dir = tmp.path().join("docs");
         std::fs::create_dir_all(&docs_dir).unwrap();
         let md_file = docs_dir.join("note.md");
         let (addr, _) =
@@ -1030,8 +1168,8 @@ mod tests {
 
     #[tokio::test]
     async fn upload_sanitizes_filenames_and_falls_back_by_content_type() {
-        let tmp = TempDir::new("upload-sanitize");
-        let docs_dir = tmp.path.join("docs");
+        let tmp = tempfile::tempdir().unwrap();
+        let docs_dir = tmp.path().join("docs");
         std::fs::create_dir_all(&docs_dir).unwrap();
         let (addr, _) = spawn_test_server(docs_dir.join("note.md")).await;
 
@@ -1071,12 +1209,20 @@ mod tests {
         assert_eq!(res["filename"], "badname.gif");
 
         // Missing filename -> timestamp + Content-Type extension
-        let (status, _, body) =
-            http_upload(addr, "/api/upload", Some("image/jpeg; charset=binary"), b"d").await;
+        let (status, _, body) = http_upload(
+            addr,
+            "/api/upload",
+            Some("image/jpeg; charset=binary"),
+            b"d",
+        )
+        .await;
         assert_eq!(status, 200);
         let res: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let fname = res["filename"].as_str().unwrap();
-        assert!(fname.starts_with("image-") && fname.ends_with(".jpg"), "{fname}");
+        assert!(
+            fname.starts_with("image-") && fname.ends_with(".jpg"),
+            "{fname}"
+        );
 
         // No extension -> timestamp + fallback png
         let (status, _, body) =
@@ -1084,13 +1230,16 @@ mod tests {
         assert_eq!(status, 200);
         let res: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let fname = res["filename"].as_str().unwrap();
-        assert!(fname.starts_with("image-") && fname.ends_with(".png"), "{fname}");
+        assert!(
+            fname.starts_with("image-") && fname.ends_with(".png"),
+            "{fname}"
+        );
     }
 
     #[tokio::test]
     async fn upload_blocks_unsafe_assets_dir() {
-        let tmp = TempDir::new("upload-unsafe");
-        let docs_dir = tmp.path.join("docs");
+        let tmp = tempfile::tempdir().unwrap();
+        let docs_dir = tmp.path().join("docs");
         std::fs::create_dir_all(&docs_dir).unwrap();
         let (addr, _) =
             spawn_test_server_with_config(docs_dir.join("note.md"), "../escape".to_string(), None)
