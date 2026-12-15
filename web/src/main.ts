@@ -328,9 +328,9 @@ async function bootstrap(): Promise<void> {
   });
 
   // Warn before closing with unsaved changes
-  let serverStopped = false;
+  const hasUnsavedChanges = () => isDirty || isSaving || saveStatus === 'error';
   window.addEventListener('beforeunload', (event) => {
-    if (!serverStopped && (isDirty || isSaving || saveStatus === 'error')) {
+    if (hasUnsavedChanges()) {
       event.preventDefault();
       event.returnValue = '';
     }
@@ -359,15 +359,19 @@ async function bootstrap(): Promise<void> {
 
   // WebSocket live external file change listener
   connectFileSocket({
+    hasUnsavedChanges,
     onShutdown: () => {
-      serverStopped = true;
       clearSaveTimer();
       document.title = `[已停止] ${initialFile.filename} - mde`;
       ui.statusEl.textContent = '服务已停止';
       ui.statusEl.dataset.status = 'error';
       ui.saveBtn.disabled = true;
       // Attempt to close the tab (browsers may block this for non-script-opened tabs).
-      window.close();
+      if (hasUnsavedChanges()) {
+        ui.statusEl.textContent = '服务已停止，请复制未保存的修改';
+      } else {
+        window.close();
+      }
     },
     onFileChanged: (msg) => {
       if (!editor) return;

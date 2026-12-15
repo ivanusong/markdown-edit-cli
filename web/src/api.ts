@@ -115,6 +115,7 @@ export function resolveAssetUrl(rawUrl: string): string {
 
 export interface SocketHandlers {
   onFileChanged: (msg: WsFileChangedMessage) => void;
+  hasUnsavedChanges: () => boolean;
   onShutdown?: () => void;
 }
 
@@ -183,7 +184,7 @@ export function connectFileSocket(handlers: SocketHandlers): () => void {
       reconnectTimer = null;
     }
     if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.close(1000, 'pagehide');
+      socket.close(1000, handlers.hasUnsavedChanges() ? 'pagehide-dirty' : 'pagehide-saved');
     }
   };
   window.addEventListener('pagehide', handlePageHide);

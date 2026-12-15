@@ -5,7 +5,7 @@ mod watcher;
 
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use clap::Parser;
@@ -240,7 +240,9 @@ async fn main() {
     let state = AppState {
         file_path: file_path.clone(),
         base_dir,
-        filename,
+        filename: filename.clone(),
+        saved_changes: Arc::new(AtomicBool::new(false)),
+        unconfirmed_close: Arc::new(AtomicBool::new(false)),
         last_saved_content,
         events_tx,
         watcher: Arc::new(Mutex::new(initial_watcher)),
@@ -278,6 +280,7 @@ async fn main() {
 
     let use_rex = resolve_rex_mode(cfg.rex);
 
+    println!("{filename}  →  {url}");
     let opened_rex_port = if cfg.open {
         open_browser(&url, actual_port, use_rex)
     } else {
@@ -291,23 +294,9 @@ async fn main() {
         "server started"
     );
 
-    let open_suffix = if !cfg.open {
-        ""
-    } else if use_rex {
-        " (via Rex)"
-    } else {
-        ""
-    };
-    let stop_hint = if cfg.keep_alive {
-        "Press Ctrl+C to stop"
-    } else {
-        "Close browser tab or press Ctrl+C to stop"
-    };
-    println!("mde v{VERSION}");
-    println!("  File:  {}", file_path.display());
-    println!("  URL:   {url}{open_suffix}");
-    println!("  {stop_hint}");
-
+    let saved_changes = state.saved_changes.clone();
+    let unconfirmed_close = state.unconfirmed_close.clone();
+    let active_clients = state.active_ws_clients.clone();
     let app = router(state);
     if let Err(err) = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal(shutdown_notify))
@@ -321,5 +310,10 @@ async fn main() {
     }
 
     info!(file = %file_path.display(), "shutdown complete");
-    println!("Stopped.");
+    if saved_changes.load(Ordering::Relaxed)
+        && !unconfirmed_close.load(Ordering::SeqCst)
+        && active_clients.load(Ordering::SeqCst) == 0
+    {
+        println!("Saved {filename}");
+    }
 }

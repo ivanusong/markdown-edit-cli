@@ -1,5 +1,5 @@
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -34,6 +34,8 @@ pub struct AppState {
     pub file_path: PathBuf,
     pub base_dir: PathBuf,
     pub filename: String,
+    pub saved_changes: Arc<AtomicBool>,
+    pub unconfirmed_close: Arc<AtomicBool>,
     pub last_saved_content: Arc<RwLock<String>>,
     pub events_tx: broadcast::Sender<FileChangedEvent>,
     pub watcher: Arc<Mutex<Option<RecommendedWatcher>>>,
@@ -216,18 +218,23 @@ async fn put_file(State(state): State<AppState>, Json(req): Json<PutFileRequest>
     if let Some(parent) = state.file_path.parent() {
         if !parent.as_os_str().is_empty() {
             if let Err(err) = tokio::fs::create_dir_all(parent).await {
-                error!(dir = %parent.display(), error = %err, "failed to create parent directory");
+                state.saved_changes.store(false, Ordering::Relaxed);
+                error!("Could not save {}: {err}. Copy your changes from the editor before closing it.", state.file_path.display());
                 return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
             }
         }
     }
 
     if let Err(err) = tokio::fs::write(&state.file_path, req.content.as_bytes()).await {
-        error!(path = %state.file_path.display(), error = %err, "failed to write file");
+        state.saved_changes.store(false, Ordering::Relaxed);
+        error!("Could not save {}: {err}. Copy your changes from the editor before closing it.", state.file_path.display());
         return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
     }
 
     let bytes = req.content.len();
+    if *last_saved != req.content {
+        state.saved_changes.store(true, Ordering::Relaxed);
+    }
     *last_saved = req.content;
     drop(last_saved);
 
@@ -517,6 +524,7 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
     let count = state.active_ws_clients.fetch_add(1, Ordering::SeqCst) + 1;
     debug!(active_clients = count, "websocket client connected");
 
+    let mut clean_close = false;
     loop {
         tokio::select! {
             _ = state.shutdown_notify.notified() => {
@@ -542,13 +550,20 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
             }
             incoming = socket.recv() => {
                 match incoming {
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    Some(Ok(Message::Close(Some(frame)))) => {
+                        clean_close = frame.reason == "pagehide-saved";
+                        break;
+                    }
+                    Some(Ok(Message::Close(None))) | None | Some(Err(_)) => break,
                     Some(Ok(_)) => {}
                 }
             }
         }
     }
 
+    if !clean_close {
+        state.unconfirmed_close.store(true, Ordering::SeqCst);
+    }
     let remaining = state.active_ws_clients.fetch_sub(1, Ordering::SeqCst) - 1;
     debug!(active_clients = remaining, "websocket client disconnected");
 
@@ -646,6 +661,8 @@ mod tests {
             file_path,
             base_dir,
             filename,
+            saved_changes: Arc::new(AtomicBool::new(false)),
+            unconfirmed_close: Arc::new(AtomicBool::new(false)),
             last_saved_content: Arc::new(RwLock::new(String::new())),
             events_tx,
             watcher: Arc::new(Mutex::new(None)),

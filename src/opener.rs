@@ -3,7 +3,7 @@ use std::process::Stdio;
 
 use serde::Deserialize;
 use tokio::process::Command;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RexMode {
@@ -88,17 +88,20 @@ pub fn open_browser(url: &str, port: u16, use_rex: bool) -> Option<u16> {
     {
         Ok(child) => child,
         Err(err) => {
-            warn!(program, error = %err, "failed to launch browser opener");
+            eprintln!("Could not open the browser. Open {url} manually.");
+            debug!(program, error = %err, "failed to launch browser opener");
             return None;
         }
     };
 
+    let url = url.to_owned();
     let program_name = program.to_string();
     tokio::spawn(async move {
         match child.wait_with_output().await {
             Ok(out) if !out.status.success() => {
                 let stderr = String::from_utf8_lossy(&out.stderr);
-                warn!(
+                eprintln!("Could not open the browser. Open {url} manually.");
+                debug!(
                     program = %program_name,
                     exit_code = ?out.status.code(),
                     stderr = %stderr.trim(),
@@ -106,7 +109,8 @@ pub fn open_browser(url: &str, port: u16, use_rex: bool) -> Option<u16> {
                 );
             }
             Err(err) => {
-                warn!(program = %program_name, error = %err, "failed waiting on browser opener");
+                eprintln!("Open {url} manually if the browser did not open.");
+                debug!(program = %program_name, error = %err, "failed waiting on browser opener");
             }
             _ => {}
         }
