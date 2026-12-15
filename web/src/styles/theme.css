@@ -736,3 +736,155 @@ body {
     padding: 20px 18px calc(88px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* Clean browser print / Save as PDF: light paper layout without editor chrome. */
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+
+  html,
+  html[data-theme='light'],
+  html[data-theme='dark'] {
+    color-scheme: light;
+    --bg-page: #ffffff;
+    --bg-surface: #ffffff;
+    --bg-header: #ffffff;
+    --text-primary: #111111;
+    --text-secondary: #333333;
+    --text-muted: #555555;
+    --border-subtle: #dddddd;
+    --border-strong: #999999;
+    --inline-code-bg: #f2f2f2;
+    --inline-code-color: #b42318;
+    --code-block-bg: #f7f7f7;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .mde-shell,
+  .mde-main,
+  .mde-editor-host,
+  .mde-editor-host .milkdown {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: transparent !important;
+  }
+
+  .mde-topbar,
+  .mde-banner,
+  .mde-message-state,
+  .mde-source-host,
+  .milkdown-toolbar,
+  .milkdown-block-handle,
+  .milkdown-slash-menu,
+  .milkdown-link-preview,
+  .milkdown-link-edit,
+  .milkdown-code-block .tools,
+  .milkdown-table-block .handle,
+  .milkdown-table-block .drag-preview,
+  .milkdown-image-block > .image-wrapper .operation,
+  .milkdown-image-block > .image-wrapper > .image-resize-handle,
+  .milkdown-image-block > .image-edit,
+  .prosemirror-virtual-cursor {
+    display: none !important;
+  }
+
+  html[data-theme='light'] .milkdown,
+  html[data-theme='dark'] .milkdown,
+  .milkdown {
+    --crepe-color-background: #ffffff;
+    --crepe-color-on-background: #111111;
+    --crepe-color-surface: #ffffff;
+    --crepe-color-surface-low: #f7f7f7;
+    --crepe-color-on-surface: #111111;
+    --crepe-color-on-surface-variant: #444444;
+    --crepe-color-outline: #666666;
+    --crepe-color-primary: #111111;
+    --crepe-color-secondary: #666666;
+    --crepe-color-on-secondary: #111111;
+    --crepe-color-inverse: #111111;
+    --crepe-color-on-inverse: #ffffff;
+    --crepe-color-inline-code: #b42318;
+    --crepe-color-hover: transparent;
+    --crepe-color-selected: transparent;
+    --crepe-color-inline-area: #f2f2f2;
+    --crepe-shadow-1: none;
+    --crepe-shadow-2: none;
+  }
+
+  .mde-editor-host .milkdown .ProseMirror {
+    min-height: 0 !important;
+    padding: 0 !important;
+    color: #111111 !important;
+    text-align: left !important;
+  }
+
+  .mde-editor-host .milkdown .ProseMirror h1,
+  .mde-editor-host .milkdown .ProseMirror h2,
+  .mde-editor-host .milkdown .ProseMirror h3,
+  .mde-editor-host .milkdown .ProseMirror h4,
+  .mde-editor-host .milkdown .ProseMirror h5,
+  .mde-editor-host .milkdown .ProseMirror h6 {
+    color: #111111 !important;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .mde-editor-host .milkdown .ProseMirror p,
+  .mde-editor-host .milkdown .ProseMirror li {
+    orphans: 3;
+    widows: 3;
+  }
+
+  .mde-editor-host .milkdown .milkdown-code-block,
+  .mde-editor-host .milkdown .milkdown-image-block,
+  .mde-editor-host .milkdown .ProseMirror blockquote,
+  .mde-editor-host .milkdown .ProseMirror pre {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .mde-editor-host .milkdown .milkdown-table-block tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .mde-editor-host .milkdown .milkdown-code-block {
+    background: #f7f7f7 !important;
+    border-color: #dddddd !important;
+  }
+
+  .mde-editor-host .milkdown .ProseMirror img {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+
+  .mde-editor-host .milkdown .milkdown-code-block .cm-editor,
+  .mde-editor-host .milkdown .milkdown-code-block .cm-scroller,
+  .mde-editor-host .milkdown .milkdown-code-block .cm-content {
+    background: transparent !important;
+    color: #111111 !important;
+    overflow: visible !important;
+  }
+
+  .mde-editor-host .milkdown .ProseMirror blockquote,
+  .mde-editor-host .milkdown .ProseMirror blockquote p,
+  .mde-editor-host .milkdown .ProseMirror blockquote li {
+    color: #444444 !important;
+  }
+}

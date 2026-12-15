@@ -15,6 +15,7 @@ A minimal, single-binary CLI & Neovim plugin that opens any local or remote Mark
 - **Rex-native remote workflow**: Automatically detects Rex terminals (`$REX_BLOCK` / `BROWSER=rex-open`), opens via `rex open`, and cleans up forwarded ports on exit.
 - **Auto-exit on tab close**: Gracefully exits after the last browser tab closes (configurable grace period) so shell history stays clean.
 - **Mobile-friendly**: Touch-optimized controls, safe-area insets, dynamic `theme-color`, and hidden desktop-only drag handles on touchscreens.
+- **Print / Save as PDF**: Browser printing renders a clean light-paper layout without editor chrome; printing from source mode uses the rendered view and restores source state afterwards.
 
 ## Installation
 

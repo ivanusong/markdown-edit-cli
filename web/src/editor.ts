@@ -210,6 +210,24 @@ export class MarkdownEditorController {
     this.sourceEditor.setLineWrapping(enabled);
   }
 
+  /**
+   * Printing needs the rendered WYSIWYG view: source mode uses CodeMirror's viewport
+   * rendering, which only has visible lines in the DOM. Returns a callback that
+   * restores the exact source text, selection, and scroll position after printing.
+   */
+  prepareForPrint(): (() => void) | null {
+    if (this.mode !== 'source') return null;
+    const sourceSnapshot = this.sourceEditor.getValue();
+    const selectionSnapshot = this.sourceEditor.getSelectionSnapshot();
+    this.setMode('wysiwyg');
+    return () => {
+      if (this.mode !== 'wysiwyg') return;
+      this.setMode('source');
+      this.sourceEditor.setValue(sourceSnapshot);
+      this.sourceEditor.restoreSelectionSnapshot(selectionSnapshot);
+    };
+  }
+
   getContent(): string {
     return this.mode === 'wysiwyg'
       ? joinFrontmatter(this.fmState, this.crepe.getMarkdown())

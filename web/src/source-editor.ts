@@ -15,6 +15,12 @@ import { tags } from '@lezer/highlight';
 
 const WRAP_STORAGE_KEY = 'mde-source-wrap';
 
+export interface SourceSelectionSnapshot {
+  anchor: number;
+  head: number;
+  scrollTop: number;
+}
+
 function loadWrapPreference(): boolean {
   try {
     const saved = localStorage.getItem(WRAP_STORAGE_KEY);
@@ -225,6 +231,27 @@ export class SourceEditorController {
 
   isLineWrapping(): boolean {
     return this.lineWrapping;
+  }
+
+  getSelectionSnapshot(): SourceSelectionSnapshot {
+    const selection = this.view.state.selection.main;
+    return {
+      anchor: selection.anchor,
+      head: selection.head,
+      scrollTop: this.view.scrollDOM.scrollTop,
+    };
+  }
+
+  restoreSelectionSnapshot(snapshot: SourceSelectionSnapshot): void {
+    const max = this.view.state.doc.length;
+    this.view.dispatch({
+      selection: {
+        anchor: Math.min(snapshot.anchor, max),
+        head: Math.min(snapshot.head, max),
+      },
+      scrollIntoView: false,
+    });
+    this.view.scrollDOM.scrollTop = snapshot.scrollTop;
   }
 
   focus(): void {

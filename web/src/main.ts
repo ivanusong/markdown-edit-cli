@@ -326,6 +326,19 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  // Source mode uses CodeMirror's viewport rendering; temporarily show the rendered
+  // WYSIWYG view for printing, then restore the source view exactly as it was.
+  let restoreAfterPrint: (() => void) | null = null;
+  window.addEventListener('beforeprint', () => {
+    if (!editor || restoreAfterPrint) return;
+    restoreAfterPrint = editor.prepareForPrint();
+  });
+  window.addEventListener('afterprint', () => {
+    const restore = restoreAfterPrint;
+    restoreAfterPrint = null;
+    restore?.();
+  });
+
   // Warn before closing with unsaved changes
   const hasUnsavedChanges = () => !!pendingExternal || isDirty || savingContent !== null || saveStatus === 'error';
   window.addEventListener('beforeunload', (event) => {
