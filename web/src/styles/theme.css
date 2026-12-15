@@ -122,7 +122,6 @@ html[data-theme='dark'] .milkdown {
   --crepe-font-code: var(--font-mono);
   --crepe-color-background: var(--bg-page);
   --crepe-color-on-background: var(--text-primary);
-  --crepe-color-inline-code: var(--inline-code-color);
 }
 
 html[data-theme='dark'] .milkdown {
@@ -517,15 +516,6 @@ body {
 
 .mde-editor-host .milkdown .ProseMirror strong {
   font-weight: 600;
-}
-
-.mde-editor-host .milkdown .ProseMirror code:not(pre code) {
-  font-family: var(--font-mono);
-  font-size: 85%;
-  padding: 0.15em 0.35em;
-  border-radius: 4px;
-  background: var(--inline-code-bg);
-  color: var(--inline-code-color);
 }
 
 /* WYSIWYG code block: single unified surface without nested CM background box */
