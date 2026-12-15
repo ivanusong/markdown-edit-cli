@@ -80,6 +80,7 @@ export class MarkdownEditorController {
   private sourceEditor: SourceEditorController;
   private mode: EditorMode = 'wysiwyg';
   private suppressExternal = false;
+  private lastUserEditAt = 0;
   private fmState: FrontmatterParts;
   private readonly wysiwygHost: HTMLElement;
   private readonly sourceHost: HTMLElement;
@@ -135,6 +136,7 @@ export class MarkdownEditorController {
           return;
         }
         if (this.mode === 'wysiwyg') {
+          this.lastUserEditAt = Date.now();
           this.fmState.body = markdown;
           this.onUserChange(joinFrontmatter(this.fmState, markdown));
         }
@@ -226,6 +228,62 @@ export class MarkdownEditorController {
     } finally {
       this.suppressExternal = false;
     }
+  }
+
+  scrollToCursor(line: number, totalLines: number, text?: string): void {
+    // Do not interrupt active typing in the browser.
+    if (Date.now() - this.lastUserEditAt < 1500) {
+      return;
+    }
+
+    if (this.mode === 'source') {
+      this.sourceEditor.scrollToLine(line);
+      return;
+    }
+
+    const prose = this.wysiwygHost.querySelector<HTMLElement>('.ProseMirror');
+    if (!prose) return;
+
+    const ratio = Math.max(0, Math.min(1, (line - 1) / Math.max(totalLines - 1, 1)));
+    const cleaned = (text ?? '')
+      .replace(/^[\s>#*\-+`]+/, '')
+      .replace(/[*_`~[\]()]/g, '')
+      .trim();
+
+    if (cleaned.length >= 2) {
+      const blocks = Array.from(prose.children).filter(
+        (el): el is HTMLElement =>
+          el instanceof HTMLElement && !el.classList.contains('prosemirror-virtual-cursor'),
+      );
+      if (blocks.length > 0) {
+        let bestEl: HTMLElement | null = null;
+        let bestDist = Number.POSITIVE_INFINITY;
+        const targetIndex = ratio * Math.max(blocks.length - 1, 1);
+        for (let i = 0; i < blocks.length; i += 1) {
+          const blockText = (blocks[i]!.textContent ?? '').trim();
+          if (blockText && blockText.includes(cleaned)) {
+            const dist = Math.abs(i - targetIndex);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestEl = blocks[i]!;
+            }
+          }
+        }
+        if (bestEl) {
+          bestEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+      }
+    }
+
+    const maxScroll = Math.max(
+      0,
+      document.documentElement.scrollHeight - window.innerHeight,
+    );
+    window.scrollTo({
+      top: Math.round(maxScroll * ratio),
+      behavior: 'smooth',
+    });
   }
 
   async destroy(): Promise<void> {

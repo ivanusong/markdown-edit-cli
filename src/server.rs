@@ -22,11 +22,25 @@ const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
 static WEB_DIST: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/web/dist");
 
 #[derive(Clone, Debug, Serialize)]
-pub struct FileChangedEvent {
-    #[serde(rename = "type")]
-    pub kind: &'static str,
-    pub content: String,
-    pub mtime_ms: u64,
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum WsEvent {
+    FileChanged {
+        content: String,
+        mtime_ms: u64,
+    },
+    Cursor {
+        line: usize,
+        total_lines: usize,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+}
+
+#[derive(Deserialize)]
+struct PostCursorRequest {
+    line: usize,
+    total_lines: usize,
+    text: Option<String>,
 }
 
 #[derive(Clone)]
@@ -37,7 +51,7 @@ pub struct AppState {
     pub saved_changes: Arc<AtomicBool>,
     pub unconfirmed_close: Arc<AtomicBool>,
     pub last_saved_content: Arc<RwLock<String>>,
-    pub events_tx: broadcast::Sender<FileChangedEvent>,
+    pub events_tx: broadcast::Sender<WsEvent>,
     pub watcher: Arc<Mutex<Option<RecommendedWatcher>>>,
     pub active_ws_clients: Arc<AtomicUsize>,
     pub shutdown_notify: Arc<Notify>,
@@ -108,6 +122,7 @@ pub fn router(state: AppState) -> Router {
             post(upload_asset).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
         )
         .route("/api/assets/{*path}", get(get_asset))
+        .route("/api/cursor", post(post_cursor))
         .route("/api/custom.css", get(get_custom_css))
         .route("/ws", get(ws_handler))
         .route("/", get(serve_index))
@@ -177,6 +192,18 @@ async fn get_file(State(state): State<AppState>) -> Response {
         },
     })
     .into_response()
+}
+
+async fn post_cursor(
+    State(state): State<AppState>,
+    Json(req): Json<PostCursorRequest>,
+) -> StatusCode {
+    let _ = state.events_tx.send(WsEvent::Cursor {
+        line: req.line.max(1),
+        total_lines: req.total_lines.max(1),
+        text: req.text,
+    });
+    StatusCode::NO_CONTENT
 }
 
 async fn get_custom_css(State(state): State<AppState>) -> Response {

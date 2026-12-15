@@ -7,12 +7,12 @@ use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watche
 use tokio::sync::{broadcast, mpsc, RwLock};
 use tracing::{debug, info, warn};
 
-use crate::server::{read_file_with_mtime, FileChangedEvent};
+use crate::server::{read_file_with_mtime, WsEvent};
 
 pub fn spawn_watcher(
     file_path: PathBuf,
     last_saved_content: Arc<RwLock<String>>,
-    events_tx: broadcast::Sender<FileChangedEvent>,
+    events_tx: broadcast::Sender<WsEvent>,
 ) -> notify::Result<RecommendedWatcher> {
     let parent_dir = file_path
         .parent()
@@ -74,11 +74,7 @@ pub fn spawn_watcher(
                         drop(last_saved);
 
                         let receivers = events_tx
-                            .send(FileChangedEvent {
-                                kind: "file_changed",
-                                content,
-                                mtime_ms,
-                            })
+                            .send(WsEvent::FileChanged { content, mtime_ms })
                             .unwrap_or(0);
                         info!(
                             path = %file_path.display(),

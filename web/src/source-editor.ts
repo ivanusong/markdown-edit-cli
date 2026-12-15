@@ -229,6 +229,14 @@ export class SourceEditorController {
     this.view.focus();
   }
 
+  scrollToLine(line: number): void {
+    const clamped = Math.max(1, Math.min(line, this.view.state.doc.lines));
+    const lineInfo = this.view.state.doc.line(clamped);
+    this.view.dispatch({
+      effects: EditorView.scrollIntoView(lineInfo.from, { y: 'center' }),
+    });
+  }
+
   destroy(): void {
     this.view.destroy();
   }

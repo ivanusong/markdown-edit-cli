@@ -6,16 +6,21 @@ local config = {
   cmd = "mde",
   args = {},
   auto_reload = true,
+  sync_cursor = true,
   close_on_buf_unload = true,
 }
 
 ---@class MdeSession
 ---@field job_id integer
 ---@field file string
+---@field host? string
+---@field port? integer
 ---@field stopping boolean
 ---@field stderr string[]
 ---@field fs_event any
 ---@field debounce_timer any
+---@field cursor_timer any
+---@field last_line? integer
 
 ---@type table<integer, MdeSession>
 local sessions = {}
@@ -42,8 +47,80 @@ local function cleanup_session(bufnr)
     return
   end
   sessions[bufnr] = nil
+  close_handle(session.cursor_timer)
   close_handle(session.debounce_timer)
   close_handle(session.fs_event)
+end
+
+local function post_cursor(host, port, line, total_lines, text)
+  local tcp = uv.new_tcp()
+  if not tcp then
+    return
+  end
+  local body = vim.json.encode({
+    line = line,
+    total_lines = total_lines,
+    text = text,
+  })
+  local req = table.concat({
+    "POST /api/cursor HTTP/1.1",
+    ("Host: %s:%d"):format(host, port),
+    "Content-Type: application/json",
+    ("Content-Length: %d"):format(#body),
+    "Connection: close",
+    "",
+    body,
+  }, "\r\n")
+
+  local addr = host == "localhost" and "127.0.0.1" or host
+  tcp:connect(addr, port, function(err)
+    if err then
+      close_handle(tcp)
+      return
+    end
+    tcp:write(req, function()
+      close_handle(tcp)
+    end)
+  end)
+end
+
+local function schedule_cursor_sync(bufnr)
+  if not config.sync_cursor then
+    return
+  end
+  local session = sessions[bufnr]
+  if not session or not session.port or not session.host then
+    return
+  end
+  if not session.cursor_timer then
+    session.cursor_timer = uv.new_timer()
+  end
+  if not session.cursor_timer then
+    return
+  end
+
+  session.cursor_timer:stop()
+  session.cursor_timer:start(
+    120,
+    0,
+    vim.schedule_wrap(function()
+      local cur = sessions[bufnr]
+      if not cur or not cur.port or not cur.host or not vim.api.nvim_buf_is_valid(bufnr) then
+        return
+      end
+      if vim.api.nvim_get_current_buf() ~= bufnr then
+        return
+      end
+      local line = vim.api.nvim_win_get_cursor(0)[1]
+      if cur.last_line == line then
+        return
+      end
+      cur.last_line = line
+      local total_lines = vim.api.nvim_buf_line_count(bufnr)
+      local text = vim.api.nvim_buf_get_lines(bufnr, line - 1, line, false)[1] or ""
+      post_cursor(cur.host, cur.port, line, total_lines, text)
+    end)
+  )
 end
 
 local function terminate_job(job_id)
@@ -152,14 +229,33 @@ function M.open(file)
   local session = {
     job_id = 0,
     file = target,
+    host = nil,
+    port = nil,
     stopping = false,
     stderr = {},
     fs_event = nil,
     debounce_timer = nil,
+    cursor_timer = nil,
+    last_line = nil,
   }
 
   local job_id = vim.fn.jobstart(argv, {
+    stdout_buffered = false,
     stderr_buffered = false,
+    on_stdout = function(_, data)
+      if not data or session.port then
+        return
+      end
+      for _, line in ipairs(data) do
+        local host, port = line:match("http://([^:/%s]+):(%d+)")
+        if host and port then
+          session.host = host
+          session.port = tonumber(port)
+          schedule_cursor_sync(bufnr)
+          break
+        end
+      end
+    end,
     on_stderr = function(_, data)
       if not data then
         return
@@ -219,6 +315,15 @@ function M.toggle()
     M.open()
   end
 end
+
+vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
+  group = augroup,
+  callback = function(ev)
+    if sessions[ev.buf] then
+      schedule_cursor_sync(ev.buf)
+    end
+  end,
+})
 
 vim.api.nvim_create_autocmd("BufUnload", {
   group = augroup,

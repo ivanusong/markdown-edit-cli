@@ -373,6 +373,9 @@ async function bootstrap(): Promise<void> {
         window.close();
       }
     },
+    onCursor: (msg) => {
+      editor?.scrollToCursor(msg.line, msg.total_lines, msg.text);
+    },
     onFileChanged: (msg) => {
       if (!editor) return;
 

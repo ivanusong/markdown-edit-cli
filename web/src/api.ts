@@ -113,9 +113,17 @@ export function resolveAssetUrl(rawUrl: string): string {
   return `/api/assets/${normalized}`;
 }
 
+export interface WsCursorMessage {
+  type: 'cursor';
+  line: number;
+  total_lines: number;
+  text?: string;
+}
+
 export interface SocketHandlers {
   onFileChanged: (msg: WsFileChangedMessage) => void;
   hasUnsavedChanges: () => boolean;
+  onCursor?: (msg: WsCursorMessage) => void;
   onShutdown?: () => void;
 }
 
@@ -142,10 +150,26 @@ export function connectFileSocket(handlers: SocketHandlers): () => void {
           type?: string;
           content?: unknown;
           mtime_ms?: unknown;
+          line?: unknown;
+          total_lines?: unknown;
+          text?: unknown;
         };
         if (msg.type === 'shutdown') {
           closed = true;
           handlers.onShutdown?.();
+          return;
+        }
+        if (
+          msg.type === 'cursor' &&
+          typeof msg.line === 'number' &&
+          typeof msg.total_lines === 'number'
+        ) {
+          handlers.onCursor?.({
+            type: 'cursor',
+            line: msg.line,
+            total_lines: msg.total_lines,
+            text: typeof msg.text === 'string' ? msg.text : undefined,
+          });
           return;
         }
         if (
