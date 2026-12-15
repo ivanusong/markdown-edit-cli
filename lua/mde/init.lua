@@ -269,8 +269,12 @@ function M.open(file)
     on_exit = function(_, code)
       local was_stopping = session.stopping
       local err_lines = session.stderr
-      cleanup_session(bufnr)
-      if not was_stopping and code ~= 0 then
+      -- stop() + open() can replace the session before this old job exits.
+      local is_current = sessions[bufnr] == session
+      if is_current then
+        cleanup_session(bufnr)
+      end
+      if is_current and not was_stopping and code ~= 0 then
         local detail = #err_lines > 0 and table.concat(err_lines, " | ") or ("exit code " .. code)
         notify("mde exited unexpectedly: " .. detail, vim.log.levels.ERROR)
       end
