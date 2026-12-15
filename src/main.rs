@@ -17,8 +17,13 @@ use opener::{cleanup_rex_forwards, open_browser, resolve_rex_mode};
 use server::{read_file_with_mtime, router, AppState};
 use watcher::spawn_watcher;
 
+const VERSION: &str = match option_env!("MDE_VERSION") {
+    Some(v) if !v.is_empty() => v,
+    _ => env!("CARGO_PKG_VERSION"),
+};
+
 #[derive(Parser, Debug)]
-#[command(name = "mde", version, about = "Single-binary live Markdown editor")]
+#[command(name = "mde", version = VERSION, about = "Single-binary live Markdown editor")]
 struct Cli {
     /// Markdown file path to edit
     file: PathBuf,
@@ -298,7 +303,7 @@ async fn main() {
     } else {
         "Close browser tab or press Ctrl+C to stop"
     };
-    println!("mde v{}", env!("CARGO_PKG_VERSION"));
+    println!("mde v{VERSION}");
     println!("  File:  {}", file_path.display());
     println!("  URL:   {url}{open_suffix}");
     println!("  {stop_hint}");
