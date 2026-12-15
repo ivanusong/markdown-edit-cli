@@ -63,6 +63,7 @@ mde post.md --assets-dir assets --keep-alive -v
 - `--no-open`：不自动打开浏览器，仅打印 URL
 - `--rex` / `--no-rex`：强制开启或关闭 `rex open`
 - `--assets-dir <DIR>`：指定上传文件保存目录（覆盖配置中的 `assets_dir`）
+- `--theme <THEME>`：CSS 主题（远程 `https://...` URL 自动缓存，或本地 `.css` 路径）
 - `--keep-alive`：关闭浏览器标签页后保持服务运行，不自动退出
 - `-v, --verbose`：显示详细调试日志
 
@@ -77,6 +78,7 @@ font_size = 16
 line_height = 1.65
 content_width = 760
 text_align = "justify"       # "left"（默认）或 "justify"（两端对齐）
+theme = "https://example.com/theme.css"  # CSS 主题：远程 URL（自动缓存）或本地 .css 路径
 custom_css = "~/.config/mde/custom.css"
 
 # 附件上传目录（空字符串表示文档同级目录，也可设为 "assets" 等相对子目录）

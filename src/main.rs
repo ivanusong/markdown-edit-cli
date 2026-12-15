@@ -1,6 +1,7 @@
 mod config;
 mod opener;
 mod server;
+mod theme;
 mod watcher;
 
 use std::net::IpAddr;
@@ -43,6 +44,10 @@ struct Cli {
     /// Subdirectory relative to document directory for uploaded assets (default: same directory)
     #[arg(long)]
     assets_dir: Option<String>,
+
+    /// CSS theme (`https://...` URL with local cache, or local `.css` path)
+    #[arg(long)]
+    theme: Option<String>,
 
     /// Do not automatically open the browser; only print the URL
     #[arg(long)]
@@ -187,6 +192,7 @@ async fn main() {
         no_rex: cli.no_rex,
         keep_alive: cli.keep_alive,
         assets_dir: cli.assets_dir.clone(),
+        theme: cli.theme.clone(),
     };
     let cfg = match config::merge_config(&cli_overrides, &file_cfg) {
         Ok(resolved) => resolved,
@@ -252,6 +258,7 @@ async fn main() {
         line_height: cfg.line_height,
         content_width: cfg.content_width,
         text_align: cfg.text_align.clone(),
+        theme: cfg.theme.clone(),
         custom_css: cfg.custom_css.clone(),
     };
 

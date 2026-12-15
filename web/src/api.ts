@@ -6,6 +6,7 @@ export interface FileConfig {
   line_height?: number | null;
   content_width?: number | null;
   text_align?: 'left' | 'justify' | null;
+  has_theme?: boolean;
   has_custom_css?: boolean;
 }
 

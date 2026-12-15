@@ -65,6 +65,7 @@ Common flags:
 | `--no-open` | Do not open a browser automatically; print URL only |
 | `--rex` / `--no-rex` | Force enable or disable `rex open` |
 | `--assets-dir <DIR>` | Subdirectory relative to the document for uploaded files |
+| `--theme <THEME>` | CSS theme (`https://...` URL with local cache, or local `.css` path) |
 | `--keep-alive` | Keep running after all browser tabs are closed |
 | `-v, --verbose` | Print verbose debug logs to stderr |
 
@@ -79,6 +80,7 @@ font_size = 16
 line_height = 1.65
 content_width = 760
 text_align = "justify"       # "left" (default) or "justify"
+theme = "https://example.com/theme.css"  # CSS theme: remote URL (cached) or local .css path
 custom_css = "~/.config/mde/custom.css"
 
 # File & image uploads (empty = same directory as the Markdown file)

@@ -162,12 +162,14 @@ async function bootstrap(): Promise<void> {
       initialFile.config.text_align,
     );
   }
-  if (initialFile.config?.has_custom_css) {
+  const loadStylesheet = (path: string) => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = `/api/custom.css?t=${Date.now()}`;
+    link.href = `${path}?t=${Date.now()}`;
     document.head.appendChild(link);
-  }
+  };
+  if (initialFile.config?.has_theme) loadStylesheet('/api/theme.css');
+  if (initialFile.config?.has_custom_css) loadStylesheet('/api/custom.css');
 
   ui.filenameEl.textContent = initialFile.filename;
   ui.filenameEl.title = initialFile.path;

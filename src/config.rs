@@ -23,6 +23,7 @@ pub struct FileConfig {
     pub line_height: Option<f32>,
     pub content_width: Option<u16>,
     pub text_align: Option<String>,
+    pub theme: Option<String>,
     pub custom_css: Option<String>,
     pub close_grace_ms: Option<u64>,
 }
@@ -36,6 +37,7 @@ pub struct CliOverrides {
     pub no_rex: bool,
     pub keep_alive: bool,
     pub assets_dir: Option<String>,
+    pub theme: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +53,7 @@ pub struct ResolvedConfig {
     pub line_height: Option<f32>,
     pub content_width: Option<u16>,
     pub text_align: Option<String>,
+    pub theme: Option<String>,
     pub custom_css: Option<PathBuf>,
     pub close_grace_ms: u64,
 }
@@ -128,7 +131,7 @@ pub fn normalize_assets_dir(raw: &str) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
-fn expand_tilde(raw: &str) -> PathBuf {
+pub(crate) fn expand_tilde(raw: &str) -> PathBuf {
     if let Some(rest) = raw.strip_prefix("~/") {
         if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
             return PathBuf::from(home).join(rest);
@@ -200,6 +203,14 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         }
     };
 
+    let theme = cli
+        .theme
+        .as_deref()
+        .or(file.theme.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
     let custom_css = file
         .custom_css
         .as_deref()
@@ -221,6 +232,7 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         line_height: file.line_height,
         content_width: file.content_width,
         text_align,
+        theme,
         custom_css,
         close_grace_ms,
     })
@@ -340,6 +352,7 @@ mod tests {
                 line_height: None,
                 content_width: None,
                 text_align: None,
+                theme: None,
                 custom_css: None,
                 close_grace_ms: DEFAULT_CLOSE_GRACE_MS,
             }
@@ -358,6 +371,7 @@ mod tests {
             line_height: Some(1.65),
             content_width: Some(760),
             text_align: Some("justify".to_string()),
+            theme: Some("  https://example.com/theme.css  ".to_string()),
             custom_css: None,
             close_grace_ms: Some(0),
         };
@@ -376,6 +390,7 @@ mod tests {
                 line_height: Some(1.65),
                 content_width: Some(760),
                 text_align: Some("justify".to_string()),
+                theme: Some("https://example.com/theme.css".to_string()),
                 custom_css: None,
                 close_grace_ms: 0,
             }
@@ -390,6 +405,7 @@ mod tests {
             no_rex: true,
             keep_alive: true,
             assets_dir: Some("images/uploads".to_string()),
+            theme: Some("~/themes/custom.css".to_string()),
         };
         let file_for_override = FileConfig {
             host: Some("0.0.0.0".to_string()),
@@ -403,6 +419,7 @@ mod tests {
             line_height: None,
             content_width: None,
             text_align: None,
+            theme: Some("https://example.com/theme.css".to_string()),
             custom_css: None,
             close_grace_ms: Some(250),
         };
@@ -421,6 +438,7 @@ mod tests {
                 line_height: None,
                 content_width: None,
                 text_align: None,
+                theme: Some("~/themes/custom.css".to_string()),
                 custom_css: None,
                 close_grace_ms: 250,
             }

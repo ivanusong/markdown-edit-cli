@@ -62,6 +62,7 @@ pub struct AppState {
     pub line_height: Option<f32>,
     pub content_width: Option<u16>,
     pub text_align: Option<String>,
+    pub theme: Option<String>,
     pub custom_css: Option<PathBuf>,
 }
 
@@ -72,6 +73,7 @@ pub struct FileConfigResponse {
     pub line_height: Option<f32>,
     pub content_width: Option<u16>,
     pub text_align: Option<String>,
+    pub has_theme: bool,
     pub has_custom_css: bool,
 }
 
@@ -130,6 +132,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/assets/{*path}", get(get_asset))
         .route("/api/cursor", post(post_cursor))
+        .route("/api/theme.css", get(get_theme_css))
         .route("/api/custom.css", get(get_custom_css))
         .route("/ws", get(ws_handler))
         .route("/", get(serve_index))
@@ -194,6 +197,7 @@ async fn get_file(State(state): State<AppState>) -> Response {
             line_height: state.line_height,
             content_width: state.content_width,
             text_align: state.text_align,
+            has_theme: state.theme.is_some(),
             has_custom_css: state.custom_css.is_some(),
         },
     })
@@ -212,33 +216,40 @@ async fn post_cursor(
     StatusCode::NO_CONTENT
 }
 
+fn css_response(css: String) -> Response {
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        css,
+    )
+        .into_response()
+}
+
+async fn get_theme_css(State(state): State<AppState>) -> Response {
+    let Some(spec) = state.theme.as_deref() else {
+        return css_response(String::new());
+    };
+    match crate::theme::load_theme_css(spec).await {
+        Ok(css) => css_response(css),
+        Err(err) => {
+            warn!(theme = %spec, error = %err, "failed to load theme");
+            css_response(String::new())
+        }
+    }
+}
+
 async fn get_custom_css(State(state): State<AppState>) -> Response {
     let Some(path) = state.custom_css.as_ref() else {
-        return (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-            String::new(),
-        )
-            .into_response();
+        return css_response(String::new());
     };
     match tokio::fs::read_to_string(path).await {
-        Ok(css) => (
-            StatusCode::OK,
-            [
-                (header::CONTENT_TYPE, "text/css; charset=utf-8"),
-                (header::CACHE_CONTROL, "no-store"),
-            ],
-            css,
-        )
-            .into_response(),
+        Ok(css) => css_response(css),
         Err(err) => {
             warn!(path = %path.display(), error = %err, "failed to read custom_css");
-            (
-                StatusCode::OK,
-                [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-                String::new(),
-            )
-                .into_response()
+            css_response(String::new())
         }
     }
 }
@@ -836,6 +847,7 @@ mod tests {
             line_height: None,
             content_width: None,
             text_align: None,
+            theme: None,
             custom_css: None,
         };
 

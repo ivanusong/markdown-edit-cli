@@ -3,7 +3,7 @@ html[data-theme='light'] {
   color-scheme: light;
 
   --bg-page: #ffffff;
-  --bg-header: rgba(255, 255, 255, 0.88);
+  --bg-header: color-mix(in srgb, var(--bg-page) 88%, transparent);
   --bg-surface: #f7f6f3;
   --bg-hover: rgba(55, 53, 47, 0.06);
   --bg-active: rgba(55, 53, 47, 0.1);
@@ -64,7 +64,7 @@ html[data-theme='dark'] {
   color-scheme: dark;
 
   --bg-page: #191919;
-  --bg-header: rgba(25, 25, 25, 0.88);
+  --bg-header: color-mix(in srgb, var(--bg-page) 88%, transparent);
   --bg-surface: #202020;
   --bg-hover: rgba(255, 255, 255, 0.06);
   --bg-active: rgba(255, 255, 255, 0.1);
@@ -107,8 +107,7 @@ html[data-theme='dark'] {
   --cm-md-meta: rgba(255, 255, 255, 0.52);
 }
 
-/* Override Milkdown Crepe frame theme tokens cleanly for dark mode
-   (matches @milkdown/crepe/theme/frame-dark.css) */
+/* Map Milkdown Crepe frame tokens to mde semantic tokens */
 .milkdown,
 html[data-theme='light'] .milkdown,
 html[data-theme='dark'] .milkdown {
@@ -118,27 +117,24 @@ html[data-theme='dark'] .milkdown {
   --crepe-font-code: var(--font-mono);
   --crepe-color-background: var(--bg-page);
   --crepe-color-on-background: var(--text-primary);
+  --crepe-color-surface: var(--bg-surface);
+  --crepe-color-surface-low: var(--bg-surface);
+  --crepe-color-on-surface: var(--text-primary);
+  --crepe-color-on-surface-variant: var(--text-secondary);
+  --crepe-color-outline: var(--border-strong);
+  --crepe-color-primary: var(--accent);
+  --crepe-color-inline-code: var(--inline-code-color);
+  --crepe-color-error: var(--status-error);
+  --crepe-color-hover: var(--bg-hover);
+  --crepe-color-selected: var(--bg-active);
+  --crepe-color-inline-area: var(--inline-code-bg);
 }
 
 html[data-theme='dark'] .milkdown {
-  --crepe-color-background: #1a1a1a;
-  --crepe-color-on-background: #e6e6e6;
-  --crepe-color-surface: #121212;
-  --crepe-color-surface-low: #1c1c1c;
-  --crepe-color-on-surface: #d1d1d1;
-  --crepe-color-on-surface-variant: #a9a9a9;
-  --crepe-color-outline: #757575;
-  --crepe-color-primary: #b5b5b5;
   --crepe-color-secondary: #4d4d4d;
   --crepe-color-on-secondary: #d6d6d6;
   --crepe-color-inverse: #e5e5e5;
   --crepe-color-on-inverse: #2a2a2a;
-  --crepe-color-inline-code: #ff6666;
-  --crepe-color-error: #ff6666;
-  --crepe-color-hover: #232323;
-  --crepe-color-selected: #2f2f2f;
-  --crepe-color-inline-area: #2b2b2b;
-
   --crepe-shadow-1:
     0px 1px 2px 0px rgba(255, 255, 255, 0.3),
     0px 1px 3px 1px rgba(255, 255, 255, 0.15);
