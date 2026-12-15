@@ -1,0 +1,235 @@
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { Compartment, EditorState, Transaction } from '@codemirror/state';
+import {
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  keymap,
+  lineNumbers,
+  placeholder,
+} from '@codemirror/view';
+import { tags } from '@lezer/highlight';
+
+const WRAP_STORAGE_KEY = 'mde-source-wrap';
+
+function loadWrapPreference(): boolean {
+  try {
+    const saved = localStorage.getItem(WRAP_STORAGE_KEY);
+    if (saved === 'true') return true;
+    if (saved === 'false') return false;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function saveWrapPreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(WRAP_STORAGE_KEY, String(enabled));
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+// Use CSS variables so light/dark theme switches apply immediately without recreating the editor.
+const markdownHighlightStyle = HighlightStyle.define([
+  {
+    tag: [
+      tags.heading,
+      tags.heading1,
+      tags.heading2,
+      tags.heading3,
+      tags.heading4,
+      tags.heading5,
+      tags.heading6,
+    ],
+    color: 'var(--cm-md-heading)',
+    fontWeight: '700',
+  },
+  {
+    tag: tags.list,
+    color: 'var(--cm-md-list)',
+  },
+  {
+    tag: tags.quote,
+    color: 'var(--cm-md-quote)',
+    fontStyle: 'italic',
+  },
+  {
+    tag: tags.strong,
+    color: 'var(--cm-md-strong)',
+    fontWeight: '700',
+  },
+  {
+    tag: tags.emphasis,
+    color: 'var(--cm-md-emphasis)',
+    fontStyle: 'italic',
+  },
+  {
+    tag: tags.strikethrough,
+    color: 'var(--cm-md-strike)',
+    textDecoration: 'line-through',
+  },
+  {
+    tag: tags.monospace,
+    color: 'var(--cm-md-code)',
+    fontFamily: 'var(--font-mono)',
+  },
+  {
+    tag: tags.link,
+    color: 'var(--cm-md-link)',
+  },
+  {
+    tag: tags.url,
+    color: 'var(--cm-md-url)',
+    textDecoration: 'underline',
+  },
+  {
+    tag: [tags.comment, tags.meta, tags.labelName, tags.string],
+    color: 'var(--cm-md-meta)',
+  },
+  {
+    tag: [
+      tags.processingInstruction,
+      tags.punctuation,
+      tags.atom,
+      tags.contentSeparator,
+    ],
+    color: 'var(--cm-md-marker)',
+  },
+]);
+
+const sourceEditorTheme = EditorView.theme({
+  '&': {
+    height: '100%',
+    backgroundColor: 'transparent',
+    color: 'var(--text-primary)',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '13.5px',
+  },
+  '&.cm-focused': {
+    outline: 'none',
+  },
+  '.cm-scroller': {
+    fontFamily: 'var(--font-mono)',
+    lineHeight: '1.65',
+    overflow: 'auto',
+  },
+  '.cm-content': {
+    padding: '16px 20px 72px 12px',
+    caretColor: 'var(--text-primary)',
+  },
+  '.cm-gutters': {
+    backgroundColor: 'var(--source-gutter-bg)',
+    color: 'var(--text-muted)',
+    borderRight: '1px solid var(--border-subtle)',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '12px',
+    userSelect: 'none',
+  },
+  '.cm-gutterElement': {
+    padding: '0 10px 0 12px',
+    minWidth: '38px',
+  },
+  '.cm-activeLine': {
+    backgroundColor: 'var(--source-active-line)',
+  },
+  '.cm-activeLineGutter': {
+    backgroundColor: 'var(--source-active-line)',
+    color: 'var(--text-secondary)',
+  },
+  '.cm-cursor, .cm-dropCursor': {
+    borderLeftColor: 'var(--text-primary)',
+  },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
+    {
+      backgroundColor: 'var(--source-selection-bg)',
+    },
+  '.cm-placeholder': {
+    color: 'var(--text-muted)',
+  },
+});
+
+export interface SourceEditorOptions {
+  parent: HTMLElement;
+  initialValue: string;
+  onUserChange: (value: string) => void;
+}
+
+export class SourceEditorController {
+  private readonly view: EditorView;
+  private readonly wrapCompartment = new Compartment();
+  private readonly onUserChange: (value: string) => void;
+  private lineWrapping: boolean;
+  private suppressChange = false;
+
+  constructor(options: SourceEditorOptions) {
+    this.onUserChange = options.onUserChange;
+    this.lineWrapping = loadWrapPreference();
+
+    const state = EditorState.create({
+      doc: options.initialValue,
+      extensions: [
+        lineNumbers(),
+        highlightActiveLine(),
+        highlightActiveLineGutter(),
+        history(),
+        keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
+        markdown({ base: markdownLanguage }),
+        syntaxHighlighting(markdownHighlightStyle),
+        placeholder('在此输入 Markdown 源码…'),
+        this.wrapCompartment.of(this.lineWrapping ? EditorView.lineWrapping : []),
+        sourceEditorTheme,
+        EditorView.updateListener.of((update) => {
+          if (!update.docChanged || this.suppressChange) return;
+          this.onUserChange(update.state.doc.toString());
+        }),
+      ],
+    });
+
+    this.view = new EditorView({
+      state,
+      parent: options.parent,
+    });
+  }
+
+  getValue(): string {
+    return this.view.state.doc.toString();
+  }
+
+  setValue(text: string): void {
+    if (text === this.getValue()) return;
+    this.suppressChange = true;
+    try {
+      this.view.dispatch({
+        changes: { from: 0, to: this.view.state.doc.length, insert: text },
+        annotations: Transaction.addToHistory.of(false),
+      });
+    } finally {
+      this.suppressChange = false;
+    }
+  }
+
+  setLineWrapping(enabled: boolean): void {
+    this.lineWrapping = enabled;
+    saveWrapPreference(enabled);
+    this.view.dispatch({
+      effects: this.wrapCompartment.reconfigure(enabled ? EditorView.lineWrapping : []),
+    });
+  }
+
+  isLineWrapping(): boolean {
+    return this.lineWrapping;
+  }
+
+  focus(): void {
+    this.view.requestMeasure();
+    this.view.focus();
+  }
+
+  destroy(): void {
+    this.view.destroy();
+  }
+}

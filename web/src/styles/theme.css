@@ -1,0 +1,753 @@
+:root,
+html[data-theme='light'] {
+  color-scheme: light;
+
+  --bg-page: #ffffff;
+  --bg-header: rgba(255, 255, 255, 0.88);
+  --bg-surface: #f7f6f3;
+  --bg-hover: rgba(55, 53, 47, 0.06);
+  --bg-active: rgba(55, 53, 47, 0.1);
+  --border-subtle: rgba(55, 53, 47, 0.09);
+  --border-strong: rgba(55, 53, 47, 0.18);
+
+  --text-primary: #37352f;
+  --text-secondary: #5a5852;
+  --text-muted: #787774;
+
+  --inline-code-bg: rgba(135, 131, 120, 0.15);
+  --inline-code-color: #eb5757;
+  --code-block-bg: #f7f6f3;
+
+  --accent: #37352f;
+  --accent-contrast: #ffffff;
+
+  --status-saved: #16a34a;
+  --status-dirty: #d97706;
+  --status-saving: #2563eb;
+  --status-error: #dc2626;
+
+  --banner-bg: #fffbeb;
+  --banner-border: #fde68a;
+  --banner-text: #92400e;
+
+  --source-toolbar-bg: rgba(55, 53, 47, 0.03);
+  --source-gutter-bg: rgba(55, 53, 47, 0.035);
+  --source-active-line: rgba(55, 53, 47, 0.045);
+  --source-selection-bg: rgba(37, 99, 235, 0.15);
+
+  --cm-md-heading: #1d4ed8;
+  --cm-md-list: var(--text-primary);
+  --cm-md-marker: #b45309;
+  --cm-md-strong: #1f2937;
+  --cm-md-emphasis: #4b5563;
+  --cm-md-strike: var(--text-muted);
+  --cm-md-code: #c2410c;
+  --cm-md-link: #0369a1;
+  --cm-md-url: #0284c7;
+  --cm-md-quote: var(--text-muted);
+  --cm-md-meta: #6b7280;
+
+  --mde-font-sans:
+    system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-sans: var(--mde-font-sans);
+  --font-mono:
+    'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, monospace;
+
+  --mde-font-size: 16px;
+  --mde-line-height: 1.65;
+  --mde-text-align: left;
+  --header-height: 46px;
+  --editor-max-width: 760px;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-page: #191919;
+  --bg-header: rgba(25, 25, 25, 0.88);
+  --bg-surface: #202020;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-active: rgba(255, 255, 255, 0.1);
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  --text-primary: rgba(255, 255, 255, 0.86);
+  --text-secondary: rgba(255, 255, 255, 0.62);
+  --text-muted: rgba(255, 255, 255, 0.44);
+
+  --inline-code-bg: rgba(135, 131, 120, 0.22);
+  --inline-code-color: #ff7369;
+  --code-block-bg: #242424;
+
+  --accent: rgba(255, 255, 255, 0.88);
+  --accent-contrast: #191919;
+
+  --status-saved: #22c55e;
+  --status-dirty: #f59e0b;
+  --status-saving: #60a5fa;
+  --status-error: #f87171;
+
+  --banner-bg: #2a2112;
+  --banner-border: #5c4417;
+  --banner-text: #fcd34d;
+
+  --source-toolbar-bg: rgba(255, 255, 255, 0.025);
+  --source-gutter-bg: rgba(255, 255, 255, 0.025);
+  --source-active-line: rgba(255, 255, 255, 0.045);
+  --source-selection-bg: rgba(96, 165, 250, 0.22);
+
+  --cm-md-heading: #7dd3fc;
+  --cm-md-list: var(--text-primary);
+  --cm-md-marker: #fbbf24;
+  --cm-md-strong: rgba(255, 255, 255, 0.96);
+  --cm-md-emphasis: rgba(255, 255, 255, 0.78);
+  --cm-md-strike: var(--text-muted);
+  --cm-md-code: #fb923c;
+  --cm-md-link: #60a5fa;
+  --cm-md-url: #38bdf8;
+  --cm-md-quote: var(--text-muted);
+  --cm-md-meta: rgba(255, 255, 255, 0.52);
+}
+
+/* Override Milkdown Crepe frame theme tokens cleanly for dark mode
+   (matches @milkdown/crepe/theme/frame-dark.css) */
+.milkdown,
+html[data-theme='light'] .milkdown,
+html[data-theme='dark'] .milkdown {
+  --crepe-base-font-size: var(--mde-font-size);
+  --crepe-font-title: var(--mde-font-sans);
+  --crepe-font-default: var(--mde-font-sans);
+  --crepe-font-code: var(--font-mono);
+  --crepe-color-background: var(--bg-page);
+  --crepe-color-on-background: var(--text-primary);
+  --crepe-color-inline-code: var(--inline-code-color);
+}
+
+html[data-theme='dark'] .milkdown {
+  --crepe-color-background: #1a1a1a;
+  --crepe-color-on-background: #e6e6e6;
+  --crepe-color-surface: #121212;
+  --crepe-color-surface-low: #1c1c1c;
+  --crepe-color-on-surface: #d1d1d1;
+  --crepe-color-on-surface-variant: #a9a9a9;
+  --crepe-color-outline: #757575;
+  --crepe-color-primary: #b5b5b5;
+  --crepe-color-secondary: #4d4d4d;
+  --crepe-color-on-secondary: #d6d6d6;
+  --crepe-color-inverse: #e5e5e5;
+  --crepe-color-on-inverse: #2a2a2a;
+  --crepe-color-inline-code: #ff6666;
+  --crepe-color-error: #ff6666;
+  --crepe-color-hover: #232323;
+  --crepe-color-selected: #2f2f2f;
+  --crepe-color-inline-area: #2b2b2b;
+
+  --crepe-shadow-1:
+    0px 1px 2px 0px rgba(255, 255, 255, 0.3),
+    0px 1px 3px 1px rgba(255, 255, 255, 0.15);
+  --crepe-shadow-2:
+    0px 1px 2px 0px rgba(255, 255, 255, 0.3),
+    0px 2px 6px 2px rgba(255, 255, 255, 0.15);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scrollbar-gutter: stable;
+  scroll-padding-top: calc(64px + env(safe-area-inset-top, 0px));
+  overflow-anchor: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.mde-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-page);
+}
+
+/* Sticky minimalist topbar */
+.mde-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: calc(var(--header-height) + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-header);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.mde-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mde-filename {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 42vw;
+  cursor: default;
+}
+
+.mde-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.mde-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-saved);
+  flex-shrink: 0;
+}
+
+.mde-status[data-state='saved'] .mde-status-dot {
+  background: var(--status-saved);
+}
+
+.mde-status[data-state='dirty'] .mde-status-dot {
+  background: var(--status-dirty);
+}
+
+.mde-status[data-state='saving'] .mde-status-dot {
+  background: var(--status-saving);
+  animation: mde-pulse 1s ease-in-out infinite;
+}
+
+.mde-status[data-state='error'] {
+  color: var(--status-error);
+}
+
+.mde-status[data-state='error'] .mde-status-dot {
+  background: var(--status-error);
+}
+
+@keyframes mde-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.mde-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mde-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition:
+    transform 0.1s ease,
+    background-color 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.mde-btn:active:not(:disabled) {
+  background: var(--bg-active);
+  transform: scale(0.97);
+}
+
+.mde-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mde-btn-icon {
+  width: 28px;
+  padding: 0;
+}
+
+.mde-btn-primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: var(--accent);
+}
+
+.mde-btn-mode[data-active-mode='source'] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+/* External change banner */
+.mde-banner {
+  position: sticky;
+  top: calc(var(--header-height) + env(safe-area-inset-top, 0px));
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px
+    max(16px, env(safe-area-inset-left, 0px));
+  background: var(--banner-bg);
+  border-bottom: 1px solid var(--banner-border);
+  color: var(--banner-text);
+  font-size: 12px;
+}
+
+.mde-banner[hidden] {
+  display: none;
+}
+
+.mde-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.mde-banner .mde-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-color: var(--banner-border);
+  color: var(--banner-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mde-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+    border-color: var(--border-strong);
+  }
+
+  .mde-btn-primary:hover:not(:disabled) {
+    opacity: 0.88;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    border-color: var(--accent);
+  }
+
+  .mde-banner .mde-btn:hover {
+    background: rgba(128, 128, 128, 0.12);
+  }
+}
+
+/* Main workspace */
+.mde-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  overflow-x: clip;
+  overflow-anchor: none;
+}
+
+.mde-editor-host {
+  flex: 1;
+  width: 100%;
+  max-width: var(--editor-max-width);
+  margin: 0 auto;
+}
+
+.mde-editor-host[hidden],
+.mde-source-host[hidden] {
+  display: none;
+}
+
+.mde-editor-host .milkdown {
+  min-height: calc(100vh - var(--header-height));
+  min-height: calc(100dvh - var(--header-height) - env(safe-area-inset-top, 0px));
+  background: transparent;
+  overflow-anchor: none;
+}
+
+/* Hide floating toolbar while dragging a selection to prevent layout/scroll jitter */
+.mde-editor-host.is-selecting .milkdown-toolbar {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.mde-editor-host .milkdown .ProseMirror {
+  min-height: calc(100vh - var(--header-height));
+  min-height: calc(100dvh - var(--header-height) - env(safe-area-inset-top, 0px));
+  padding: 28px 56px calc(140px + env(safe-area-inset-bottom, 0px));
+  outline: none;
+  color: var(--text-primary);
+  font-family: var(--mde-font-sans);
+  font-size: var(--mde-font-size);
+  line-height: var(--mde-line-height);
+  word-break: break-word;
+}
+
+/* Minimal Notion-proportioned typography overrides aligned with Crepe's box model.
+   Use margin-bottom on top-level blocks (never :first-child / adjacent sibling selectors)
+   so Crepe's pos-0 virtual-cursor <div> never shifts layout on initial focus. */
+.mde-editor-host .milkdown .ProseMirror > p,
+.mde-editor-host .milkdown .ProseMirror > ul,
+.mde-editor-host .milkdown .ProseMirror > ol,
+.mde-editor-host .milkdown .ProseMirror > blockquote,
+.mde-editor-host .milkdown .ProseMirror > .milkdown-code-block,
+.mde-editor-host .milkdown .ProseMirror > .milkdown-table-block,
+.mde-editor-host .milkdown .ProseMirror > .milkdown-image-block {
+  margin-bottom: 0.65em;
+}
+
+.mde-editor-host .milkdown .ProseMirror h1,
+.mde-editor-host .milkdown .ProseMirror h2,
+.mde-editor-host .milkdown .ProseMirror h3,
+.mde-editor-host .milkdown .ProseMirror h4,
+.mde-editor-host .milkdown .ProseMirror h5,
+.mde-editor-host .milkdown .ProseMirror h6 {
+  font-family: var(--mde-font-sans);
+  color: var(--text-primary);
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  padding: 3px 0;
+  margin-bottom: 0.25em;
+}
+
+.mde-editor-host .milkdown .ProseMirror h1 {
+  font-size: 1.875em;
+  font-weight: 700;
+  margin-top: 0.9em;
+}
+
+.mde-editor-host .milkdown .ProseMirror h2 {
+  font-size: 1.5em;
+  font-weight: 600;
+  margin-top: 1.1em;
+}
+
+.mde-editor-host .milkdown .ProseMirror h3 {
+  font-size: 1.25em;
+  font-weight: 600;
+  margin-top: 0.9em;
+}
+
+.mde-editor-host .milkdown .ProseMirror h4,
+.mde-editor-host .milkdown .ProseMirror h5,
+.mde-editor-host .milkdown .ProseMirror h6 {
+  font-size: 1.05em;
+  font-weight: 600;
+  margin-top: 0.75em;
+}
+
+/* Keep margin: 0 so Crepe's list-item bullet wrapper stays perfectly centered with line 1 */
+.mde-editor-host .milkdown .ProseMirror p {
+  font-size: 1em;
+  line-height: var(--mde-line-height);
+  text-align: var(--mde-text-align);
+  margin: 0;
+  padding: 3px 0;
+}
+
+.mde-editor-host .milkdown .milkdown-list-item-block li {
+  gap: 6px;
+}
+
+.mde-editor-host .milkdown .milkdown-list-item-block li .label-wrapper {
+  height: calc(var(--mde-font-size) * var(--mde-line-height) + 6px);
+  width: 22px;
+}
+
+.mde-editor-host .milkdown .milkdown-list-item-block li .label-wrapper .label {
+  height: calc(var(--mde-font-size) * var(--mde-line-height) + 6px);
+  line-height: var(--mde-line-height);
+  padding: 3px 0;
+  width: 22px;
+}
+
+.mde-editor-host .milkdown .ProseMirror strong {
+  font-weight: 600;
+}
+
+.mde-editor-host .milkdown .ProseMirror code:not(pre code) {
+  font-family: var(--font-mono);
+  font-size: 85%;
+  padding: 0.15em 0.35em;
+  border-radius: 4px;
+  background: var(--inline-code-bg);
+  color: var(--inline-code-color);
+}
+
+/* WYSIWYG code block: single unified surface without nested CM background box */
+.mde-editor-host .milkdown .milkdown-code-block {
+  background: var(--code-block-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+/* Float language picker & copy buttons in top-right so they reserve zero vertical space */
+.mde-editor-host .milkdown .milkdown-code-block .tools {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 5;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.mde-editor-host .milkdown .milkdown-code-block .tools .language-button,
+.mde-editor-host .milkdown .milkdown-code-block .tools .tools-button-group {
+  pointer-events: auto;
+}
+
+.mde-editor-host .milkdown .milkdown-code-block .tools .language-button {
+  margin-bottom: 0;
+}
+
+.mde-editor-host .milkdown .milkdown-code-block .cm-editor,
+.mde-editor-host .milkdown .milkdown-code-block .cm-editor.cm-focused,
+.mde-editor-host .milkdown .milkdown-code-block .cm-scroller,
+.mde-editor-host .milkdown .milkdown-code-block .cm-content,
+.mde-editor-host .milkdown .milkdown-code-block .cm-gutters {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Hide line numbers in WYSIWYG code blocks so code aligns cleanly to the left edge */
+.mde-editor-host .milkdown .milkdown-code-block .cm-gutters {
+  display: none !important;
+}
+
+.mde-editor-host .milkdown .milkdown-code-block .cm-content,
+.mde-editor-host .milkdown .milkdown-code-block .cm-line {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.mde-editor-host .milkdown .milkdown-code-block .cm-activeLine,
+.mde-editor-host .milkdown .milkdown-code-block .cm-activeLineGutter {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+.mde-editor-host .milkdown .milkdown-code-block .cm-editor,
+.mde-editor-host .milkdown .milkdown-code-block .cm-scroller,
+.mde-editor-host .milkdown .milkdown-code-block .cm-content,
+.mde-editor-host .milkdown .milkdown-code-block .cm-line,
+.mde-editor-host .milkdown .milkdown-code-block pre,
+.mde-editor-host .milkdown .milkdown-code-block code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* WYSIWYG blockquote refinement */
+.mde-editor-host .milkdown .ProseMirror blockquote {
+  padding-left: 16px;
+  color: var(--text-muted);
+}
+
+.mde-editor-host .milkdown .ProseMirror blockquote p,
+.mde-editor-host .milkdown .ProseMirror blockquote li {
+  color: var(--text-muted);
+}
+
+.mde-editor-host .milkdown .ProseMirror blockquote::before {
+  width: 3px;
+  background: var(--border-strong);
+}
+
+.mde-source-host {
+  flex: 1;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mde-source-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - var(--header-height));
+  min-height: calc(100dvh - var(--header-height) - env(safe-area-inset-top, 0px));
+  background: var(--bg-surface);
+  border: none;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.mde-source-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--source-toolbar-bg);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px;
+  user-select: none;
+}
+
+.mde-source-title {
+  font-weight: 500;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+}
+
+.mde-source-wrap-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mde-source-wrap-toggle:hover {
+    color: var(--text-primary);
+  }
+}
+
+.mde-source-wrap-toggle input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.mde-source-editor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mde-source-editor .cm-editor {
+  flex: 1;
+  min-height: 100%;
+}
+
+/* Initial load / fatal error state */
+.mde-message-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mde-message-state[hidden] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .mde-topbar {
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+  }
+
+  .mde-filename {
+    max-width: 34vw;
+  }
+
+  .mde-editor-host .milkdown .ProseMirror {
+    padding: 24px 20px calc(72px + env(safe-area-inset-bottom, 0px)) 48px;
+  }
+
+  .mde-source-host {
+    padding: 0;
+  }
+
+  .mde-source-card {
+    min-height: calc(100vh - var(--header-height));
+    min-height: calc(100dvh - var(--header-height) - env(safe-area-inset-top, 0px));
+  }
+
+  .mde-source-editor .cm-content {
+    padding: 12px 12px calc(48px + env(safe-area-inset-bottom, 0px)) 8px;
+  }
+}
+
+@media (pointer: coarse), (hover: none) {
+  .milkdown-block-handle {
+    display: none !important;
+  }
+
+  /* Keep every focusable input/contenteditable >= 16px to prevent iOS Safari auto-zoom */
+  input,
+  textarea,
+  select,
+  .mde-source-editor .cm-editor,
+  .mde-source-editor .cm-content,
+  .mde-editor-host .milkdown .milkdown-code-block .cm-editor,
+  .mde-editor-host .milkdown .milkdown-code-block .cm-content {
+    font-size: 16px !important;
+  }
+
+  .mde-editor-host .milkdown .ProseMirror {
+    padding: 20px 18px calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+}

@@ -1,0 +1,239 @@
+import { Crepe } from '@milkdown/crepe';
+import { upload, uploadConfig, type Uploader } from '@milkdown/plugin-upload';
+import { resolveAssetUrl, uploadFile, uploadImage } from './api.ts';
+import {
+  joinFrontmatter,
+  splitFrontmatter,
+  type FrontmatterParts,
+} from './frontmatter.ts';
+import { SourceEditorController } from './source-editor.ts';
+
+export type EditorMode = 'wysiwyg' | 'source';
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif|ico)$/i;
+
+function isImageFile(file: File): boolean {
+  return file.type.startsWith('image/') || IMAGE_EXT_RE.test(file.name);
+}
+
+const attachmentUploader: Uploader = async (files, schema) => {
+  const validFiles: File[] = [];
+  for (let i = 0; i < files.length; i += 1) {
+    const file = files.item(i);
+    if (file) {
+      validFiles.push(file);
+    }
+  }
+  if (validFiles.length === 0) return [];
+
+  const results = await Promise.allSettled(
+    validFiles.map(async (file) => ({
+      file,
+      res: await uploadFile(file),
+    })),
+  );
+
+  const nodes: ReturnType<typeof schema.text>[] = [];
+  for (const outcome of results) {
+    if (outcome.status !== 'fulfilled') {
+      console.error('Failed to upload attachment:', outcome.reason);
+      continue;
+    }
+    const { file, res } = outcome.value;
+    const label = res.filename || file.name || res.url;
+    let node: ReturnType<typeof schema.text> | null = null;
+
+    if (isImageFile(file) && schema.nodes.image) {
+      node = schema.nodes.image.createAndFill({
+        src: res.url,
+        alt: label,
+      });
+    } else if (schema.marks.link) {
+      const linkMark = schema.marks.link.create({ href: res.url });
+      node = schema.text(label, [linkMark]);
+    } else {
+      node = schema.text(`[${label}](${res.url})`);
+    }
+
+    if (node) {
+      if (nodes.length > 0) {
+        nodes.push(schema.text(' '));
+      }
+      nodes.push(node);
+    }
+  }
+
+  return nodes;
+};
+
+export interface EditorControllerOptions {
+  wysiwygHost: HTMLElement;
+  crepeRoot: HTMLElement;
+  sourceHost: HTMLElement;
+  sourceEditorHost: HTMLElement;
+  initialContent: string;
+  onUserChange: (content: string) => void;
+}
+
+export class MarkdownEditorController {
+  private crepe: Crepe;
+  private sourceEditor: SourceEditorController;
+  private mode: EditorMode = 'wysiwyg';
+  private suppressExternal = false;
+  private fmState: FrontmatterParts;
+  private readonly wysiwygHost: HTMLElement;
+  private readonly sourceHost: HTMLElement;
+  private readonly onUserChange: (content: string) => void;
+  private readonly handlePointerDown: (event: PointerEvent) => void;
+  private readonly handleSelectionEnd: () => void;
+
+  constructor(options: EditorControllerOptions) {
+    this.wysiwygHost = options.wysiwygHost;
+    this.sourceHost = options.sourceHost;
+    this.onUserChange = options.onUserChange;
+
+    this.fmState = splitFrontmatter(options.initialContent);
+
+    this.sourceEditor = new SourceEditorController({
+      parent: options.sourceEditorHost,
+      initialValue: options.initialContent,
+      onUserChange: (content) => {
+        if (this.suppressExternal || this.mode !== 'source') return;
+        this.onUserChange(content);
+      },
+    });
+
+    this.crepe = new Crepe({
+      root: options.crepeRoot,
+      defaultValue: this.fmState.body,
+      featureConfigs: {
+        [Crepe.Feature.Placeholder]: {
+          text: '开始输入 Markdown…',
+        },
+        [Crepe.Feature.ImageBlock]: {
+          proxyDomURL: (url) => resolveAssetUrl(url),
+          onUpload: (file) => uploadImage(file),
+          inlineOnUpload: (file) => uploadImage(file),
+          blockOnUpload: (file) => uploadImage(file),
+        },
+      },
+    });
+
+    this.crepe.editor
+      .config((ctx) => {
+        ctx.update(uploadConfig.key, (prev) => ({
+          ...prev,
+          uploader: attachmentUploader,
+        }));
+      })
+      .use(upload);
+
+    this.crepe.on((listener) => {
+      listener.markdownUpdated((_ctx, markdown, _prevMarkdown, info) => {
+        if (this.suppressExternal) return;
+        if (info.origins.includes('external') || info.origins.includes('mode-switch')) {
+          return;
+        }
+        if (this.mode === 'wysiwyg') {
+          this.fmState.body = markdown;
+          this.onUserChange(joinFrontmatter(this.fmState, markdown));
+        }
+      });
+    });
+
+    // Defer floating toolbar visibility while dragging a text selection
+    this.handlePointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('.milkdown-toolbar')) return;
+      this.wysiwygHost.classList.add('is-selecting');
+    };
+    this.handleSelectionEnd = () => {
+      this.wysiwygHost.classList.remove('is-selecting');
+    };
+    this.wysiwygHost.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointerup', this.handleSelectionEnd);
+    window.addEventListener('pointercancel', this.handleSelectionEnd);
+    window.addEventListener('blur', this.handleSelectionEnd);
+  }
+
+  async mount(): Promise<void> {
+    await this.crepe.create();
+  }
+
+  getMode(): EditorMode {
+    return this.mode;
+  }
+
+  isSourceLineWrapping(): boolean {
+    return this.sourceEditor.isLineWrapping();
+  }
+
+  setSourceLineWrapping(enabled: boolean): void {
+    this.sourceEditor.setLineWrapping(enabled);
+  }
+
+  getContent(): string {
+    return this.mode === 'wysiwyg'
+      ? joinFrontmatter(this.fmState, this.crepe.getMarkdown())
+      : this.sourceEditor.getValue();
+  }
+
+  setMode(nextMode: EditorMode): void {
+    if (nextMode === this.mode) return;
+
+    if (nextMode === 'source') {
+      const fullContent = joinFrontmatter(this.fmState, this.crepe.getMarkdown());
+      this.sourceEditor.setValue(fullContent);
+      this.wysiwygHost.hidden = true;
+      this.sourceHost.hidden = false;
+      this.mode = 'source';
+      // Avoid forcing software keyboard / iOS zoom on touch devices when toggling view mode
+      if (!window.matchMedia('(pointer: coarse)').matches) {
+        this.sourceEditor.focus();
+      }
+      return;
+    }
+
+    const sourceValue = this.sourceEditor.getValue();
+    this.fmState = splitFrontmatter(sourceValue);
+    this.suppressExternal = true;
+    try {
+      this.crepe.setMarkdown(this.fmState.body, {
+        addToHistory: false,
+        origin: 'mode-switch',
+      });
+    } finally {
+      this.suppressExternal = false;
+    }
+    this.sourceHost.hidden = true;
+    this.wysiwygHost.hidden = false;
+    this.mode = 'wysiwyg';
+  }
+
+  /**
+   * Apply content coming from disk/WebSocket without marking dirty or firing save callbacks.
+   */
+  applyExternalContent(content: string): void {
+    this.fmState = splitFrontmatter(content);
+    this.suppressExternal = true;
+    try {
+      this.sourceEditor.setValue(content);
+      this.crepe.setMarkdown(this.fmState.body, {
+        addToHistory: false,
+        origin: 'external',
+      });
+    } finally {
+      this.suppressExternal = false;
+    }
+  }
+
+  async destroy(): Promise<void> {
+    this.wysiwygHost.removeEventListener('pointerdown', this.handlePointerDown);
+    window.removeEventListener('pointerup', this.handleSelectionEnd);
+    window.removeEventListener('pointercancel', this.handleSelectionEnd);
+    window.removeEventListener('blur', this.handleSelectionEnd);
+    this.sourceEditor.destroy();
+    await this.crepe.destroy();
+  }
+}

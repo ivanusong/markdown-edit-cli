@@ -1,0 +1,451 @@
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::opener::RexMode;
+
+pub const DEFAULT_HOST: &str = "127.0.0.1";
+pub const DEFAULT_PORT: u16 = 0;
+pub const DEFAULT_CLOSE_GRACE_MS: u64 = 500;
+
+#[derive(Debug, Default, Clone, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FileConfig {
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub open: Option<bool>,
+    pub rex: Option<String>,
+    pub keep_alive: Option<bool>,
+    pub assets_dir: Option<String>,
+    pub font_family: Option<String>,
+    pub font_size: Option<u16>,
+    pub line_height: Option<f32>,
+    pub content_width: Option<u16>,
+    pub text_align: Option<String>,
+    pub custom_css: Option<String>,
+    pub close_grace_ms: Option<u64>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct CliOverrides {
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub no_open: bool,
+    pub rex: bool,
+    pub no_rex: bool,
+    pub keep_alive: bool,
+    pub assets_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedConfig {
+    pub host: String,
+    pub port: u16,
+    pub open: bool,
+    pub rex: RexMode,
+    pub keep_alive: bool,
+    pub assets_dir: String,
+    pub font_family: Option<String>,
+    pub font_size: Option<u16>,
+    pub line_height: Option<f32>,
+    pub content_width: Option<u16>,
+    pub text_align: Option<String>,
+    pub custom_css: Option<PathBuf>,
+    pub close_grace_ms: u64,
+}
+
+pub fn default_config_path() -> Option<PathBuf> {
+    let xdg = std::env::var_os("XDG_CONFIG_HOME");
+    let home = std::env::var_os("HOME");
+    default_config_path_with(xdg.as_deref(), home.as_deref())
+}
+
+pub fn default_config_path_with(xdg: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
+    if let Some(dir) = xdg.filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir).join("mde").join("config.toml"));
+    }
+    home.filter(|v| !v.is_empty())
+        .map(|dir| PathBuf::from(dir).join(".config").join("mde").join("config.toml"))
+}
+
+pub fn load_config(explicit_path: Option<&Path>) -> Result<FileConfig, String> {
+    load_config_with_default(explicit_path, default_config_path().as_deref())
+}
+
+pub fn load_config_with_default(
+    explicit_path: Option<&Path>,
+    default_path: Option<&Path>,
+) -> Result<FileConfig, String> {
+    let (path, required) = match explicit_path {
+        Some(p) => (p, true),
+        None => match default_path {
+            Some(p) => (p, false),
+            None => return Ok(FileConfig::default()),
+        },
+    };
+
+    let raw = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound && !required => {
+            return Ok(FileConfig::default());
+        }
+        Err(err) => {
+            return Err(format!("failed to read config file {}: {err}", path.display()));
+        }
+    };
+
+    toml::from_str::<FileConfig>(&raw)
+        .map_err(|err| format!("failed to parse config file {}: {err}", path.display()))
+}
+
+pub fn normalize_assets_dir(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+
+    let path = Path::new(trimmed);
+    if path.is_absolute() {
+        return Err(format!(
+            "assets_dir must be a relative path within the document directory: {trimmed:?}"
+        ));
+    }
+
+    let mut parts = Vec::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::Normal(seg) => parts.push(seg.to_string_lossy().into_owned()),
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "assets_dir must not contain '..' or root components: {trimmed:?}"
+                ));
+            }
+        }
+    }
+
+    Ok(parts.join("/"))
+}
+
+fn expand_tilde(raw: &str) -> PathBuf {
+    if let Some(rest) = raw.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+            return PathBuf::from(home).join(rest);
+        }
+    }
+    PathBuf::from(raw)
+}
+
+pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedConfig, String> {
+    let host = cli
+        .host
+        .clone()
+        .or_else(|| file.host.clone())
+        .unwrap_or_else(|| DEFAULT_HOST.to_string());
+
+    let port = cli.port.or(file.port).unwrap_or(DEFAULT_PORT);
+
+    let open = if cli.no_open {
+        false
+    } else {
+        file.open.unwrap_or(true)
+    };
+
+    let rex = if cli.rex {
+        RexMode::ForceOn
+    } else if cli.no_rex {
+        RexMode::ForceOff
+    } else {
+        match file.rex.as_deref() {
+            None | Some("auto") => RexMode::Auto,
+            Some("on") => RexMode::ForceOn,
+            Some("off") => RexMode::ForceOff,
+            Some(other) => {
+                return Err(format!(
+                    "invalid `rex` mode {other:?} in config (expected \"auto\", \"on\", or \"off\")"
+                ));
+            }
+        }
+    };
+
+    let keep_alive = if cli.keep_alive {
+        true
+    } else {
+        file.keep_alive.unwrap_or(false)
+    };
+
+    let raw_assets_dir = cli
+        .assets_dir
+        .as_deref()
+        .or(file.assets_dir.as_deref())
+        .unwrap_or("");
+    let assets_dir = normalize_assets_dir(raw_assets_dir)?;
+
+    let font_family = file
+        .font_family
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let text_align = match file.text_align.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some("left") => Some("left".to_string()),
+        Some("justify") => Some("justify".to_string()),
+        Some(other) => {
+            return Err(format!(
+                "invalid `text_align` {other:?} in config (expected \"left\" or \"justify\")"
+            ));
+        }
+    };
+
+    let custom_css = file
+        .custom_css
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(expand_tilde);
+
+    let close_grace_ms = file.close_grace_ms.unwrap_or(DEFAULT_CLOSE_GRACE_MS);
+
+    Ok(ResolvedConfig {
+        host,
+        port,
+        open,
+        rex,
+        keep_alive,
+        assets_dir,
+        font_family,
+        font_size: file.font_size,
+        line_height: file.line_height,
+        content_width: file.content_width,
+        text_align,
+        custom_css,
+        close_grace_ms,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::SystemTime;
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let unique = format!(
+                "mde-cfg-test-{}-{}-{}",
+                name,
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            );
+            let path = std::env::temp_dir().join(unique);
+            std::fs::create_dir_all(&path).unwrap();
+            Self { path }
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn resolves_default_config_path_with_xdg_priority() {
+        assert_eq!(
+            default_config_path_with(Some(OsStr::new("/tmp/xdg")), Some(OsStr::new("/home/u"))),
+            Some(PathBuf::from("/tmp/xdg/mde/config.toml"))
+        );
+        assert_eq!(
+            default_config_path_with(Some(OsStr::new("")), Some(OsStr::new("/home/u"))),
+            Some(PathBuf::from("/home/u/.config/mde/config.toml"))
+        );
+        assert_eq!(
+            default_config_path_with(None, Some(OsStr::new("/home/u"))),
+            Some(PathBuf::from("/home/u/.config/mde/config.toml"))
+        );
+        assert_eq!(default_config_path_with(None, None), None);
+    }
+
+    #[test]
+    fn missing_default_config_is_silent_but_missing_explicit_errors() {
+        let tmp = TempDir::new("missing");
+        let missing = tmp.path.join("nope.toml");
+
+        let default_ok = load_config_with_default(None, Some(&missing)).unwrap();
+        assert_eq!(default_ok, FileConfig::default());
+
+        let explicit_err = load_config_with_default(Some(&missing), None).unwrap_err();
+        assert!(explicit_err.contains("failed to read config file"));
+    }
+
+    #[test]
+    fn loads_valid_toml_and_rejects_invalid_toml() {
+        let tmp = TempDir::new("parse");
+        let cfg_path = tmp.path.join("config.toml");
+        std::fs::write(
+            &cfg_path,
+            r#"
+                host = "0.0.0.0"
+                port = 4321
+                open = false
+                rex = "on"
+                keep_alive = true
+                assets_dir = "assets"
+                font_family = "Inter, sans-serif"
+            "#,
+        )
+        .unwrap();
+
+        let loaded = load_config_with_default(Some(&cfg_path), None).unwrap();
+        assert_eq!(loaded.host.as_deref(), Some("0.0.0.0"));
+        assert_eq!(loaded.port, Some(4321));
+        assert_eq!(loaded.open, Some(false));
+        assert_eq!(loaded.rex.as_deref(), Some("on"));
+        assert_eq!(loaded.keep_alive, Some(true));
+        assert_eq!(loaded.assets_dir.as_deref(), Some("assets"));
+        assert_eq!(loaded.font_family.as_deref(), Some("Inter, sans-serif"));
+
+        let bad_path = tmp.path.join("bad.toml");
+        std::fs::write(&bad_path, "port = [unclosed").unwrap();
+        assert!(load_config_with_default(None, Some(&bad_path)).is_err());
+    }
+
+    #[test]
+    fn merge_respects_cli_over_file_over_defaults() {
+        let empty_cli = CliOverrides::default();
+        let empty_file = FileConfig::default();
+
+        // 1. Built-in defaults
+        let defaults = merge_config(&empty_cli, &empty_file).unwrap();
+        assert_eq!(
+            defaults,
+            ResolvedConfig {
+                host: "127.0.0.1".to_string(),
+                port: 0,
+                open: true,
+                rex: RexMode::Auto,
+                keep_alive: false,
+                assets_dir: String::new(),
+                font_family: None,
+                font_size: None,
+                line_height: None,
+                content_width: None,
+                text_align: None,
+                custom_css: None,
+                close_grace_ms: DEFAULT_CLOSE_GRACE_MS,
+            }
+        );
+
+        // 2. Config file overrides defaults
+        let file = FileConfig {
+            host: Some("0.0.0.0".to_string()),
+            port: Some(8080),
+            open: Some(false),
+            rex: Some("on".to_string()),
+            keep_alive: Some(true),
+            assets_dir: Some("./assets/".to_string()),
+            font_family: Some("  IBM Plex Sans  ".to_string()),
+            font_size: Some(15),
+            line_height: Some(1.65),
+            content_width: Some(760),
+            text_align: Some("justify".to_string()),
+            custom_css: None,
+            close_grace_ms: Some(0),
+        };
+        let from_file = merge_config(&empty_cli, &file).unwrap();
+        assert_eq!(
+            from_file,
+            ResolvedConfig {
+                host: "0.0.0.0".to_string(),
+                port: 8080,
+                open: false,
+                rex: RexMode::ForceOn,
+                keep_alive: true,
+                assets_dir: "assets".to_string(),
+                font_family: Some("IBM Plex Sans".to_string()),
+                font_size: Some(15),
+                line_height: Some(1.65),
+                content_width: Some(760),
+                text_align: Some("justify".to_string()),
+                custom_css: None,
+                close_grace_ms: 0,
+            }
+        );
+
+        // 3. CLI overrides config file
+        let cli = CliOverrides {
+            host: Some("127.0.0.2".to_string()),
+            port: Some(9090),
+            no_open: true,
+            rex: false,
+            no_rex: true,
+            keep_alive: true,
+            assets_dir: Some("images/uploads".to_string()),
+        };
+        let file_for_override = FileConfig {
+            host: Some("0.0.0.0".to_string()),
+            port: Some(8080),
+            open: Some(true),
+            rex: Some("on".to_string()),
+            keep_alive: Some(false),
+            assets_dir: Some("assets".to_string()),
+            font_family: Some("".to_string()),
+            font_size: None,
+            line_height: None,
+            content_width: None,
+            text_align: None,
+            custom_css: None,
+            close_grace_ms: Some(250),
+        };
+        let from_cli = merge_config(&cli, &file_for_override).unwrap();
+        assert_eq!(
+            from_cli,
+            ResolvedConfig {
+                host: "127.0.0.2".to_string(),
+                port: 9090,
+                open: false,
+                rex: RexMode::ForceOff,
+                keep_alive: true,
+                assets_dir: "images/uploads".to_string(),
+                font_family: None,
+                font_size: None,
+                line_height: None,
+                content_width: None,
+                text_align: None,
+                custom_css: None,
+                close_grace_ms: 250,
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_rex_and_unsafe_assets_dir() {
+        let cli = CliOverrides::default();
+        let bad_rex = FileConfig {
+            rex: Some("maybe".to_string()),
+            ..Default::default()
+        };
+        assert!(merge_config(&cli, &bad_rex).is_err());
+
+        let traversal_assets = FileConfig {
+            assets_dir: Some("../outside".to_string()),
+            ..Default::default()
+        };
+        assert!(merge_config(&cli, &traversal_assets).is_err());
+
+        let abs_assets = FileConfig {
+            assets_dir: Some("/tmp/assets".to_string()),
+            ..Default::default()
+        };
+        assert!(merge_config(&cli, &abs_assets).is_err());
+    }
+}

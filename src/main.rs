@@ -1,0 +1,320 @@
+mod config;
+mod opener;
+mod server;
+mod watcher;
+
+use std::net::IpAddr;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Mutex};
+
+use clap::Parser;
+use tokio::net::TcpListener;
+use tokio::sync::{broadcast, Notify, RwLock};
+use tracing::{error, info, warn};
+
+use opener::{cleanup_rex_forwards, open_browser, resolve_rex_mode};
+use server::{read_file_with_mtime, router, AppState};
+use watcher::spawn_watcher;
+
+#[derive(Parser, Debug)]
+#[command(name = "mde", version, about = "Single-binary live Markdown editor")]
+struct Cli {
+    /// Markdown file path to edit
+    file: PathBuf,
+
+    /// Path to config TOML file (defaults to $XDG_CONFIG_HOME/mde/config.toml or ~/.config/mde/config.toml)
+    #[arg(long)]
+    config: Option<PathBuf>,
+
+    /// Port to listen on (0 for system-assigned free port)
+    #[arg(long)]
+    port: Option<u16>,
+
+    /// Host address to bind
+    #[arg(long)]
+    host: Option<String>,
+
+    /// Subdirectory relative to document directory for uploaded assets (default: same directory)
+    #[arg(long)]
+    assets_dir: Option<String>,
+
+    /// Do not automatically open the browser; only print the URL
+    #[arg(long)]
+    no_open: bool,
+
+    /// Force enabling Rex remote browser opening
+    #[arg(long, conflicts_with = "no_rex")]
+    rex: bool,
+
+    /// Disable Rex remote browser opening
+    #[arg(long, conflicts_with = "rex")]
+    no_rex: bool,
+
+    /// Keep running after all browser tabs are closed
+    #[arg(long)]
+    keep_alive: bool,
+
+    /// Show verbose logs for debugging
+    #[arg(short, long)]
+    verbose: bool,
+}
+
+fn init_logging(verbose: bool) {
+    let default_level = if verbose { "debug" } else { "warn" };
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(default_level));
+    tracing_subscriber::fmt()
+        .compact()
+        .with_target(false)
+        .without_time()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
+}
+
+fn normalize_lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::Prefix(p) => out.push(p.as_os_str()),
+            Component::RootDir => out.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(comp.as_os_str());
+                }
+            }
+            Component::Normal(s) => out.push(s),
+        }
+    }
+    out
+}
+
+fn resolve_target_file(input: &Path) -> Result<(PathBuf, PathBuf, String), String> {
+    let abs = if input.is_absolute() {
+        normalize_lexical(input)
+    } else {
+        let cwd = std::env::current_dir().map_err(|e| format!("failed to get cwd: {e}"))?;
+        normalize_lexical(&cwd.join(input))
+    };
+
+    let filename = abs
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| format!("target path has no file name: {}", input.display()))?;
+
+    let raw_parent = abs
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+
+    // Canonicalize parent if it already exists so `base_dir` matches canonicalized asset checks.
+    let base_dir = std::fs::canonicalize(&raw_parent).unwrap_or(raw_parent);
+    let file_path = base_dir.join(&filename);
+    Ok((file_path, base_dir, filename))
+}
+
+fn format_browser_url(host: &str, port: u16) -> String {
+    let display_host = match host {
+        "0.0.0.0" | "::" => "127.0.0.1",
+        other => other,
+    };
+    if matches!(display_host.parse::<IpAddr>(), Ok(IpAddr::V6(_))) {
+        format!("http://[{display_host}]:{port}")
+    } else {
+        format!("http://{display_host}:{port}")
+    }
+}
+
+async fn shutdown_signal(shutdown_notify: Arc<Notify>) {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut sigterm =
+            signal(SignalKind::terminate()).expect("failed to install SIGTERM handler");
+        tokio::select! {
+            _ = shutdown_notify.notified() => {
+                info!(reason = "browser_closed", "graceful shutdown triggered");
+            }
+            _ = tokio::signal::ctrl_c() => {
+                info!(signal = "SIGINT", "shutdown signal received");
+                shutdown_notify.notify_waiters();
+            }
+            _ = sigterm.recv() => {
+                info!(signal = "SIGTERM", "shutdown signal received");
+                shutdown_notify.notify_waiters();
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        tokio::select! {
+            _ = shutdown_notify.notified() => {
+                info!(reason = "browser_closed", "graceful shutdown triggered");
+            }
+            _ = tokio::signal::ctrl_c() => {
+                info!(signal = "SIGINT", "shutdown signal received");
+                shutdown_notify.notify_waiters();
+            }
+        }
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let cli = Cli::parse();
+    init_logging(cli.verbose);
+
+    let file_cfg = match config::load_config(cli.config.as_deref()) {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            error!(error = %err, "failed to load configuration");
+            std::process::exit(1);
+        }
+    };
+    let cli_overrides = config::CliOverrides {
+        host: cli.host.clone(),
+        port: cli.port,
+        no_open: cli.no_open,
+        rex: cli.rex,
+        no_rex: cli.no_rex,
+        keep_alive: cli.keep_alive,
+        assets_dir: cli.assets_dir.clone(),
+    };
+    let cfg = match config::merge_config(&cli_overrides, &file_cfg) {
+        Ok(resolved) => resolved,
+        Err(err) => {
+            error!(error = %err, "invalid configuration");
+            std::process::exit(1);
+        }
+    };
+
+    let (file_path, base_dir, filename) = match resolve_target_file(&cli.file) {
+        Ok(res) => res,
+        Err(err) => {
+            error!(error = %err, "invalid target file path");
+            std::process::exit(1);
+        }
+    };
+
+    let initial_content = match read_file_with_mtime(&file_path).await {
+        Ok(Some((content, _))) => content,
+        Ok(None) => String::new(),
+        Err(err) => {
+            error!(path = %file_path.display(), error = %err, "failed to read initial file");
+            std::process::exit(1);
+        }
+    };
+
+    let last_saved_content = Arc::new(RwLock::new(initial_content));
+    let (events_tx, _) = broadcast::channel(32);
+
+    let initial_watcher = if base_dir.exists() {
+        match spawn_watcher(
+            file_path.clone(),
+            last_saved_content.clone(),
+            events_tx.clone(),
+        ) {
+            Ok(w) => Some(w),
+            Err(err) => {
+                warn!(dir = %base_dir.display(), error = %err, "failed to start file watcher");
+                None
+            }
+        }
+    } else {
+        info!(
+            dir = %base_dir.display(),
+            "parent directory does not exist yet; watcher will start on first save"
+        );
+        None
+    };
+
+    let shutdown_notify = Arc::new(Notify::new());
+    let state = AppState {
+        file_path: file_path.clone(),
+        base_dir,
+        filename,
+        last_saved_content,
+        events_tx,
+        watcher: Arc::new(Mutex::new(initial_watcher)),
+        active_ws_clients: Arc::new(AtomicUsize::new(0)),
+        shutdown_notify: shutdown_notify.clone(),
+        auto_exit_on_close: !cfg.keep_alive,
+        close_grace_ms: cfg.close_grace_ms,
+        assets_dir: cfg.assets_dir.clone(),
+        font_family: cfg.font_family.clone(),
+        font_size: cfg.font_size,
+        line_height: cfg.line_height,
+        content_width: cfg.content_width,
+        text_align: cfg.text_align.clone(),
+        custom_css: cfg.custom_css.clone(),
+    };
+
+    let bind_addr = format!("{}:{}", cfg.host, cfg.port);
+    let listener = match TcpListener::bind(&bind_addr).await {
+        Ok(l) => l,
+        Err(err) => {
+            error!(bind_addr = %bind_addr, error = %err, "failed to bind TCP listener");
+            std::process::exit(1);
+        }
+    };
+
+    let local_addr = match listener.local_addr() {
+        Ok(addr) => addr,
+        Err(err) => {
+            error!(error = %err, "failed to inspect local listener address");
+            std::process::exit(1);
+        }
+    };
+    let actual_port = local_addr.port();
+    let url = format_browser_url(&cfg.host, actual_port);
+
+    let use_rex = resolve_rex_mode(cfg.rex);
+
+    let opened_rex_port = if cfg.open {
+        open_browser(&url, actual_port, use_rex)
+    } else {
+        None
+    };
+
+    info!(
+        url = %url,
+        bind = %local_addr,
+        file = %file_path.display(),
+        "server started"
+    );
+
+    let open_suffix = if !cfg.open {
+        ""
+    } else if use_rex {
+        " (via Rex)"
+    } else {
+        ""
+    };
+    let stop_hint = if cfg.keep_alive {
+        "Press Ctrl+C to stop"
+    } else {
+        "Close browser tab or press Ctrl+C to stop"
+    };
+    println!("mde v{}", env!("CARGO_PKG_VERSION"));
+    println!("  File:  {}", file_path.display());
+    println!("  URL:   {url}{open_suffix}");
+    println!("  {stop_hint}");
+
+    let app = router(state);
+    if let Err(err) = axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal(shutdown_notify))
+        .await
+    {
+        error!(error = %err, "HTTP server exited with error");
+    }
+
+    if let Some(port) = opened_rex_port {
+        cleanup_rex_forwards(port).await;
+    }
+
+    info!(file = %file_path.display(), "shutdown complete");
+    println!("Stopped.");
+}

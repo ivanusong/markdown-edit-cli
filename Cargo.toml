@@ -1,0 +1,31 @@
+[package]
+name = "rex-markdown-edit"
+version = "0.1.0"
+edition = "2021"
+description = "Single-binary live Markdown web editor CLI for Rex remote sessions"
+license = "MIT"
+repository = "https://github.com/ivanusong/rex-markdown-edit"
+
+[[bin]]
+name = "mde"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws", "json", "query"] }
+clap = { version = "4", features = ["derive"] }
+include_dir = "0.7"
+mime_guess = "2"
+notify = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+tokio = { version = "1", features = ["fs", "macros", "net", "rt", "sync", "time", "signal", "process"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

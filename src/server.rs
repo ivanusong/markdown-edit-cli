@@ -1,0 +1,978 @@
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use axum::body::Bytes;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use include_dir::{include_dir, Dir};
+use notify::RecommendedWatcher;
+use serde::{Deserialize, Serialize};
+use tokio::io::AsyncWriteExt;
+use tokio::sync::{broadcast, Notify, RwLock};
+use tracing::{debug, error, info, warn};
+
+const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
+
+static WEB_DIST: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/web/dist");
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FileChangedEvent {
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    pub content: String,
+    pub mtime_ms: u64,
+}
+
+#[derive(Clone)]
+pub struct AppState {
+    pub file_path: PathBuf,
+    pub base_dir: PathBuf,
+    pub filename: String,
+    pub last_saved_content: Arc<RwLock<String>>,
+    pub events_tx: broadcast::Sender<FileChangedEvent>,
+    pub watcher: Arc<Mutex<Option<RecommendedWatcher>>>,
+    pub active_ws_clients: Arc<AtomicUsize>,
+    pub shutdown_notify: Arc<Notify>,
+    pub auto_exit_on_close: bool,
+    pub close_grace_ms: u64,
+    pub assets_dir: String,
+    pub font_family: Option<String>,
+    pub font_size: Option<u16>,
+    pub line_height: Option<f32>,
+    pub content_width: Option<u16>,
+    pub text_align: Option<String>,
+    pub custom_css: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FileConfigResponse {
+    pub font_family: Option<String>,
+    pub font_size: Option<u16>,
+    pub line_height: Option<f32>,
+    pub content_width: Option<u16>,
+    pub text_align: Option<String>,
+    pub has_custom_css: bool,
+}
+
+#[derive(Serialize)]
+struct GetFileResponse {
+    path: String,
+    filename: String,
+    content: String,
+    mtime_ms: u64,
+    config: FileConfigResponse,
+}
+
+#[derive(Deserialize)]
+struct UploadQuery {
+    filename: Option<String>,
+}
+
+#[derive(Serialize)]
+struct UploadResponse {
+    url: String,
+    filename: String,
+    bytes: usize,
+}
+
+#[derive(Deserialize)]
+struct PutFileRequest {
+    content: String,
+}
+
+#[derive(Serialize)]
+struct PutFileResponse {
+    ok: bool,
+    mtime_ms: u64,
+    bytes: usize,
+}
+
+#[derive(Serialize)]
+struct ErrorResponse {
+    error: String,
+}
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/api/file", get(get_file).put(put_file))
+        .route(
+            "/api/upload",
+            post(upload_asset).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
+        )
+        .route("/api/assets/{*path}", get(get_asset))
+        .route("/api/custom.css", get(get_custom_css))
+        .route("/ws", get(ws_handler))
+        .route("/", get(serve_index))
+        .route("/{*path}", get(serve_static))
+        .with_state(state)
+}
+
+pub fn system_time_to_ms(t: SystemTime) -> u64 {
+    t.duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+pub async fn read_file_with_mtime(path: &Path) -> std::io::Result<Option<(String, u64)>> {
+    match tokio::fs::read_to_string(path).await {
+        Ok(content) => {
+            let mtime_ms = tokio::fs::metadata(path)
+                .await
+                .and_then(|m| m.modified())
+                .map(system_time_to_ms)
+                .unwrap_or(0);
+            Ok(Some((content, mtime_ms)))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
+    (status, Json(ErrorResponse { error: msg.into() })).into_response()
+}
+
+async fn get_file(State(state): State<AppState>) -> Response {
+    let (content, mtime_ms) = match read_file_with_mtime(&state.file_path).await {
+        Ok(Some(res)) => res,
+        Ok(None) => (String::new(), 0),
+        Err(err) => {
+            error!(path = %state.file_path.display(), error = %err, "failed to read file");
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+        }
+    };
+
+    {
+        let mut last_saved = state.last_saved_content.write().await;
+        *last_saved = content.clone();
+    }
+
+    info!(
+        path = %state.file_path.display(),
+        bytes = content.len(),
+        mtime_ms,
+        "read file"
+    );
+
+    Json(GetFileResponse {
+        path: state.file_path.display().to_string(),
+        filename: state.filename,
+        content,
+        mtime_ms,
+        config: FileConfigResponse {
+            font_family: state.font_family,
+            font_size: state.font_size,
+            line_height: state.line_height,
+            content_width: state.content_width,
+            text_align: state.text_align,
+            has_custom_css: state.custom_css.is_some(),
+        },
+    })
+    .into_response()
+}
+
+async fn get_custom_css(State(state): State<AppState>) -> Response {
+    let Some(path) = state.custom_css.as_ref() else {
+        return (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+            String::new(),
+        )
+            .into_response();
+    };
+    match tokio::fs::read_to_string(path).await {
+        Ok(css) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            css,
+        )
+            .into_response(),
+        Err(err) => {
+            warn!(path = %path.display(), error = %err, "failed to read custom_css");
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+                String::new(),
+            )
+                .into_response()
+        }
+    }
+}
+
+async fn put_file(State(state): State<AppState>, Json(req): Json<PutFileRequest>) -> Response {
+    // Hold the write lock across disk I/O so the watcher cannot observe a partial write
+    // or miss the updated `last_saved_content`.
+    let mut last_saved = state.last_saved_content.write().await;
+
+    if let Some(parent) = state.file_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            if let Err(err) = tokio::fs::create_dir_all(parent).await {
+                error!(dir = %parent.display(), error = %err, "failed to create parent directory");
+                return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+            }
+        }
+    }
+
+    if let Err(err) = tokio::fs::write(&state.file_path, req.content.as_bytes()).await {
+        error!(path = %state.file_path.display(), error = %err, "failed to write file");
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+    }
+
+    let bytes = req.content.len();
+    *last_saved = req.content;
+    drop(last_saved);
+
+    // If the parent directory did not exist at startup, start watching now.
+    {
+        let mut guard = state.watcher.lock().expect("watcher mutex poisoned");
+        if guard.is_none() {
+            match crate::watcher::spawn_watcher(
+                state.file_path.clone(),
+                state.last_saved_content.clone(),
+                state.events_tx.clone(),
+            ) {
+                Ok(w) => *guard = Some(w),
+                Err(err) => warn!(error = %err, "failed to start deferred file watcher"),
+            }
+        }
+    }
+
+    let mtime_ms = tokio::fs::metadata(&state.file_path)
+        .await
+        .and_then(|m| m.modified())
+        .map(system_time_to_ms)
+        .unwrap_or(0);
+
+    info!(
+        path = %state.file_path.display(),
+        bytes,
+        mtime_ms,
+        "saved file"
+    );
+
+    Json(PutFileResponse {
+        ok: true,
+        mtime_ms,
+        bytes,
+    })
+    .into_response()
+}
+
+fn extension_from_content_type(headers: &HeaderMap) -> &'static str {
+    let Some(raw) = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()) else {
+        return "png";
+    };
+    let mime = raw.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    match mime.as_str() {
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        "image/svg+xml" => "svg",
+        "image/bmp" => "bmp",
+        "image/avif" => "avif",
+        "image/x-icon" | "image/vnd.microsoft.icon" => "ico",
+        "image/tiff" => "tiff",
+        _ => "png",
+    }
+}
+
+fn sanitize_upload_filename(
+    raw: Option<&str>,
+    content_type_ext: &str,
+    now_ms: u64,
+) -> (String, String) {
+    if let Some(input) = raw {
+        let no_ctrl: String = input.chars().filter(|c| !c.is_control()).collect();
+        let mut base = no_ctrl
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        while base.contains("..") {
+            base = base.replace("..", "");
+        }
+        let base = base.trim();
+        if !base.is_empty() && base != "." {
+            if let Some((stem, ext)) = base.rsplit_once('.') {
+                let ext = ext.trim();
+                if !stem.trim().is_empty() && !ext.is_empty() {
+                    return (stem.to_string(), ext.to_string());
+                }
+            }
+        }
+    }
+    (format!("image-{now_ms}"), content_type_ext.to_string())
+}
+
+async fn upload_asset(
+    State(state): State<AppState>,
+    Query(query): Query<UploadQuery>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let rel_dir = match crate::config::normalize_assets_dir(&state.assets_dir) {
+        Ok(dir) => dir,
+        Err(err) => {
+            warn!(assets_dir = %state.assets_dir, error = %err, "blocked invalid assets_dir on upload");
+            return json_error(StatusCode::FORBIDDEN, err);
+        }
+    };
+
+    let target_dir = if rel_dir.is_empty() {
+        state.base_dir.clone()
+    } else {
+        state.base_dir.join(&rel_dir)
+    };
+
+    if let Err(err) = tokio::fs::create_dir_all(&target_dir).await {
+        error!(dir = %target_dir.display(), error = %err, "failed to create assets directory");
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+    }
+
+    let canonical_base = match tokio::fs::canonicalize(&state.base_dir).await {
+        Ok(p) => p,
+        Err(err) => {
+            error!(dir = %state.base_dir.display(), error = %err, "failed to canonicalize base dir");
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+        }
+    };
+    let canonical_target = match tokio::fs::canonicalize(&target_dir).await {
+        Ok(p) => p,
+        Err(err) => {
+            error!(dir = %target_dir.display(), error = %err, "failed to canonicalize target dir");
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+        }
+    };
+    if !canonical_target.starts_with(&canonical_base) {
+        warn!(
+            target = %canonical_target.display(),
+            base = %canonical_base.display(),
+            "blocked symlink upload traversal"
+        );
+        return json_error(StatusCode::FORBIDDEN, "path traversal denied");
+    }
+
+    let fallback_ext = extension_from_content_type(&headers);
+    let now_ms = system_time_to_ms(SystemTime::now());
+    let (stem, ext) = sanitize_upload_filename(query.filename.as_deref(), fallback_ext, now_ms);
+
+    let mut suffix: usize = 0;
+    let final_name = loop {
+        let candidate_name = if suffix == 0 {
+            format!("{stem}.{ext}")
+        } else {
+            format!("{stem}-{suffix}.{ext}")
+        };
+        let candidate_path = canonical_target.join(&candidate_name);
+        match tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate_path)
+            .await
+        {
+            Ok(mut file) => {
+                if let Err(err) = file.write_all(&body).await {
+                    let _ = tokio::fs::remove_file(&candidate_path).await;
+                    error!(path = %candidate_path.display(), error = %err, "failed to write uploaded asset");
+                    return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+                }
+                if let Err(err) = file.flush().await {
+                    error!(path = %candidate_path.display(), error = %err, "failed to flush uploaded asset");
+                    return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+                }
+                break candidate_name;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                suffix += 1;
+            }
+            Err(err) => {
+                error!(path = %candidate_path.display(), error = %err, "failed to create uploaded asset");
+                return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+            }
+        }
+    };
+
+    let url = if rel_dir.is_empty() {
+        final_name.clone()
+    } else {
+        format!("{rel_dir}/{final_name}")
+    };
+    let bytes = body.len();
+
+    info!(url = %url, bytes, "uploaded asset");
+    Json(UploadResponse {
+        url,
+        filename: final_name,
+        bytes,
+    })
+    .into_response()
+}
+
+fn is_rel_path_within_base(rel: &Path) -> bool {
+    if rel.is_absolute() {
+        return false;
+    }
+    let mut depth: isize = 0;
+    for comp in rel.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::Normal(_) => depth += 1,
+            Component::ParentDir => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            Component::RootDir | Component::Prefix(_) => return false,
+        }
+    }
+    depth > 0
+}
+
+async fn get_asset(State(state): State<AppState>, AxumPath(rel_path): AxumPath<String>) -> Response {
+    if rel_path.is_empty() || rel_path.contains('\0') {
+        return (StatusCode::BAD_REQUEST, "invalid asset path").into_response();
+    }
+
+    let rel = Path::new(&rel_path);
+    if !is_rel_path_within_base(rel) {
+        warn!(requested = %rel_path, "blocked asset path traversal");
+        return (StatusCode::FORBIDDEN, "path traversal denied").into_response();
+    }
+
+    let base = match tokio::fs::canonicalize(&state.base_dir).await {
+        Ok(p) => p,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return (StatusCode::NOT_FOUND, "asset not found").into_response();
+        }
+        Err(err) => {
+            warn!(dir = %state.base_dir.display(), error = %err, "failed to canonicalize base dir");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "failed to resolve base dir")
+                .into_response();
+        }
+    };
+
+    let candidate = base.join(rel);
+    let canonical = match tokio::fs::canonicalize(&candidate).await {
+        Ok(p) => p,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return (StatusCode::NOT_FOUND, "asset not found").into_response();
+        }
+        Err(err) => {
+            warn!(requested = %rel_path, error = %err, "failed to canonicalize asset path");
+            return (StatusCode::FORBIDDEN, "invalid asset path").into_response();
+        }
+    };
+
+    if !canonical.starts_with(&base) {
+        warn!(
+            requested = %rel_path,
+            resolved = %canonical.display(),
+            base = %base.display(),
+            "blocked symlink asset traversal"
+        );
+        return (StatusCode::FORBIDDEN, "path traversal denied").into_response();
+    }
+
+    match tokio::fs::metadata(&canonical).await {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return (StatusCode::NOT_FOUND, "asset not found").into_response(),
+        Err(_) => return (StatusCode::NOT_FOUND, "asset not found").into_response(),
+    }
+
+    let bytes = match tokio::fs::read(&canonical).await {
+        Ok(b) => b,
+        Err(err) => {
+            warn!(path = %canonical.display(), error = %err, "failed to read asset");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "failed to read asset").into_response();
+        }
+    };
+
+    let mime = mime_guess::from_path(&canonical).first_or_octet_stream();
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, mime.as_ref().to_string())],
+        bytes,
+    )
+        .into_response()
+}
+
+async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+    ws.on_upgrade(move |socket| handle_ws(socket, state))
+}
+
+async fn handle_ws(mut socket: WebSocket, state: AppState) {
+    let mut rx = state.events_tx.subscribe();
+    let count = state.active_ws_clients.fetch_add(1, Ordering::SeqCst) + 1;
+    debug!(active_clients = count, "websocket client connected");
+
+    loop {
+        tokio::select! {
+            _ = state.shutdown_notify.notified() => {
+                let _ = socket.send(Message::Text(r#"{"type":"shutdown"}"#.into())).await;
+                let _ = socket.send(Message::Close(None)).await;
+                break;
+            }
+            event = rx.recv() => {
+                match event {
+                    Ok(ev) => {
+                        let Ok(payload) = serde_json::to_string(&ev) else {
+                            continue;
+                        };
+                        if socket.send(Message::Text(payload.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        warn!(skipped, "websocket receiver lagged");
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    Some(Ok(_)) => {}
+                }
+            }
+        }
+    }
+
+    let remaining = state.active_ws_clients.fetch_sub(1, Ordering::SeqCst) - 1;
+    debug!(active_clients = remaining, "websocket client disconnected");
+
+    // Auto-exit after a short grace period when the last browser tab closes,
+    // allowing normal page reloads (F5/Cmd+R) to reconnect without exiting.
+    if remaining == 0 && state.auto_exit_on_close {
+        let clients = state.active_ws_clients.clone();
+        let shutdown = state.shutdown_notify.clone();
+        let grace_ms = state.close_grace_ms;
+        tokio::spawn(async move {
+            if grace_ms > 0 {
+                tokio::time::sleep(Duration::from_millis(grace_ms)).await;
+            }
+            if clients.load(Ordering::SeqCst) == 0 {
+                debug!("all browser tabs closed; triggering graceful shutdown");
+                shutdown.notify_waiters();
+            }
+        });
+    }
+}
+
+async fn serve_index() -> Response {
+    serve_embedded("index.html")
+}
+
+async fn serve_static(AxumPath(path): AxumPath<String>) -> Response {
+    let trimmed = path.trim_start_matches('/');
+    let target = if trimmed.is_empty() {
+        "index.html"
+    } else {
+        trimmed
+    };
+    serve_embedded(target)
+}
+
+fn serve_embedded(path: &str) -> Response {
+    let Some(file) = WEB_DIST.get_file(path) else {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    };
+    let mime = mime_guess::from_path(file.path()).first_or_octet_stream();
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, mime.as_ref().to_string())],
+        file.contents(),
+    )
+        .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncReadExt;
+    use tokio::net::{TcpListener, TcpStream};
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let unique = format!(
+                "mde-test-{}-{}-{}",
+                name,
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            );
+            let path = std::env::temp_dir().join(unique);
+            std::fs::create_dir_all(&path).unwrap();
+            Self { path }
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    async fn spawn_test_server(file_path: PathBuf) -> (std::net::SocketAddr, AppState) {
+        spawn_test_server_with_config(file_path, String::new(), None).await
+    }
+
+    async fn spawn_test_server_with_config(
+        file_path: PathBuf,
+        assets_dir: String,
+        font_family: Option<String>,
+    ) -> (std::net::SocketAddr, AppState) {
+        let base_dir = file_path.parent().unwrap().to_path_buf();
+        let filename = file_path.file_name().unwrap().to_string_lossy().to_string();
+        let (events_tx, _) = broadcast::channel(16);
+        let state = AppState {
+            file_path,
+            base_dir,
+            filename,
+            last_saved_content: Arc::new(RwLock::new(String::new())),
+            events_tx,
+            watcher: Arc::new(Mutex::new(None)),
+            active_ws_clients: Arc::new(AtomicUsize::new(0)),
+            shutdown_notify: Arc::new(Notify::new()),
+            auto_exit_on_close: false,
+            close_grace_ms: 500,
+            assets_dir,
+            font_family,
+            font_size: None,
+            line_height: None,
+            content_width: None,
+            text_align: None,
+            custom_css: None,
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = router(state.clone());
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        (addr, state)
+    }
+
+    async fn http_raw(addr: std::net::SocketAddr, raw_req: &[u8]) -> (u16, String, Vec<u8>) {
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream.write_all(raw_req).await.unwrap();
+
+        let mut buf = Vec::new();
+        stream.read_to_end(&mut buf).await.unwrap();
+        let split = buf
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .expect("valid HTTP response");
+        let headers_str = String::from_utf8_lossy(&buf[..split]).to_string();
+        let status = headers_str
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse::<u16>()
+            .unwrap();
+        let resp_body = buf[split + 4..].to_vec();
+        (status, headers_str, resp_body)
+    }
+
+    async fn http_request(
+        addr: std::net::SocketAddr,
+        method: &str,
+        target: &str,
+        body: Option<&str>,
+    ) -> (u16, String, Vec<u8>) {
+        let req = match body {
+            Some(b) => format!(
+                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                b.len()
+            ),
+            None => format!(
+                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+            ),
+        };
+        http_raw(addr, req.as_bytes()).await
+    }
+
+    async fn http_upload(
+        addr: std::net::SocketAddr,
+        target: &str,
+        content_type: Option<&str>,
+        body: &[u8],
+    ) -> (u16, String, Vec<u8>) {
+        let ct_header = content_type
+            .map(|ct| format!("Content-Type: {ct}\r\n"))
+            .unwrap_or_default();
+        let head = format!(
+            "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n{ct_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let mut req = head.into_bytes();
+        req.extend_from_slice(body);
+        http_raw(addr, &req).await
+    }
+
+    #[tokio::test]
+    async fn api_get_and_put_creates_missing_file_and_updates_last_saved() {
+        let tmp = TempDir::new("api");
+        let target_file = tmp.path.join("nested/note.md");
+        let (addr, state) = spawn_test_server(target_file.clone()).await;
+
+        let (status, _, body) = http_request(addr, "GET", "/api/file", None).await;
+        assert_eq!(status, 200);
+        let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(parsed["filename"], "note.md");
+        assert_eq!(parsed["content"], "");
+        assert_eq!(parsed["mtime_ms"], 0);
+
+        let payload = serde_json::json!({ "content": "# Hello\n\nWorld" }).to_string();
+        let (status, _, body) = http_request(addr, "PUT", "/api/file", Some(&payload)).await;
+        assert_eq!(status, 200);
+        let put_res: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(put_res["ok"], true);
+        assert_eq!(put_res["bytes"], 14);
+        assert!(put_res["mtime_ms"].as_u64().unwrap() > 0);
+        assert_eq!(std::fs::read_to_string(&target_file).unwrap(), "# Hello\n\nWorld");
+        assert_eq!(*state.last_saved_content.read().await, "# Hello\n\nWorld");
+
+        let (status, _, body) = http_request(addr, "GET", "/api/file", None).await;
+        assert_eq!(status, 200);
+        let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(parsed["content"], "# Hello\n\nWorld");
+    }
+
+    #[tokio::test]
+    async fn assets_serves_relative_files_and_blocks_traversal() {
+        let tmp = TempDir::new("assets");
+        let docs_dir = tmp.path.join("docs");
+        let img_dir = docs_dir.join("images");
+        std::fs::create_dir_all(&img_dir).unwrap();
+        std::fs::write(img_dir.join("pic.svg"), "<svg></svg>").unwrap();
+
+        let outside_file = tmp.path.join("secret.txt");
+        std::fs::write(&outside_file, "top-secret").unwrap();
+
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside_file, docs_dir.join("escape.txt")).unwrap();
+
+        let md_file = docs_dir.join("README.md");
+        let (addr, _) = spawn_test_server(md_file).await;
+
+        let (status, headers, body) =
+            http_request(addr, "GET", "/api/assets/images/pic.svg", None).await;
+        assert_eq!(status, 200);
+        assert!(headers.to_ascii_lowercase().contains("image/svg+xml"));
+        assert_eq!(body, b"<svg></svg>");
+
+        let (status, _, _) = http_request(addr, "GET", "/api/assets/../secret.txt", None).await;
+        assert_eq!(status, 403);
+
+        let (status, _, _) = http_request(addr, "GET", "/api/assets/%2e%2e/secret.txt", None).await;
+        assert_eq!(status, 403);
+
+        #[cfg(unix)]
+        {
+            let (status, _, _) = http_request(addr, "GET", "/api/assets/escape.txt", None).await;
+            assert_eq!(status, 403);
+        }
+    }
+
+    #[tokio::test]
+    async fn api_get_file_includes_config_font_family() {
+        let tmp = TempDir::new("get-config");
+        let target_file = tmp.path.join("note.md");
+        let (addr, _) = spawn_test_server_with_config(
+            target_file,
+            String::new(),
+            Some("LXGW WenKai, sans-serif".to_string()),
+        )
+        .await;
+
+        let (status, _, body) = http_request(addr, "GET", "/api/file", None).await;
+        assert_eq!(status, 200);
+        let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(parsed["config"]["font_family"], "LXGW WenKai, sans-serif");
+    }
+
+    #[tokio::test]
+    async fn upload_same_dir_dedup_and_preserves_spaces() {
+        let tmp = TempDir::new("upload-same-dir");
+        let docs_dir = tmp.path.join("docs");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let md_file = docs_dir.join("README.md");
+        let (addr, _) = spawn_test_server(md_file).await;
+
+        let payload = b"\x89PNG\r\n\x1a\nfake-png";
+        let (status, _, body) = http_upload(
+            addr,
+            "/api/upload?filename=my%20shot.png",
+            Some("image/png"),
+            payload,
+        )
+        .await;
+        assert_eq!(status, 200);
+        let res1: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(res1["filename"], "my shot.png");
+        assert_eq!(res1["url"], "my shot.png");
+        assert_eq!(res1["bytes"], payload.len());
+        assert_eq!(std::fs::read(docs_dir.join("my shot.png")).unwrap(), payload);
+
+        // Second & third uploads deduplicate as stem-1.ext, stem-2.ext
+        let (status, _, body) = http_upload(
+            addr,
+            "/api/upload?filename=my%20shot.png",
+            Some("image/png"),
+            b"second",
+        )
+        .await;
+        assert_eq!(status, 200);
+        let res2: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(res2["filename"], "my shot-1.png");
+        assert_eq!(res2["url"], "my shot-1.png");
+
+        let (status, _, body) = http_upload(
+            addr,
+            "/api/upload?filename=my%20shot.png",
+            Some("image/png"),
+            b"third",
+        )
+        .await;
+        assert_eq!(status, 200);
+        let res3: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(res3["filename"], "my shot-2.png");
+        assert_eq!(res3["url"], "my shot-2.png");
+        assert_eq!(
+            std::fs::read(docs_dir.join("my shot-2.png")).unwrap(),
+            b"third"
+        );
+    }
+
+    #[tokio::test]
+    async fn upload_into_subdir_creates_dir_and_serves_via_assets() {
+        let tmp = TempDir::new("upload-subdir");
+        let docs_dir = tmp.path.join("docs");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let md_file = docs_dir.join("note.md");
+        let (addr, _) =
+            spawn_test_server_with_config(md_file, "assets/images".to_string(), None).await;
+
+        let (status, _, body) = http_upload(
+            addr,
+            "/api/upload?filename=diagram.webp",
+            Some("image/webp"),
+            b"webp-bytes",
+        )
+        .await;
+        assert_eq!(status, 200);
+        let res: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(res["filename"], "diagram.webp");
+        assert_eq!(res["url"], "assets/images/diagram.webp");
+        assert_eq!(res["bytes"], 10);
+        assert_eq!(
+            std::fs::read(docs_dir.join("assets/images/diagram.webp")).unwrap(),
+            b"webp-bytes"
+        );
+
+        let (get_status, _, get_body) =
+            http_request(addr, "GET", "/api/assets/assets/images/diagram.webp", None).await;
+        assert_eq!(get_status, 200);
+        assert_eq!(get_body, b"webp-bytes");
+    }
+
+    #[tokio::test]
+    async fn upload_sanitizes_filenames_and_falls_back_by_content_type() {
+        let tmp = TempDir::new("upload-sanitize");
+        let docs_dir = tmp.path.join("docs");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let (addr, _) = spawn_test_server(docs_dir.join("note.md")).await;
+
+        // Path traversal & Windows separators stripped to basename
+        let (status, _, body) = http_upload(
+            addr,
+            "/api/upload?filename=../../etc/passwd.png",
+            Some("image/png"),
+            b"a",
+        )
+        .await;
+        assert_eq!(status, 200);
+        let res: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(res["filename"], "passwd.png");
+
+        let (status, _, body) = http_upload(
+            addr,
+            "/api/upload?filename=C:%5CUsers%5Civan%5Cpic.jpg",
+            Some("image/jpeg"),
+            b"b",
+        )
+        .await;
+        assert_eq!(status, 200);
+        let res: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(res["filename"], "pic.jpg");
+
+        // Control chars and `..` removed
+        let (status, _, body) = http_upload(
+            addr,
+            "/api/upload?filename=bad%00..name%0A.gif",
+            Some("image/gif"),
+            b"c",
+        )
+        .await;
+        assert_eq!(status, 200);
+        let res: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(res["filename"], "badname.gif");
+
+        // Missing filename -> timestamp + Content-Type extension
+        let (status, _, body) =
+            http_upload(addr, "/api/upload", Some("image/jpeg; charset=binary"), b"d").await;
+        assert_eq!(status, 200);
+        let res: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let fname = res["filename"].as_str().unwrap();
+        assert!(fname.starts_with("image-") && fname.ends_with(".jpg"), "{fname}");
+
+        // No extension -> timestamp + fallback png
+        let (status, _, body) =
+            http_upload(addr, "/api/upload?filename=screenshot", None, b"e").await;
+        assert_eq!(status, 200);
+        let res: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let fname = res["filename"].as_str().unwrap();
+        assert!(fname.starts_with("image-") && fname.ends_with(".png"), "{fname}");
+    }
+
+    #[tokio::test]
+    async fn upload_blocks_unsafe_assets_dir() {
+        let tmp = TempDir::new("upload-unsafe");
+        let docs_dir = tmp.path.join("docs");
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        let (addr, _) =
+            spawn_test_server_with_config(docs_dir.join("note.md"), "../escape".to_string(), None)
+                .await;
+
+        let (status, _, _) = http_upload(
+            addr,
+            "/api/upload?filename=pic.png",
+            Some("image/png"),
+            b"x",
+        )
+        .await;
+        assert_eq!(status, 403);
+    }
+}
