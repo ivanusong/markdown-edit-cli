@@ -518,6 +518,10 @@ body {
   font-weight: 600;
 }
 
+.mde-editor-host .milkdown .ProseMirror code:not(pre code) {
+  font-size: 0.8125em;
+}
+
 /* WYSIWYG code block: single unified surface without nested CM background box */
 .mde-editor-host .milkdown .milkdown-code-block {
   background: var(--code-block-bg);
