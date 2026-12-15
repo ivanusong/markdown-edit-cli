@@ -419,6 +419,17 @@ body {
 /* Minimal Notion-proportioned typography overrides aligned with Crepe's box model.
    Use margin-bottom on top-level blocks (never :first-child / adjacent sibling selectors)
    so Crepe's pos-0 virtual-cursor <div> never shifts layout on initial focus. */
+/* Crepe ships prosemirror-tables' `table-layout: fixed; width: 100%`, which splits
+   width equally across columns regardless of content. Its wrapper is `.table-wrapper`
+   (kebab-case), so prosemirror-tables' `.tableWrapper { overflow-x: auto }` never matches. */
+.mde-editor-host .milkdown .milkdown-table-block table {
+  table-layout: auto;
+}
+
+.mde-editor-host .milkdown .milkdown-table-block .table-wrapper {
+  overflow-x: auto;
+}
+
 .mde-editor-host .milkdown .ProseMirror > p,
 .mde-editor-host .milkdown .ProseMirror > ul,
 .mde-editor-host .milkdown .ProseMirror > ol,
