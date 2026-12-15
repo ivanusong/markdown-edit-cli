@@ -12,7 +12,7 @@ import {
   placeholder,
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-import { loadWrapPreference, saveWrapPreference } from './source-wrap.ts';
+import { loadWrapPreference, saveWrapPreference } from './editor-preferences.ts';
 
 export interface SourceSelectionSnapshot {
   anchor: number;

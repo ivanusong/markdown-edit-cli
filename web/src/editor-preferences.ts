@@ -1,5 +1,9 @@
 const WRAP_STORAGE_KEY = 'mde-source-wrap';
 
+export function isTouchDevice(): boolean {
+  return window.matchMedia('(pointer: coarse), (hover: none)').matches;
+}
+
 export function loadWrapPreference(): boolean {
   try {
     const saved = localStorage.getItem(WRAP_STORAGE_KEY);
@@ -7,7 +11,7 @@ export function loadWrapPreference(): boolean {
   } catch {
     // Use the device default when storage is unavailable.
   }
-  return window.matchMedia('(pointer: coarse), (hover: none)').matches;
+  return isTouchDevice();
 }
 
 export function saveWrapPreference(enabled: boolean): void {

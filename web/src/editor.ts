@@ -1,3 +1,4 @@
+import { isTouchDevice } from './editor-preferences.ts';
 import { Crepe } from '@milkdown/crepe';
 import { isChinese, text } from './i18n.ts';
 import { zhCrepeFeatures } from './crepe-i18n.ts';
@@ -124,6 +125,7 @@ export class MarkdownEditorController {
       defaultValue: this.fmState.body,
       featureConfigs: {
         ...(isChinese && zhCrepeFeatures),
+        [Crepe.Feature.Cursor]: { virtual: !isTouchDevice() },
         [Crepe.Feature.Placeholder]: {
           text: text.placeholder,
         },
@@ -244,7 +246,7 @@ export class MarkdownEditorController {
       this.sourceHost.hidden = false;
       this.mode = 'source';
       // Avoid forcing software keyboard / iOS zoom on touch devices when toggling view mode
-      if (!window.matchMedia('(pointer: coarse)').matches) {
+      if (!isTouchDevice()) {
         this.sourceEditor.focus();
       }
       return;
