@@ -89,6 +89,29 @@ keep_alive = false
 close_grace_ms = 500         # 关闭浏览器标签页后自动退出的宽限时间（毫秒）
 ```
 
+## Neovim 插件
+
+本仓库同时内置了一个极简的 Neovim 插件（`lua/mde` + `plugin/mde.lua`）。先确保本机已安装 `mde`（如 `brew install ivanusong/tap/mde`），再用 [lazy.nvim](https://github.com/folke/lazy.nvim) 加载即可：
+
+```lua
+{
+  "ivanusong/rex-markdown-edit",
+  ft = "markdown",
+  cmd = { "MdeOpen", "MdeStop", "MdeToggle" },
+  keys = {
+    { "<leader>M", "<cmd>MdeToggle<cr>", ft = "markdown", desc = "Markdown Live Edit (mde)" },
+  },
+  opts = {
+    -- cmd = "mde",
+    -- args = {},                -- 透传给 mde 的额外参数
+    -- auto_reload = true,       -- 浏览器保存后自动刷新 Neovim buffer
+    -- close_on_buf_unload = true,
+  },
+}
+```
+
+命令：`:MdeOpen [file]`、`:MdeStop`（`:MdeStop!` 停止全部）、`:MdeToggle`。
+
 ## License
 
 [MIT](LICENSE)

@@ -1,0 +1,239 @@
+local M = {}
+
+local uv = vim.uv or vim.loop
+
+local config = {
+  cmd = "mde",
+  args = {},
+  auto_reload = true,
+  close_on_buf_unload = true,
+}
+
+---@class MdeSession
+---@field job_id integer
+---@field file string
+---@field stopping boolean
+---@field stderr string[]
+---@field fs_event any
+---@field debounce_timer any
+
+---@type table<integer, MdeSession>
+local sessions = {}
+local augroup = vim.api.nvim_create_augroup("MdeNvim", { clear = true })
+
+local function notify(msg, level)
+  vim.notify("[mde] " .. msg, level or vim.log.levels.INFO)
+end
+
+local function close_handle(handle)
+  if handle and not handle:is_closing() then
+    pcall(function()
+      handle:stop()
+    end)
+    pcall(function()
+      handle:close()
+    end)
+  end
+end
+
+local function cleanup_session(bufnr)
+  local session = sessions[bufnr]
+  if not session then
+    return
+  end
+  sessions[bufnr] = nil
+  close_handle(session.debounce_timer)
+  close_handle(session.fs_event)
+end
+
+local function terminate_job(job_id)
+  -- Prefer SIGTERM so `mde` runs graceful shutdown (including `rex fwd close`).
+  local ok, pid = pcall(vim.fn.jobpid, job_id)
+  if ok and type(pid) == "number" and pid > 0 then
+    pcall(uv.kill, pid, "sigterm")
+  else
+    pcall(vim.fn.jobstop, job_id)
+  end
+end
+
+local function start_watcher(bufnr, file)
+  if not config.auto_reload then
+    return nil, nil
+  end
+  local dir = vim.fs.dirname(file)
+  local target_name = vim.fs.basename(file)
+  if not dir or dir == "" then
+    return nil, nil
+  end
+
+  local fs_event = uv.new_fs_event()
+  local timer = uv.new_timer()
+  if not fs_event or not timer then
+    close_handle(fs_event)
+    close_handle(timer)
+    return nil, nil
+  end
+
+  -- Watch parent dir so atomic-rename saves from external tools are also caught.
+  local ok = pcall(function()
+    fs_event:start(dir, {}, function(err, fname)
+      if err then
+        return
+      end
+      if fname and fname ~= target_name then
+        return
+      end
+      timer:stop()
+      timer:start(
+        150,
+        0,
+        vim.schedule_wrap(function()
+          if not vim.api.nvim_buf_is_valid(bufnr) then
+            return
+          end
+          if vim.bo[bufnr].modified then
+            return
+          end
+          pcall(vim.cmd, "silent! checktime " .. bufnr)
+        end)
+      )
+    end)
+  end)
+
+  if not ok then
+    close_handle(timer)
+    close_handle(fs_event)
+    return nil, nil
+  end
+
+  return fs_event, timer
+end
+
+---@param opts? table
+function M.setup(opts)
+  config = vim.tbl_deep_extend("force", config, opts or {})
+end
+
+---@param file? string
+function M.open(file)
+  if vim.fn.executable(config.cmd) ~= 1 then
+    notify(
+      ("`%s` not found on PATH. Install via: brew install ivanusong/tap/mde"):format(config.cmd),
+      vim.log.levels.ERROR
+    )
+    return
+  end
+
+  local bufnr = vim.api.nvim_get_current_buf()
+  if sessions[bufnr] then
+    notify("Already running for this buffer")
+    return
+  end
+
+  local target = file
+  if not target or target == "" then
+    target = vim.api.nvim_buf_get_name(bufnr)
+  end
+  if not target or target == "" then
+    notify("Current buffer has no file path. Save it first with :w <file>", vim.log.levels.WARN)
+    return
+  end
+  target = vim.fn.fnamemodify(target, ":p")
+
+  if config.auto_reload then
+    vim.opt_local.autoread = true
+  end
+
+  local argv = { config.cmd, target }
+  for _, arg in ipairs(config.args) do
+    table.insert(argv, arg)
+  end
+
+  local session = {
+    job_id = 0,
+    file = target,
+    stopping = false,
+    stderr = {},
+    fs_event = nil,
+    debounce_timer = nil,
+  }
+
+  local job_id = vim.fn.jobstart(argv, {
+    stderr_buffered = false,
+    on_stderr = function(_, data)
+      if not data then
+        return
+      end
+      for _, line in ipairs(data) do
+        if line ~= "" then
+          table.insert(session.stderr, line)
+        end
+      end
+    end,
+    on_exit = function(_, code)
+      local was_stopping = session.stopping
+      local err_lines = session.stderr
+      cleanup_session(bufnr)
+      if not was_stopping and code ~= 0 then
+        local detail = #err_lines > 0 and table.concat(err_lines, " | ") or ("exit code " .. code)
+        notify("mde exited unexpectedly: " .. detail, vim.log.levels.ERROR)
+      end
+    end,
+  })
+
+  if job_id <= 0 then
+    notify("Failed to start " .. config.cmd, vim.log.levels.ERROR)
+    return
+  end
+
+  session.job_id = job_id
+  session.fs_event, session.debounce_timer = start_watcher(bufnr, target)
+  sessions[bufnr] = session
+end
+
+---@param bufnr? integer
+function M.stop(bufnr)
+  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  local session = sessions[bufnr]
+  if not session then
+    return
+  end
+  session.stopping = true
+  terminate_job(session.job_id)
+  cleanup_session(bufnr)
+end
+
+function M.stop_all()
+  for bufnr, session in pairs(sessions) do
+    session.stopping = true
+    terminate_job(session.job_id)
+    cleanup_session(bufnr)
+  end
+end
+
+function M.toggle()
+  local bufnr = vim.api.nvim_get_current_buf()
+  if sessions[bufnr] then
+    M.stop(bufnr)
+  else
+    M.open()
+  end
+end
+
+vim.api.nvim_create_autocmd("BufUnload", {
+  group = augroup,
+  callback = function(ev)
+    if config.close_on_buf_unload and sessions[ev.buf] then
+      M.stop(ev.buf)
+    end
+  end,
+})
+
+vim.api.nvim_create_autocmd("VimLeavePre", {
+  group = augroup,
+  callback = function()
+    M.stop_all()
+  end,
+})
+
+return M

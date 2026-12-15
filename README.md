@@ -91,6 +91,29 @@ keep_alive = false
 close_grace_ms = 500         # grace period before auto-exit when last tab closes
 ```
 
+## Neovim Integration
+
+This repository is also a lightweight Neovim plugin (`lua/mde` + `plugin/mde.lua`). Make sure `mde` is installed on your `PATH`, then add it with [lazy.nvim](https://github.com/folke/lazy.nvim):
+
+```lua
+{
+  "ivanusong/rex-markdown-edit",
+  ft = "markdown",
+  cmd = { "MdeOpen", "MdeStop", "MdeToggle" },
+  keys = {
+    { "<leader>M", "<cmd>MdeToggle<cr>", ft = "markdown", desc = "Markdown Live Edit (mde)" },
+  },
+  opts = {
+    -- cmd = "mde",
+    -- args = {},                -- extra flags passed to `mde`
+    -- auto_reload = true,       -- auto-reload buffer when saved in browser
+    -- close_on_buf_unload = true,
+  },
+}
+```
+
+Commands: `:MdeOpen [file]`, `:MdeStop` (`:MdeStop!` stops all), `:MdeToggle`.
+
 ## License
 
 [MIT](LICENSE)
