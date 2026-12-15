@@ -683,6 +683,7 @@ body {
 
 @media (max-width: 720px) {
   .mde-topbar {
+    gap: 8px;
     padding-left: max(12px, env(safe-area-inset-left, 0px));
     padding-right: max(12px, env(safe-area-inset-right, 0px));
   }
@@ -692,7 +693,12 @@ body {
   }
 
   .mde-editor-host .milkdown .ProseMirror {
-    padding: 24px 20px calc(72px + env(safe-area-inset-bottom, 0px)) 48px;
+    padding:
+      24px
+      max(20px, env(safe-area-inset-right, 0px))
+      calc(72px + env(safe-area-inset-bottom, 0px))
+      max(48px, env(safe-area-inset-left, 0px));
+    overflow-wrap: anywhere;
   }
 
   .mde-source-host {
@@ -705,13 +711,42 @@ body {
   }
 
   .mde-source-editor .cm-content {
-    padding: 12px 12px calc(48px + env(safe-area-inset-bottom, 0px)) 8px;
+    padding:
+      12px
+      max(12px, env(safe-area-inset-right, 0px))
+      calc(48px + env(safe-area-inset-bottom, 0px))
+      max(8px, env(safe-area-inset-left, 0px));
+  }
+
+  .mde-editor-host .milkdown .milkdown-image-block > .image-wrapper {
+    max-width: 100%;
   }
 }
 
 @media (pointer: coarse), (hover: none) {
   .mde-topbar .mde-btn { height: 40px; }
   .mde-topbar .mde-btn-icon { width: 40px; }
+
+  .mde-banner .mde-btn {
+    height: 32px;
+  }
+
+  .mde-source-toolbar {
+    padding-top: 4px;
+    padding-bottom: 4px;
+    padding-left: max(14px, env(safe-area-inset-left, 0px));
+    padding-right: max(14px, env(safe-area-inset-right, 0px));
+  }
+
+  .mde-source-wrap-toggle {
+    gap: 8px;
+    min-height: 36px;
+  }
+
+  .mde-source-wrap-toggle input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+  }
 
   .milkdown-block-handle {
     display: none !important;
@@ -728,8 +763,67 @@ body {
     font-size: 16px !important;
   }
 
+  /* Rich text uses a configurable (possibly < 16px) font size, so clamp only on touch. */
+  .mde-editor-host .milkdown {
+    --mde-touch-font-size: max(16px, var(--mde-font-size));
+  }
+
+  .mde-editor-host .milkdown .milkdown-list-item-block li .label-wrapper,
+  .mde-editor-host .milkdown .milkdown-list-item-block li .label-wrapper .label {
+    height: calc(var(--mde-touch-font-size) * var(--mde-line-height) + 6px);
+  }
+
   .mde-editor-host .milkdown .ProseMirror {
-    padding: 20px 18px calc(88px + env(safe-area-inset-bottom, 0px));
+    padding:
+      20px
+      max(18px, env(safe-area-inset-right, 0px))
+      calc(88px + env(safe-area-inset-bottom, 0px))
+      max(18px, env(safe-area-inset-left, 0px));
+    font-size: var(--mde-touch-font-size) !important;
+    overflow-wrap: anywhere;
+    touch-action: manipulation;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  /* Keep pinch zoom and native selection; manipulation only drops double-tap zoom. */
+  .mde-source-editor .cm-scroller,
+  .mde-editor-host .milkdown .milkdown-code-block .cm-scroller {
+    touch-action: manipulation;
+    overscroll-behavior-x: contain;
+  }
+
+  .mde-source-editor .cm-content {
+    padding:
+      12px
+      max(12px, env(safe-area-inset-right, 0px))
+      calc(48px + env(safe-area-inset-bottom, 0px))
+      max(8px, env(safe-area-inset-left, 0px));
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  /* Floating formatting toolbar can be wider than narrow screens; scroll it instead of clipping. */
+  .mde-editor-host .milkdown .milkdown-toolbar {
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .mde-editor-host .milkdown .milkdown-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Code-block tools are hover-only in Crepe; reveal them while editing on touch. */
+  .mde-editor-host .milkdown .milkdown-code-block:focus-within .tools .language-button,
+  .mde-editor-host .milkdown .milkdown-code-block:focus-within .tools .tools-button-group button {
+    opacity: 1;
+  }
+
+  /* Images are sized on load; keep them inside the container after rotation/resize. */
+  .mde-editor-host .milkdown .milkdown-image-block > .image-wrapper {
+    max-width: 100%;
   }
 }
 
