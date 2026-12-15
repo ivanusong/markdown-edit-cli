@@ -519,7 +519,11 @@ body {
 }
 
 .mde-editor-host .milkdown .ProseMirror code:not(pre code) {
+  display: inline;
   font-size: 0.8125em;
+  line-height: inherit;
+  padding: 0.08em 0.3em;
+  vertical-align: 0.04em;
 }
 
 /* WYSIWYG code block: single unified surface without nested CM background box */
