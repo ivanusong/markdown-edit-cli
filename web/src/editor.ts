@@ -107,7 +107,10 @@ export class MarkdownEditorController {
   constructor(options: EditorControllerOptions) {
     this.wysiwygHost = options.wysiwygHost;
     this.sourceHost = options.sourceHost;
-    this.onUserChange = options.onUserChange;
+    this.onUserChange = () => {
+      this.lastUserEditAt = Date.now();
+      options.onUserChange();
+    };
 
     this.fmState = splitFrontmatter(options.initialContent);
 
@@ -152,7 +155,6 @@ export class MarkdownEditorController {
       // Mark edits before a mode switch or socket update can race the debounced listener.
       listener.stateUpdated((_ctx, state, prev) => {
         if (this.suppressExternal || this.mode !== 'wysiwyg' || state.doc === prev.doc) return;
-        this.lastUserEditAt = Date.now();
         this.onUserChange();
       });
     });

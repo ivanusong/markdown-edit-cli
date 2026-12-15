@@ -107,13 +107,25 @@ async function bootstrap(): Promise<void> {
   const ui = buildShell(appRoot);
 
   // Keep the selection and software keyboard when a tap synthesizes a mouse press.
-  for (const button of [ui.saveBtn, ui.themeBtn]) {
+  for (const button of [ui.saveBtn, ui.themeBtn, ui.sourceWrapCheckbox]) {
     button.addEventListener('mousedown', (event) => {
       const active = document.activeElement;
       if (active instanceof HTMLElement && active.isContentEditable && isTouchDevice()) {
         event.preventDefault();
       }
     });
+  }
+
+  // Safari can shrink only the visual viewport. Leave room to scroll the last line
+  // above the keyboard, without treating pinch zoom as a keyboard resize.
+  const viewport = window.visualViewport;
+  if (viewport && isTouchDevice()) {
+    const updateInset = () => {
+      const inset = viewport.scale === 1 ? Math.max(0, window.innerHeight - viewport.height) : 0;
+      appRoot.style.setProperty('--keyboard-inset', `${inset}px`);
+    };
+    viewport.addEventListener('resize', updateInset);
+    updateInset();
   }
 
   // Theme initialization & system theme listener
@@ -191,6 +203,7 @@ async function bootstrap(): Promise<void> {
   let baseVersion = initialFile.version;
   let refreshId = 0;
   let deferredVersion: string | null | undefined = null;
+  let composing = false;
   let isDirty = false;
   let savingContent: string | null = null;
   let resaveRequested = false;
@@ -229,7 +242,7 @@ async function bootstrap(): Promise<void> {
 
   const saveNow = async (force: boolean, snapshot?: string): Promise<void> => {
     clearSaveTimer();
-    if (stopped || !editor || pendingExternal || (!force && !isDirty)) return;
+    if (composing || stopped || !editor || pendingExternal || (!force && !isDirty)) return;
     if (savingContent !== null) {
       if (force) resaveRequested = true;
       return;
@@ -288,10 +301,28 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  // Pre-edit text can stay in the document longer than the autosave delay.
+  appRoot.addEventListener('compositionstart', () => {
+    composing = true;
+    clearSaveTimer();
+  }, true);
+  const finishComposition = () => {
+    if (!composing) return;
+    composing = false;
+    if (isDirty) scheduleAutoSave();
+    if (deferredVersion !== null && savingContent === null) {
+      const version = deferredVersion;
+      deferredVersion = null;
+      void refreshFile(version);
+    }
+  };
+  appRoot.addEventListener('compositionend', finishComposition, true);
+  appRoot.addEventListener('focusout', finishComposition, true);
+
   const handleUserChange = () => {
     isDirty = true;
     if (saveStatus !== 'dirty') setSaveStatus('dirty');
-    scheduleAutoSave();
+    if (!composing) scheduleAutoSave();
   };
 
   editor = new MarkdownEditorController({
@@ -390,7 +421,7 @@ async function bootstrap(): Promise<void> {
   });
 
   async function refreshFile(version?: string) {
-    if (savingContent !== null) {
+    if (composing || savingContent !== null) {
       deferredVersion = version;
       return;
     }
@@ -405,6 +436,10 @@ async function bootstrap(): Promise<void> {
     }
     // A newer notification or a save can supersede an in-flight GET.
     if (id !== refreshId || stopped || !editor) return;
+    if (composing) {
+      deferredVersion = version;
+      return;
+    }
     if (disk.version === baseVersion) {
       pendingExternal = null;
       ui.bannerEl.hidden = true;
@@ -454,7 +489,7 @@ async function bootstrap(): Promise<void> {
       }
     },
     onCursor: (msg) => {
-      editor?.scrollToCursor(msg.line, msg.total_lines, msg.text);
+      if (!composing) editor?.scrollToCursor(msg.line, msg.total_lines, msg.text);
     },
     onFileChanged: refreshFile,
   });
