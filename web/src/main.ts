@@ -9,6 +9,7 @@ import {
   saveFile,
   type FilePayload,
 } from './api.ts';
+import { isTouchDevice } from './editor-preferences.ts';
 import { MarkdownEditorController, type EditorMode } from './editor.ts';
 import {
   applyTheme,
@@ -104,6 +105,16 @@ async function bootstrap(): Promise<void> {
   if (!appRoot) return;
 
   const ui = buildShell(appRoot);
+
+  // Keep the selection and software keyboard when a tap synthesizes a mouse press.
+  for (const button of [ui.saveBtn, ui.themeBtn]) {
+    button.addEventListener('mousedown', (event) => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.isContentEditable && isTouchDevice()) {
+        event.preventDefault();
+      }
+    });
+  }
 
   // Theme initialization & system theme listener
   let currentTheme: ThemeMode = getInitialTheme();
