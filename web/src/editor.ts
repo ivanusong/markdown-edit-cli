@@ -1,3 +1,4 @@
+import { installCodeBlockCopy } from './code-block-copy.ts';
 import { isTouchDevice, loadWrapPreference, saveWrapPreference } from './editor-preferences.ts';
 import { Crepe } from '@milkdown/crepe';
 import { isChinese, text } from './i18n.ts';
@@ -106,6 +107,7 @@ export class MarkdownEditorController {
   private readonly handlePointerDown: (event: PointerEvent) => void;
   private readonly handleSelectionEnd: () => void;
   private readonly handleLinkClick: (event: MouseEvent) => void;
+  private readonly disposeCodeBlockCopy: () => void;
 
   constructor(options: EditorControllerOptions) {
     this.wysiwygHost = options.wysiwygHost;
@@ -186,6 +188,7 @@ export class MarkdownEditorController {
         window.open(resolved, '_blank', 'noopener,noreferrer');
       }
     };
+    this.disposeCodeBlockCopy = installCodeBlockCopy(this.wysiwygHost);
     this.wysiwygHost.addEventListener('click', this.handleLinkClick);
 
     this.wysiwygHost.addEventListener('pointerdown', this.handlePointerDown);
@@ -396,6 +399,7 @@ export class MarkdownEditorController {
   }
 
   async destroy(): Promise<void> {
+    this.disposeCodeBlockCopy();
     this.wysiwygHost.removeEventListener('click', this.handleLinkClick);
     this.wysiwygHost.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointerup', this.handleSelectionEnd);

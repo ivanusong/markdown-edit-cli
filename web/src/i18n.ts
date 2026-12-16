@@ -29,6 +29,8 @@ const en = {
   saveRejected: 'The server rejected the save request.',
   missingUrl: 'The upload response did not include a URL.',
   sourceLoadFailed: 'Could not load the source editor.',
+  copied: 'Copied',
+  copyFailed: 'Copy failed',
 };
 
 export const text: typeof en = isChinese ? {
@@ -60,4 +62,6 @@ export const text: typeof en = isChinese ? {
   saveRejected: '服务器拒绝了保存请求。',
   missingUrl: '上传响应中缺少 URL。',
   sourceLoadFailed: '加载源码编辑器失败。',
+  copied: '已复制',
+  copyFailed: '复制失败',
 } : en;
