@@ -12,7 +12,7 @@ html[data-theme='light'] {
 
   --text-primary: #37352f;
   --text-secondary: #5a5852;
-  --text-muted: #787774;
+  --text-muted: #706f6c;
 
   --inline-code-bg: rgba(135, 131, 120, 0.15);
   --inline-code-color: #eb5757;
@@ -20,7 +20,7 @@ html[data-theme='light'] {
 
   --accent: #37352f;
 
-  --status-saved: #16a34a;
+  --status-saved: #15773b;
   --status-saving: #2563eb;
   --status-error: #dc2626;
   --status-disconnected-bg: rgba(180, 84, 74, 0.1);
@@ -83,7 +83,7 @@ html[data-theme='light'] {
      backdrop blur below — blur must render text behind unreadable, not legible. */
   --fm-glass-bg: color-mix(in srgb, var(--bg-page) 70%, transparent);
   --fm-glass-border: color-mix(in srgb, var(--border-subtle) 90%, transparent);
-  --fm-glass-shadow: 0 12px 32px rgba(15, 15, 15, 0.14), 0 1px 2px rgba(15, 15, 15, 0.06);
+  --shadow-menu: 0 12px 32px rgba(15, 15, 15, 0.14), 0 1px 2px rgba(15, 15, 15, 0.06);
 
   --editor-pad-top: 28px;
   --editor-pad-right: 56px;
@@ -101,6 +101,28 @@ html[data-theme='light'] {
   --wedit-font-size: 16px;
   --wedit-line-height: 1.65;
   --wedit-text-align: left;
+  --ui-11: 11px;
+  --ui-12: 12px;
+  --ui-13: 13px;
+  --ui-14: 14px;
+  --ui-16: 16px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --radius-sm: 4px;
+  --radius-control: 6px;
+  --radius-md: 8px;
+  --radius-panel: 12px;
+  --control-compact: 28px;
+  --control-regular: 32px;
+  --control-touch: 40px;
+  --disabled-opacity: 0.45;
+  --motion-fast: 120ms;
+  --motion-normal: 180ms;
+  --motion-expand: 240ms;
+  --shadow-dialog: 0 20px 56px rgb(0 0 0 / 24%), 0 2px 6px rgb(0 0 0 / 10%);
+
   --header-height: 46px;
   --editor-max-width: 760px;
 }
@@ -118,7 +140,7 @@ html[data-theme='dark'] {
 
   --text-primary: rgba(255, 255, 255, 0.86);
   --text-secondary: rgba(255, 255, 255, 0.62);
-  --text-muted: rgba(255, 255, 255, 0.44);
+  --text-muted: rgba(255, 255, 255, 0.54);
 
   --inline-code-bg: rgba(135, 131, 120, 0.22);
   --inline-code-color: #ff7369;
@@ -187,7 +209,7 @@ html[data-theme='dark'] {
   --fm-switch-on: #709678;
   --fm-glass-bg: color-mix(in srgb, var(--bg-page) 70%, transparent);
   --fm-glass-border: color-mix(in srgb, var(--border-subtle) 90%, transparent);
-  --fm-glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-menu: 0 14px 36px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 /* Map Milkdown Crepe frame tokens to wedit semantic tokens */
@@ -269,12 +291,12 @@ body {
   z-index: 30;
   height: calc(var(--header-height) + env(safe-area-inset-top, 0px));
   padding-top: env(safe-area-inset-top, 0px);
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-left: max(var(--space-4), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--space-4), env(safe-area-inset-right, 0px));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -294,12 +316,12 @@ body {
 .wedit-topbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .wedit-filename {
-  font-size: 13px;
+  font-size: var(--ui-13);
   font-weight: 500;
   color: var(--text-primary);
   white-space: nowrap;
@@ -312,7 +334,7 @@ body {
 .wedit-topbar-right {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   flex-shrink: 0;
 }
 
@@ -344,8 +366,8 @@ body {
   visibility: hidden;
   pointer-events: none;
   transition:
-    opacity 180ms cubic-bezier(0.23, 1, 0.32, 1),
-    visibility 0s linear 180ms;
+    opacity var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1),
+    visibility 0s linear var(--motion-normal);
 }
 
 .wedit-dialog-backdrop[data-open='true'] {
@@ -353,43 +375,43 @@ body {
   visibility: visible;
   pointer-events: auto;
   transition:
-    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1),
     visibility 0s linear 0s;
 }
 
 .wedit-dialog-card {
   width: min(360px, 100%);
   padding: 16px 18px 16px 20px;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   border: 1px solid var(--fm-glass-border);
   background: var(--bg-page);
-  box-shadow: var(--fm-glass-shadow);
+  box-shadow: var(--shadow-dialog);
   opacity: 0;
   transform: translateY(6px) scale(0.96);
   transition:
-    opacity 160ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+    opacity var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1),
+    transform var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .wedit-dialog-backdrop[data-open='true'] .wedit-dialog-card {
   opacity: 1;
   transform: translateY(0) scale(1);
   transition:
-    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+    opacity var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1),
+    transform var(--motion-expand) cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .wedit-dialog-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   margin-bottom: 6px;
 }
 
 .wedit-dialog-title {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--ui-16);
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -398,8 +420,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: var(--control-regular);
+  height: var(--control-regular);
   padding: 0;
   margin: -6px -8px -6px 0;
   border: 0;
@@ -407,7 +429,7 @@ body {
   color: var(--text-muted);
   cursor: pointer;
   touch-action: manipulation;
-  transition: color 140ms ease, opacity 140ms ease, transform 100ms ease;
+  transition: color var(--motion-fast) ease, opacity var(--motion-fast) ease, transform var(--motion-fast) ease;
 }
 
 .wedit-dialog-close svg {
@@ -422,12 +444,12 @@ body {
 .wedit-dialog-close:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 
 .wedit-dialog-desc {
   margin: 0 0 18px;
-  font-size: 13px;
+  font-size: var(--ui-13);
   line-height: 1.5;
   color: var(--text-secondary);
 }
@@ -436,15 +458,15 @@ body {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 
 .wedit-dialog-actions .wedit-btn {
-  height: 34px;
+  height: var(--control-regular);
   padding: 0 14px;
-  border-radius: 8px;
-  font-size: 13px;
+  border-radius: var(--radius-md);
+  font-size: var(--ui-13);
 }
 
 .wedit-btn.wedit-btn-primary {
@@ -471,15 +493,15 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
+  gap: var(--space-1);
+  height: var(--control-compact);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-subtle);
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: var(--ui-12);
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
@@ -488,10 +510,10 @@ body {
   user-select: none;
   -webkit-touch-callout: none;
   transition:
-    transform 0.1s ease,
-    background-color 0.14s ease,
-    color 0.14s ease,
-    border-color 0.14s ease;
+    transform var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease;
 }
 
 .wedit-btn:active:not(:disabled) {
@@ -500,28 +522,29 @@ body {
 }
 
 .wedit-btn:disabled {
-  opacity: 0.45;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 
 .wedit-topbar .wedit-btn {
-  height: 32px;
+  height: var(--control-regular);
   padding: 0 6px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
 }
 
-.wedit-topbar .wedit-btn[hidden] {
+.wedit-btn[hidden],
+.wedit-status[hidden] {
   display: none;
 }
 
-.wedit-topbar .wedit-btn:focus-visible {
+.wedit-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
 .wedit-topbar .wedit-btn-icon {
-  width: 32px;
+  width: var(--control-regular);
   padding: 0;
 }
 
@@ -532,7 +555,7 @@ body {
 
 .wedit-topbar .wedit-wrap-btn {
   padding: 0 8px;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .wedit-wrap-checkbox {
@@ -542,11 +565,11 @@ body {
   width: 14px;
   height: 14px;
   flex-shrink: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   border: 1.5px solid var(--border-strong);
   background: transparent;
   color: var(--bg-page);
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
 }
 
 .wedit-wrap-checkbox svg {
@@ -554,7 +577,7 @@ body {
   height: 11px;
   stroke-width: 2.6;
   opacity: 0;
-  transition: opacity 140ms ease;
+  transition: opacity var(--motion-fast) ease;
 }
 
 .wedit-wrap-btn[aria-checked='true'] .wedit-wrap-checkbox {
@@ -583,7 +606,7 @@ body {
   justify-content: center;
   flex-shrink: 0;
   opacity: 0;
-  transition: opacity 140ms ease;
+  transition: opacity var(--motion-fast) ease;
 }
 
 .wedit-wrap-btn[aria-checked='true'] .wedit-wrap-check {
@@ -591,13 +614,13 @@ body {
 }
 
 .wedit-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--ui-12);
   flex-shrink: 0;
   white-space: nowrap;
-}
-
-.wedit-status:disabled {
-  opacity: 1;
-  color: var(--text-muted);
 }
 
 .wedit-status[data-state='saved'] svg {
@@ -618,20 +641,20 @@ body {
 .wedit-topbar .wedit-status[data-state='disconnected'] {
   height: 24px;
   padding: 0 9px;
-  gap: 5px;
+  gap: var(--space-1);
   border: 1px solid var(--status-disconnected-border);
   border-radius: 999px;
   background: var(--status-disconnected-bg);
   color: var(--status-disconnected-text);
-  font-size: 12px;
+  font-size: var(--ui-12);
   font-weight: 500;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .wedit-topbar .wedit-status[data-state='disconnected'] svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
 }
 
@@ -641,7 +664,7 @@ body {
   }
 
   .wedit-disconnect-banner:not([hidden]) {
-    animation: wedit-banner-in 0.16s ease-out;
+    animation: wedit-banner-in var(--motion-normal) ease-out;
   }
 
   @keyframes wedit-spin {
@@ -668,13 +691,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px
-    max(16px, env(safe-area-inset-left, 0px));
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 8px max(var(--space-4), env(safe-area-inset-right, 0px)) 8px
+    max(var(--space-4), env(safe-area-inset-left, 0px));
   background: var(--banner-bg);
   border-bottom: 1px solid var(--banner-border);
   color: var(--banner-text);
-  font-size: 12.5px;
+  font-size: var(--ui-13);
   line-height: 1.45;
 }
 
@@ -685,7 +709,7 @@ body {
 .wedit-banner-content {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -697,8 +721,8 @@ body {
 }
 
 .wedit-banner-icon svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 .wedit-banner-text {
@@ -720,15 +744,21 @@ body {
 .wedit-banner-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .wedit-banner .wedit-btn {
-  height: 26px;
-  padding: 0 10px;
+  height: var(--control-compact);
+  padding: 0 var(--space-2);
   border-color: var(--banner-border);
   color: var(--banner-text);
+}
+
+.wedit-banner .wedit-banner-copy-btn {
+  background: var(--bg-page);
+  color: var(--text-primary);
 }
 
 .wedit-disconnect-banner[data-tone='danger'] .wedit-banner-copy-btn {
@@ -738,8 +768,8 @@ body {
 }
 
 .wedit-banner-copy-btn svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
 }
 
@@ -916,7 +946,7 @@ body {
 }
 
 .wedit-editor-host .milkdown .milkdown-list-item-block li {
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .wedit-editor-host .milkdown .milkdown-list-item-block li .label-wrapper {
@@ -947,7 +977,7 @@ body {
 .wedit-editor-host .milkdown .milkdown-code-block {
   background: var(--code-block-bg);
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 12px 14px;
 }
 
@@ -957,7 +987,7 @@ body {
   top: 6px;
   right: 8px;
   z-index: 5;
-  gap: 6px;
+  gap: var(--space-2);
   pointer-events: none;
 }
 
@@ -971,7 +1001,7 @@ body {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
-  transition: opacity 0.2s ease-in-out, transform 0.1s ease, background-color 0.14s ease, color 0.14s ease;
+  transition: opacity var(--motion-normal) ease-in-out, transform var(--motion-fast) ease, background-color var(--motion-fast) ease, color var(--motion-fast) ease;
 }
 
 .wedit-editor-host .milkdown .milkdown-code-block .tools .tools-button-group button:active {
@@ -1083,7 +1113,7 @@ body {
 
 .wedit-lang-btn {
   max-width: 160px;
-  gap: 6px;
+  gap: var(--space-2);
   padding: 0 8px;
   white-space: nowrap;
 }
@@ -1122,11 +1152,11 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-2);
   padding: 32px;
   text-align: center;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: var(--ui-13);
 }
 
 .wedit-message-state[hidden] {
@@ -1142,14 +1172,14 @@ body {
   }
 
   .wedit-topbar {
-    gap: 6px;
+    gap: var(--space-2);
     padding-left: max(12px, env(safe-area-inset-left, 0px));
     padding-right: max(8px, env(safe-area-inset-right, 0px));
   }
 
   .wedit-topbar-left {
     flex: 1;
-    gap: 6px;
+    gap: var(--space-1);
   }
 
   .wedit-filename {
@@ -1157,8 +1187,13 @@ body {
     flex: 0 1 auto;
   }
 
-  .wedit-status:not([data-state='disconnected']) .wedit-status-label {
-    display: none;
+  .wedit-status:not([data-state='error']) .wedit-status-label,
+  .wedit-btn .wedit-status-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .wedit-topbar-right {
@@ -1177,24 +1212,26 @@ body {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 4px;
+    gap: 0;
     min-width: 184px;
-    padding: 6px;
-    border-radius: 10px;
+    max-height: calc(100dvh - var(--header-height) - env(safe-area-inset-top, 0px) - 24px);
+    overflow-y: auto;
+    padding: var(--space-2);
+    border-radius: var(--radius-panel);
     border: 1px solid var(--fm-glass-border);
     background: var(--fm-glass-bg);
     -webkit-backdrop-filter: blur(28px) saturate(180%);
     backdrop-filter: blur(28px) saturate(180%);
-    box-shadow: var(--fm-glass-shadow);
+    box-shadow: var(--shadow-menu);
     transform-origin: top right;
     opacity: 0;
     transform: translateY(-6px) scale(0.96);
     visibility: hidden;
     pointer-events: none;
     transition:
-      opacity 150ms cubic-bezier(0.23, 1, 0.32, 1),
-      transform 150ms cubic-bezier(0.23, 1, 0.32, 1),
-      visibility 0s linear 150ms;
+      opacity var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1),
+      transform var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1),
+      visibility 0s linear var(--motion-normal);
   }
 
   .wedit-more-group[data-open='true'] {
@@ -1203,20 +1240,20 @@ body {
     visibility: visible;
     pointer-events: auto;
     transition:
-      opacity 180ms cubic-bezier(0.23, 1, 0.32, 1),
-      transform 180ms cubic-bezier(0.23, 1, 0.32, 1),
+      opacity var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1),
+      transform var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1),
       visibility 0s linear 0s;
   }
 
   .wedit-topbar .wedit-more-group .wedit-btn {
     width: 100%;
     max-width: none;
-    height: 38px;
-    padding: 0 10px;
+    height: var(--control-touch);
+    padding: 0 var(--space-2);
     justify-content: flex-start;
-    gap: 10px;
-    border-radius: 7px;
-    font-size: 13px;
+    gap: var(--space-2);
+    border-radius: var(--radius-control);
+    font-size: var(--ui-13);
     color: var(--text-primary);
   }
 
@@ -1261,11 +1298,6 @@ body {
     display: none;
   }
 
-  .wedit-banner {
-    flex-wrap: wrap;
-    row-gap: 8px;
-  }
-
   .wedit-editor-host .milkdown .ProseMirror {
     overflow-wrap: anywhere;
   }
@@ -1302,18 +1334,14 @@ body {
     --editor-pad-left: max(18px, env(safe-area-inset-left, 0px));
   }
 
-  .wedit-topbar .wedit-btn { height: 36px; }
-  .wedit-topbar .wedit-btn-icon { width: 36px; }
-  .wedit-topbar .wedit-status[data-state='disconnected'] { height: 28px; }
-  .wedit-dialog-actions .wedit-btn { height: 38px; }
-
-  .wedit-banner {
-    flex-wrap: wrap;
-    row-gap: 8px;
-  }
+  .wedit-topbar .wedit-btn { min-width: var(--control-touch); height: var(--control-touch); }
+  .wedit-topbar .wedit-btn-icon,
+  .wedit-dialog-close { width: var(--control-touch); height: var(--control-touch); }
+  .wedit-topbar .wedit-status[data-state='disconnected'] { height: var(--control-compact); }
+  .wedit-dialog-actions .wedit-btn { height: var(--control-touch); }
 
   .wedit-banner .wedit-btn {
-    height: 32px;
+    height: var(--control-touch);
   }
 
   .milkdown-block-handle {
@@ -1328,7 +1356,7 @@ body {
   .wedit-source-editor .cm-content,
   .wedit-editor-host .milkdown .milkdown-code-block .cm-editor,
   .wedit-editor-host .milkdown .milkdown-code-block .cm-content {
-    font-size: 16px !important;
+    font-size: var(--ui-16) !important;
   }
 
   /* Touch devices pin body typography to 17px: font_size config is desktop-only,
@@ -1374,7 +1402,7 @@ body {
   .wedit-editor-host .milkdown .milkdown-code-block .tools .language-button,
   .wedit-editor-host .milkdown .milkdown-code-block .tools .tools-button-group button {
     opacity: 1;
-    min-height: 36px;
+    min-height: var(--control-touch);
     padding: 6px 12px;
   }
 }
@@ -1410,25 +1438,25 @@ body {
   display: flex;
   align-items: center;
   margin: 0 -12px;
-  border-radius: 8px;
-  transition: background-color 140ms ease;
+  border-radius: var(--radius-md);
+  transition: background-color var(--motion-fast) ease;
 }
 
 .wedit-fm-toggle {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: var(--control-regular);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   margin: 0;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: inherit;
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: var(--ui-13);
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -1439,7 +1467,7 @@ body {
 }
 
 .wedit-fm[data-expanded='true'] .wedit-fm-toggle {
-  padding-right: 58px;
+  padding-right: 60px;
 }
 
 .wedit-fm-toggle:focus-visible,
@@ -1456,6 +1484,36 @@ body {
   outline-offset: 1px;
 }
 
+.wedit-fm-key-input:focus-visible,
+.wedit-fm-value-input:focus-visible,
+.wedit-fm-tags-input:focus-visible,
+.wedit-fm-yaml-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.wedit-fm-toggle:focus-visible,
+.wedit-fm-yaml-btn:focus-visible,
+.wedit-fm-type-btn:focus-visible,
+.wedit-fm-add:focus-visible,
+.wedit-fm-complex-btn:focus-visible,
+.wedit-fm-menu-item:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.wedit-fm-yaml-btn:focus-visible,
+.wedit-fm-type-btn:focus-visible,
+.wedit-fm-add:focus-visible,
+.wedit-fm-delete-btn:focus-visible,
+.wedit-fm-pill-remove:focus-visible {
+  opacity: 1;
+}
+
+.wedit-fm-delete-btn:focus-visible {
+  color: var(--fm-danger);
+}
+
 .wedit-fm-chevron {
   width: 16px;
   height: 16px;
@@ -1464,12 +1522,12 @@ body {
   align-items: center;
   justify-content: center;
   color: var(--text-secondary);
-  transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: transform var(--motion-expand) cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .wedit-fm-chevron svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   display: block;
   /* Heavier stroke so the chevron anchors the header row (matches 500-weight title). */
   stroke-width: 2.5;
@@ -1495,9 +1553,9 @@ body {
   flex: 0 0 auto;
   border-radius: 999px;
   background: var(--bg-hover);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--ui-11);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -1511,10 +1569,11 @@ body {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   overflow: hidden;
   margin-left: 2px;
   white-space: nowrap;
+  color: var(--text-secondary);
 }
 
 .wedit-fm-summary[hidden],
@@ -1526,9 +1585,9 @@ body {
   flex: 0 0 auto;
   margin-right: 2px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--ui-11);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 
@@ -1538,7 +1597,7 @@ body {
   max-width: 88px;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--ui-11);
   line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
@@ -1550,23 +1609,21 @@ body {
   right: 8px;
   top: 50%;
   transform: translateY(-50%);
-  height: 24px;
-  padding: 0 7px;
+  height: var(--control-compact);
+  padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--ui-11);
   font-weight: 500;
   letter-spacing: 0.04em;
   line-height: 1;
   cursor: pointer;
-  opacity: 0.18;
   transition:
-    opacity 160ms ease,
-    background-color 140ms ease,
-    color 140ms ease;
+    background-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
@@ -1575,12 +1632,12 @@ body {
 .wedit-fm-yaml-btn[aria-pressed='true'] {
   color: var(--text-primary);
   background: var(--bg-hover);
-  opacity: 0.9;
+  opacity: 1;
 }
 
 .wedit-fm-yaml-btn:disabled {
   cursor: default;
-  opacity: 0.4 !important;
+  opacity: var(--disabled-opacity) !important;
 }
 
 .wedit-fm-collapse {
@@ -1588,8 +1645,8 @@ body {
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 220ms cubic-bezier(0.23, 1, 0.32, 1),
-    opacity 220ms cubic-bezier(0.23, 1, 0.32, 1);
+    grid-template-rows var(--motion-expand) cubic-bezier(0.23, 1, 0.32, 1),
+    opacity var(--motion-expand) cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .wedit-fm[data-expanded='true'] .wedit-fm-collapse {
@@ -1603,7 +1660,7 @@ body {
   margin-inline: -12px;
   padding-inline: 12px;
   transform: translateY(-4px);
-  transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: transform var(--motion-expand) cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .wedit-fm[data-expanded='true'] .wedit-fm-collapse-inner {
@@ -1633,8 +1690,8 @@ body {
   opacity: 1;
   overflow: hidden;
   transition:
-    opacity 160ms ease,
-    transform 160ms ease;
+    opacity var(--motion-normal) ease,
+    transform var(--motion-normal) ease;
 }
 
 /* Leaving rows are absolute overlays (see animateRowExit): fade in place, no height animation. */
@@ -1647,18 +1704,18 @@ body {
 
 .wedit-fm-row-shell.is-entering .wedit-fm-row {
   transform-origin: left center;
-  animation: wedit-fm-row-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: wedit-fm-row-in var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
 .wedit-fm-row {
   min-height: 0;
   overflow: hidden;
   display: grid;
-  grid-template-columns: 24px minmax(80px, 150px) minmax(0, 1fr) 24px;
+  grid-template-columns: 28px minmax(80px, 150px) minmax(0, 1fr) 28px;
   align-items: center;
-  column-gap: 4px;
+  column-gap: var(--space-1);
   padding: 3px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .wedit-fm-row:focus-within {
@@ -1666,25 +1723,25 @@ body {
 }
 
 .wedit-fm-type-btn {
-  width: 24px;
-  height: 24px;
-  /* -4px keeps the centered 16px icon on the left icon rail (aligned with the
+  width: var(--control-compact);
+  height: var(--control-compact);
+  /* -6px keeps the centered 16px icon on the left icon rail (aligned with the
      header chevron and add-button plus), while the hover bg stays centered. */
-  margin: 0 0 0 -4px;
+  margin: 0 0 0 -6px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  opacity: 0.55;
+  opacity: 0.75;
   transition:
-    opacity 140ms ease,
-    background-color 140ms ease,
-    color 140ms ease;
+    opacity var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
   touch-action: manipulation;
 }
 
@@ -1695,21 +1752,21 @@ body {
 }
 
 .wedit-fm-row:focus-within .wedit-fm-type-btn {
-  opacity: 0.9;
+  opacity: 1;
 }
 
 .wedit-fm-key-input {
   width: 100%;
   min-width: 0;
-  height: 26px;
+  height: var(--control-compact);
   margin: 0;
   padding: 0 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--ui-13);
   font-weight: 500;
   line-height: 1.3;
   outline: none;
@@ -1720,7 +1777,7 @@ body {
 .wedit-fm-value-input::placeholder,
 .wedit-fm-tags-input::placeholder {
   color: var(--text-muted);
-  opacity: 0.75;
+  opacity: 1;
 }
 
 .wedit-fm-key-input:focus,
@@ -1739,29 +1796,29 @@ body {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .wedit-fm-value-input {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
-  height: 26px;
+  height: var(--control-compact);
   margin: 0;
   padding: 0 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--ui-13);
   line-height: 1.3;
   outline: none;
 }
 
 .wedit-fm-date-input {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--ui-13);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
@@ -1772,9 +1829,9 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   padding: 1px 4px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 
 .wedit-fm-tags:focus-within {
@@ -1788,15 +1845,14 @@ body {
   max-width: 100%;
   padding: 2px 5px 2px 8px;
   border-radius: 999px;
-  font-size: 11.5px;
-  /* Integer line box → crisp 20px pill, so label and × center without subpixel drift. */
+  font-size: var(--ui-12);
   line-height: 16px;
   white-space: nowrap;
   transform-origin: left center;
 }
 
 .wedit-fm-pill.is-entering {
-  animation: wedit-fm-pill-in 180ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: wedit-fm-pill-in var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
 .wedit-fm-pill[data-color='0'],
@@ -1842,9 +1898,10 @@ body {
 }
 
 .wedit-fm-pill-remove {
-  width: 14px;
-  height: 14px;
-  margin: 0;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0 -2px 0 0;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -1855,16 +1912,16 @@ body {
   justify-content: center;
   cursor: pointer;
   /* Always visible: removing a tag must not depend on hover (also touch-friendly). */
-  opacity: 0.6;
+  opacity: 0.75;
   transition:
-    opacity 120ms ease,
-    background-color 120ms ease;
+    opacity var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
   touch-action: manipulation;
 }
 
 .wedit-fm-pill-remove svg {
-  width: 10px;
-  height: 10px;
+  width: 14px;
+  height: 14px;
   display: block;
   stroke-width: 2.6;
 }
@@ -1876,11 +1933,11 @@ body {
   margin: 0;
   padding: 0 4px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--ui-13);
   line-height: 1.3;
   outline: none;
 }
@@ -1896,7 +1953,7 @@ body {
   border-radius: 999px;
   background: var(--fm-switch-off);
   cursor: pointer;
-  transition: background-color 180ms ease;
+  transition: background-color var(--motion-normal) ease;
   touch-action: manipulation;
 }
 
@@ -1917,8 +1974,8 @@ body {
     0 0 0 0.5px rgba(0, 0, 0, 0.06);
   transform: translateX(0);
   transition:
-    transform 180ms cubic-bezier(0.23, 1, 0.32, 1),
-    width 140ms ease;
+    transform var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1),
+    width var(--motion-fast) ease;
 }
 
 .wedit-fm-switch[aria-checked='true'] .wedit-fm-switch-thumb {
@@ -1935,8 +1992,8 @@ body {
 
 .wedit-fm-bool-label {
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--text-muted);
+  font-size: var(--ui-12);
+  color: var(--text-secondary);
   -webkit-user-select: none;
   user-select: none;
 }
@@ -1944,33 +2001,33 @@ body {
 .wedit-fm-complex-btn {
   min-width: 0;
   max-width: 100%;
-  height: 26px;
+  height: var(--control-compact);
   padding: 0 6px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--ui-12);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
   transition:
-    background-color 140ms ease,
-    color 140ms ease;
+    background-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
   touch-action: manipulation;
 }
 
 .wedit-fm-complex-badge {
   flex: 0 0 auto;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--bg-hover);
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: var(--ui-11);
   line-height: 1.35;
 }
 
@@ -1979,61 +2036,58 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  opacity: 0.82;
 }
 
 .wedit-fm-delete-btn {
-  width: 24px;
-  height: 24px;
+  width: var(--control-compact);
+  height: var(--control-compact);
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   opacity: 0;
   transition:
-    opacity 140ms ease,
-    background-color 140ms ease,
-    color 140ms ease;
+    opacity var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
   touch-action: manipulation;
 }
 
 .wedit-fm-delete-btn svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   display: block;
 }
 
 .wedit-fm-row:focus-within .wedit-fm-delete-btn {
-  opacity: 0.55;
+  opacity: 0.75;
 }
 
 .wedit-fm-add {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-2);
   width: calc(100% + 20px);
-  height: 30px;
+  height: var(--control-regular);
   margin: 2px -10px 0;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: var(--ui-12);
   text-align: left;
   cursor: pointer;
-  opacity: 0.38;
   transition:
-    opacity 160ms ease,
-    background-color 140ms ease,
-    color 140ms ease;
+    background-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
   touch-action: manipulation;
 }
 
@@ -2047,17 +2101,9 @@ body {
 }
 
 .wedit-fm-add-icon svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   display: block;
-}
-
-.wedit-fm:focus-within .wedit-fm-add {
-  opacity: 0.85;
-}
-
-.wedit-fm:focus-within .wedit-fm-yaml-btn {
-  opacity: 0.95;
 }
 
 .wedit-fm-yaml-view {
@@ -2077,7 +2123,7 @@ body {
   padding: 6px 10px;
   border: 0;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--ui-13);
   line-height: 1.65;
   letter-spacing: 0;
   tab-size: 2;
@@ -2156,11 +2202,11 @@ body {
 .wedit-fm-yaml-hint {
   margin: 2px -10px 0;
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-family: var(--font-sans);
-  font-size: 11.5px;
+  font-size: var(--ui-12);
   line-height: 1.5;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .wedit-fm-yaml-hint[data-tone='error'] {
@@ -2177,30 +2223,32 @@ body {
   position: fixed;
   z-index: 80;
   min-width: 168px;
-  padding: 5px;
-  border-radius: 12px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-panel);
   background: var(--fm-glass-bg);
   border: 1px solid var(--fm-glass-border);
-  box-shadow: var(--fm-glass-shadow);
+  box-shadow: var(--shadow-menu);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   backdrop-filter: blur(28px) saturate(180%);
   transform-origin: top left;
-  animation: wedit-fm-menu-in 160ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: wedit-fm-menu-in var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
 .wedit-fm-menu-item {
   width: 100%;
-  height: 30px;
+  height: var(--control-regular);
   padding: 0 8px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: var(--ui-13);
   text-align: left;
   cursor: pointer;
   touch-action: manipulation;
@@ -2217,8 +2265,8 @@ body {
 }
 
 .wedit-fm-menu-icon svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   display: block;
 }
 
@@ -2266,23 +2314,23 @@ body {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-2);
   max-width: calc(100vw - 32px);
   padding: 8px 13px;
   border-radius: 999px;
   /* Solid, not glass: a backdrop-filter surface re-blurs every frame while it animates. */
   background: var(--bg-page);
   border: 1px solid var(--fm-glass-border);
-  box-shadow: var(--fm-glass-shadow);
+  box-shadow: var(--shadow-menu);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: var(--ui-13);
   line-height: 1.3;
-  animation: wedit-fm-toast-in 180ms ease both;
+  animation: wedit-fm-toast-in var(--motion-normal) ease both;
 }
 
 .wedit-fm-toast.is-leaving {
-  animation: wedit-fm-toast-out 170ms ease both;
+  animation: wedit-fm-toast-out var(--motion-normal) ease both;
 }
 
 .wedit-fm-toast-text {
@@ -2369,24 +2417,13 @@ body {
     background: var(--bg-hover);
   }
 
-  .wedit-fm:hover .wedit-fm-add {
-    opacity: 0.85;
-  }
-
-  .wedit-fm:hover .wedit-fm-yaml-btn {
-    opacity: 0.95;
-  }
-
   .wedit-fm-row:hover {
     background: var(--bg-hover);
   }
 
-  .wedit-fm-row:hover .wedit-fm-type-btn {
-    opacity: 0.9;
-  }
-
+  .wedit-fm-row:hover .wedit-fm-type-btn,
   .wedit-fm-row:hover .wedit-fm-delete-btn {
-    opacity: 0.55;
+    opacity: 0.85;
   }
 
   .wedit-fm-type-btn:hover,
@@ -2455,62 +2492,79 @@ body {
     padding-top: 10px;
   }
 
+  .wedit-fm-header {
+    margin: 0 -8px;
+  }
+
   .wedit-fm-toggle {
-    height: 40px;
+    height: var(--control-touch);
+  }
+
+  .wedit-fm[data-expanded='true'] .wedit-fm-toggle {
+    padding-right: 72px;
   }
 
   .wedit-fm-yaml-btn {
-    height: 32px;
-    padding: 0 10px;
-    opacity: 0.9;
+    right: 4px;
+    height: var(--control-touch);
+    min-width: 48px;
+    padding: 0 var(--space-3);
+  }
+
+  .wedit-fm-row {
+    grid-template-columns: 40px minmax(64px, 30%) minmax(0, 1fr) 40px;
+    column-gap: 2px;
+    padding: 2px 6px;
   }
 
   .wedit-fm-type-btn,
   .wedit-fm-delete-btn {
-    width: 28px;
-    height: 30px;
-    opacity: 0.85;
+    width: var(--control-touch);
+    height: var(--control-touch);
+    margin: 0;
+    opacity: 0.9;
   }
 
-  .wedit-fm-type-btn {
-    margin-left: -6px;
-  }
-
-  .wedit-fm-row {
-    grid-template-columns: 26px minmax(72px, 120px) minmax(0, 1fr) 30px;
-    padding: 4px 10px;
+  .wedit-fm-type-btn svg,
+  .wedit-fm-delete-btn svg {
+    width: 18px;
+    height: 18px;
   }
 
   .wedit-fm-key-input,
   .wedit-fm-value-input,
   .wedit-fm-tags-input {
-    height: 32px;
+    height: var(--control-touch);
   }
 
   .wedit-fm-tags {
-    min-height: 32px;
-    padding: 1px 2px;
+    min-height: var(--control-touch);
+    padding: 2px 4px;
+    gap: var(--space-2);
   }
 
   .wedit-fm-pill {
-    padding: 4px 5px 4px 9px;
-    font-size: 12px;
+    padding: 3px 3px 3px 10px;
+    font-size: var(--ui-12);
   }
 
   .wedit-fm-pill-remove {
-    width: 18px;
-    height: 18px;
-    opacity: 0.7;
-  }
-
-  .wedit-fm-pill-remove svg {
-    width: 12px;
-    height: 12px;
+    width: 24px;
+    height: 24px;
+    margin-right: -1px;
+    opacity: 0.85;
   }
 
   .wedit-fm-switch {
     width: 44px;
     height: 26px;
+  }
+
+  /* Expand the 26px-tall switch to a 40px touch target without changing its look. */
+  .wedit-fm-switch::after {
+    content: '';
+    position: absolute;
+    inset: -7px -2px;
   }
 
   .wedit-fm-switch-thumb {
@@ -2533,38 +2587,40 @@ body {
   }
 
   .wedit-fm-complex-btn {
-    height: 32px;
+    height: var(--control-touch);
+    padding: 0 8px;
   }
 
   .wedit-fm-add {
-    height: 38px;
-    opacity: 0.85;
+    height: var(--control-touch);
+    opacity: 1;
   }
 
+  .wedit-topbar .wedit-more-group .wedit-btn,
   .wedit-fm-menu-item {
-    height: 40px;
-    font-size: 14px;
+    height: var(--control-touch);
+    font-size: var(--ui-14);
   }
 
   .wedit-fm-toast-undo {
-    min-height: 32px;
-    padding: 4px 8px;
+    min-height: var(--control-touch);
+    padding: 4px 10px;
   }
 
   .wedit-fm-yaml-pre,
   .wedit-fm-yaml-input {
-    font-size: 16px !important;
+    font-size: var(--ui-16) !important;
   }
 
   .wedit-fm-yaml-hint {
-    font-size: 12.5px;
+    font-size: var(--ui-13);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .wedit-editor-host:not([hidden]),
   .wedit-source-host:not([hidden]) {
-    animation: wedit-view-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
+    animation: wedit-view-in var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1);
   }
 
   @keyframes wedit-view-in {
@@ -2580,6 +2636,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .wedit-btn,
+  .wedit-dialog-close,
   .wedit-dialog-backdrop,
   .wedit-dialog-card,
   .wedit-more-group,
@@ -2773,11 +2831,11 @@ body {
   position: sticky;
   top: 0;
   width: 100%;
-  padding: 8px;
+  padding: var(--space-2);
   color: var(--text-primary);
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
 }
 
 .wedit-theme-menu {
@@ -2788,7 +2846,7 @@ body {
 }
 
 .wedit-theme-option {
-  gap: 9px;
+  gap: var(--space-2);
 }
 
 .wedit-theme-option-icon {
@@ -2817,7 +2875,7 @@ body {
   align-items: center;
   margin-left: auto;
   opacity: 0;
-  transition: opacity 140ms ease;
+  transition: opacity var(--motion-fast) ease;
 }
 
 .wedit-theme-option[aria-checked='true'] .wedit-theme-option-check {

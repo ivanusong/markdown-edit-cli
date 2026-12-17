@@ -1181,7 +1181,7 @@ export class FrontmatterPanel {
     // Commit the inverted positions before playing, or both writes batch into one frame.
     void this.fieldsEl.offsetHeight;
     for (const [el] of deltas) {
-      el.style.transition = 'transform 200ms cubic-bezier(0.23, 1, 0.32, 1)';
+      el.style.transition = 'transform var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1)';
       el.style.transform = '';
     }
     const settle = () => {

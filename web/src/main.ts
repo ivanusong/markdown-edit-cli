@@ -62,8 +62,9 @@ function buildShell(root: HTMLElement) {
       <header class="wedit-topbar">
         <div class="wedit-topbar-left">
           <span class="wedit-filename" id="wedit-filename">${text.loading}</span>
-          <button type="button" class="wedit-btn wedit-status" id="wedit-save-btn"
-            aria-live="polite" aria-keyshortcuts="Control+s Meta+s" disabled hidden></button>
+          <span class="wedit-status" id="wedit-status" role="status" hidden></span>
+          <button type="button" class="wedit-btn" id="wedit-save-btn"
+            aria-keyshortcuts="Control+s Meta+s" hidden></button>
         </div>
         <div class="wedit-topbar-right">
           <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-undo-btn" hidden disabled
@@ -113,10 +114,11 @@ function buildShell(root: HTMLElement) {
       </div>
 
       <div class="wedit-banner" id="wedit-conflict-banner" hidden>
-        <span>${text.conflict}</span>
+        <span role="alert"></span>
         <div class="wedit-banner-actions">
-          <button type="button" class="wedit-btn" id="wedit-reload-btn">${text.reload}</button>
-          <button type="button" class="wedit-btn" id="wedit-ignore-btn">${text.ignore}</button>
+          <button type="button" class="wedit-btn" id="wedit-read-btn" hidden>${text.retryRead}</button>
+          <button type="button" class="wedit-btn" id="wedit-reload-btn"></button>
+          <button type="button" class="wedit-btn" id="wedit-keep-btn"></button>
         </div>
       </div>
 
@@ -160,10 +162,12 @@ function buildShell(root: HTMLElement) {
     exitCloseBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-close-btn')!,
     exitDiscardBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-discard-btn')!,
     exitSaveBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-save-btn')!,
+    status: root.querySelector<HTMLSpanElement>('#wedit-status')!,
+    readBtn: root.querySelector<HTMLButtonElement>('#wedit-read-btn')!,
     saveBtn: root.querySelector<HTMLButtonElement>('#wedit-save-btn')!,
     bannerEl: root.querySelector<HTMLDivElement>('#wedit-conflict-banner')!,
     reloadBtn: root.querySelector<HTMLButtonElement>('#wedit-reload-btn')!,
-    ignoreBtn: root.querySelector<HTMLButtonElement>('#wedit-ignore-btn')!,
+    keepBtn: root.querySelector<HTMLButtonElement>('#wedit-keep-btn')!,
     disconnectBanner: root.querySelector<HTMLDivElement>('#wedit-disconnect-banner')!,
     disconnectIcon: root.querySelector<HTMLSpanElement>('#wedit-disconnect-icon')!,
     disconnectText: root.querySelector<HTMLSpanElement>('#wedit-disconnect-text')!,
@@ -370,6 +374,7 @@ async function bootstrap(): Promise<void> {
     ui.disconnectIcon.innerHTML = unsaved ? SAVE_ICONS.error : DISCONNECTED_ICON;
     ui.disconnectText.textContent = unsaved ? text.disconnectedUnsaved : text.disconnectedSaved;
     if (unsaved) {
+      ui.disconnectBanner.querySelector('.wedit-banner-actions')!.append(ui.copyContentBtn);
       if (ui.copyContentBtn.hidden) resetCopyButton();
       ui.copyContentBtn.hidden = false;
     } else {
@@ -379,19 +384,34 @@ async function bootstrap(): Promise<void> {
   };
 
   const isExitDialogOpen = () => ui.exitDialog.dataset.open === 'true';
+  const setBackgroundInert = (inert: boolean) => {
+    for (const child of ui.exitDialog.parentElement!.children) {
+      if (child !== ui.exitDialog && child instanceof HTMLElement) child.inert = inert;
+    }
+  };
+  let exitDialogReturnFocus: HTMLElement | null = null;
 
-  const closeExitDialog = () => {
+  const closeExitDialog = (restoreFocus = true) => {
     if (!isExitDialogOpen()) return;
     ui.exitDialog.dataset.open = 'false';
     ui.exitDialog.setAttribute('aria-hidden', 'true');
     ui.exitDialog.inert = true;
+    setBackgroundInert(false);
+    const returnFocus = exitDialogReturnFocus;
+    exitDialogReturnFocus = null;
+    if (restoreFocus && returnFocus?.isConnected && !returnFocus.hasAttribute('disabled')) {
+      returnFocus.focus();
+    }
   };
 
   const openExitDialog = () => {
     setMoreMenuOpen(false);
+    const active = document.activeElement;
+    exitDialogReturnFocus = active instanceof HTMLElement && active !== document.body ? active : ui.exitBtn;
     const hasConflict = !!pendingExternal;
     ui.exitDialogDesc.textContent = hasConflict ? text.exitDialogConflict : text.exitDialogMessage;
     ui.exitSaveBtn.hidden = hasConflict;
+    setBackgroundInert(true);
     ui.exitDialog.inert = false;
     ui.exitDialog.setAttribute('aria-hidden', 'false');
     ui.exitDialog.dataset.open = 'true';
@@ -403,17 +423,17 @@ async function bootstrap(): Promise<void> {
     reconcileDirtyState();
     stopped = true;
     clearSaveTimer();
-    closeExitDialog();
+    closeExitDialog(false);
     setMoreMenuOpen(false);
     disconnectSocket?.(closeReason);
     disconnectSocket = null;
     ui.bannerEl.hidden = true;
     document.title = `[${text.stopped}] ${initialFile.filename} - wedit`;
-    ui.saveBtn.hidden = false;
-    ui.saveBtn.dataset.state = 'disconnected';
-    ui.saveBtn.disabled = true;
-    ui.saveBtn.innerHTML = DISCONNECTED_ICON + `<span class="wedit-status-label">${text.disconnected}</span>`;
-    ui.saveBtn.title = text.disconnectedTitle;
+    ui.saveBtn.hidden = true;
+    ui.status.hidden = false;
+    ui.status.dataset.state = 'disconnected';
+    ui.status.innerHTML = DISCONNECTED_ICON + `<span>${text.disconnected}</span>`;
+    ui.status.title = text.disconnectedTitle;
     ui.exitBtn.disabled = true;
 
     const unsaved = hasUnsavedChanges();
@@ -431,13 +451,14 @@ async function bootstrap(): Promise<void> {
   const setSaveStatus = (next: SaveStatus) => {
     if (stopped) return;
     saveStatus = next;
-    ui.saveBtn.hidden = false;
-    ui.saveBtn.dataset.state = next;
-    ui.saveBtn.disabled = !!pendingExternal || next === 'saving' || next === 'saved';
-    ui.saveBtn.innerHTML = SAVE_ICONS[next] + `<span class="wedit-status-label">${text[next]}</span>`;
+    ui.status.hidden = !!pendingExternal || next === 'dirty';
+    ui.status.dataset.state = next;
+    ui.status.innerHTML = SAVE_ICONS[next] + `<span class="wedit-status-label">${text[next]}</span>`;
+    ui.saveBtn.hidden = !!pendingExternal || (next !== 'dirty' && next !== 'error');
     const action = next === 'error' ? text.retry : text.dirty;
-    ui.saveBtn.title = pendingExternal ? text.conflict
-      : ui.saveBtn.disabled ? text[next] : `${action} (Ctrl+S / Cmd+S)`;
+    ui.saveBtn.title = `${action} (Ctrl+S / Cmd+S)`;
+    ui.saveBtn.setAttribute('aria-label', action);
+    ui.saveBtn.innerHTML = SAVE_ICONS.dirty + `<span class="wedit-status-label">${action}</span>`;
     updateExitButton();
   };
 
@@ -514,6 +535,7 @@ async function bootstrap(): Promise<void> {
         setSaveStatus('dirty');
         return false;
       }
+      ui.bannerEl.hidden = true;
       lastSavedContent = contentToSave;
       baseVersion = result.version;
       if (saveBaseline) {
@@ -721,34 +743,47 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  ui.exitCloseBtn.addEventListener('click', closeExitDialog);
+  ui.exitCloseBtn.addEventListener('click', () => closeExitDialog());
   ui.exitDialog.addEventListener('click', (event) => {
     if (event.target === ui.exitDialog) closeExitDialog();
   });
   ui.exitDiscardBtn.addEventListener('click', () => {
-    closeExitDialog();
+    closeExitDialog(false);
     void exitNow('discard');
   });
   ui.exitSaveBtn.addEventListener('click', () => {
-    closeExitDialog();
+    closeExitDialog(false);
     void exitNow('save');
   });
 
   window.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab' && isExitDialogOpen()) {
+      const first = ui.exitCloseBtn;
+      const last = ui.exitSaveBtn.hidden ? ui.exitDiscardBtn : ui.exitSaveBtn;
+      if (document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       if (isExitDialogOpen()) {
         event.preventDefault();
         closeExitDialog();
         return;
       }
+      // Let the native Escape action dismiss the theme or language popover first.
+      if (ui.moreGroup.querySelector(':popover-open')) return;
       if (ui.moreGroup.dataset.open === 'true') {
         event.preventDefault();
         setMoreMenuOpen(false);
+        ui.moreBtn.focus();
         return;
       }
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
+      if (isExitDialogOpen()) return;
       void saveNow(true);
     }
   });
@@ -775,7 +810,26 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  // Conflict banner actions
+  // Reuse the copy action across mutually exclusive file warnings.
+  const showFileWarning = (message: string, readFailed: boolean) => {
+    ui.bannerEl.querySelector('span')!.textContent = message;
+    ui.readBtn.hidden = !readFailed;
+    ui.reloadBtn.hidden = ui.keepBtn.hidden = readFailed;
+    ui.readBtn.before(ui.copyContentBtn);
+    resetCopyButton();
+    ui.copyContentBtn.hidden = false;
+    ui.bannerEl.hidden = false;
+  };
+
+  ui.readBtn.addEventListener('click', async () => {
+    ui.readBtn.disabled = true;
+    try {
+      await refreshFile();
+    } finally {
+      ui.readBtn.disabled = false;
+    }
+  });
+
   ui.copyContentBtn.addEventListener('click', () => {
     const content = editor ? editor.getContent() : lastSavedContent;
     void copyText(content).then((copied) => {
@@ -804,7 +858,7 @@ async function bootstrap(): Promise<void> {
     setSaveStatus('saved');
   });
 
-  ui.ignoreBtn.addEventListener('click', () => {
+  ui.keepBtn.addEventListener('click', () => {
     if (!pendingExternal) return;
     // Recreate a deleted, untouched file byte-for-byte without editor serialization.
     const snapshot = isDirty ? undefined : lastSavedContent;
@@ -823,7 +877,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
     const id = ++refreshId;
-    if (version === baseVersion && !pendingExternal) return;
+    if (version === baseVersion && !pendingExternal && ui.bannerEl.hidden) return;
     let disk: FilePayload;
     try {
       disk = await fetchFile();
@@ -832,7 +886,7 @@ async function bootstrap(): Promise<void> {
         stopForDisconnect(false);
         return;
       }
-      if (id === refreshId) setSaveStatus('error');
+      if (id === refreshId && !stopped) showFileWarning(text.refreshFailed, true);
       return;
     }
     // A newer notification or a save can supersede an in-flight GET.
@@ -869,10 +923,9 @@ async function bootstrap(): Promise<void> {
     }
 
     pendingExternal = disk;
-    ui.bannerEl.querySelector('span')!.textContent = deleted ? text.deleted : text.conflict;
-    ui.reloadBtn.textContent = deleted ? text.discard : text.reload;
-    ui.ignoreBtn.textContent = deleted ? text.recreate : text.ignore;
-    ui.bannerEl.hidden = false;
+    ui.reloadBtn.textContent = deleted ? text.discard : text.useDisk;
+    ui.keepBtn.textContent = deleted ? text.recreate : text.keepEdits;
+    showFileWarning(deleted ? text.deleted : text.conflict, false);
     setSaveStatus('dirty');
   }
 
