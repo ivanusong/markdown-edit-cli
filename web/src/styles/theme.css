@@ -988,43 +988,22 @@ body {
 
 .wedit-lang-btn {
   max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.wedit-source-wrap-toggle {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-}
-
-.wedit-source-wrap-toggle[hidden] {
+.wedit-lang-icon {
   display: none;
+  flex-shrink: 0;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .wedit-source-wrap-toggle:hover {
-    color: var(--text-primary);
-  }
+.wedit-lang-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.wedit-source-wrap-toggle input[type='checkbox'] {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
+.wedit-lang-caret {
+  flex-shrink: 0;
+  opacity: 0.65;
 }
 
 .wedit-source-editor {
@@ -1132,9 +1111,9 @@ body {
       visibility 0s linear 0s;
   }
 
-  .wedit-more-group .wedit-btn,
-  .wedit-more-group .wedit-source-wrap-toggle {
+  .wedit-more-group .wedit-btn {
     width: 100%;
+    max-width: none;
     height: 38px;
     padding: 0 10px;
     justify-content: flex-start;
@@ -1149,8 +1128,17 @@ body {
     padding: 0 10px;
   }
 
+  .wedit-more-group .wedit-lang-icon {
+    display: inline-block;
+  }
+
+  .wedit-more-group .wedit-lang-caret {
+    margin-left: auto;
+  }
+
   .wedit-more-group .wedit-menu-label {
     display: inline;
+    white-space: nowrap;
   }
 
   .wedit-more-group [hidden] {
@@ -1210,16 +1198,6 @@ body {
 
   .wedit-banner .wedit-btn {
     height: 32px;
-  }
-
-  .wedit-source-wrap-toggle {
-    gap: 8px;
-    min-height: 36px;
-  }
-
-  .wedit-source-wrap-toggle input[type='checkbox'] {
-    width: 18px;
-    height: 18px;
   }
 
   .milkdown-block-handle {

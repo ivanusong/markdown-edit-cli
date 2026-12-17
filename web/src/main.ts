@@ -40,6 +40,7 @@ const SUN_ICON = icon('M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M12 2v2 M12 20v2 M2 12
 const MOON_ICON = icon('M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z');
 const AUTO_ICON = icon('M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M8 21h8 M12 17v4');
 const SOURCE_ICON = icon('m7 7-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16');
+const WRAP_ICON = icon('M3 6h18 M3 12h15a3 3 0 1 1 0 6h-4 M16 16l-2 2 2 2 M3 18h7');
 const UNDO_ICON = icon('M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11');
 const REDO_ICON = icon('m15 14 5-5-5-5 M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13');
 const DISCONNECTED_ICON = icon('M19 5l3-3 M2 22l3-3 M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z M7.5 13.5 10 11 M10.5 16.5 13 14 M12 6l6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z');
@@ -74,13 +75,12 @@ function buildShell(root: HTMLElement) {
           >${MORE_ICON}</button>
           <div class="wedit-more-group" id="wedit-more-group">
             <span id="wedit-lang-slot" hidden></span>
-            <label class="wedit-source-wrap-toggle" id="wedit-source-wrap-toggle" hidden>
-              <input type="checkbox" id="wedit-source-wrap-checkbox" />
-              <span>${text.wrap}</span>
-            </label>
+            <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-wrap-btn" hidden
+              aria-label="${text.wrap}" aria-pressed="false" title="${text.wrap}"
+            >${WRAP_ICON}<span class="wedit-menu-label">${text.wrap}</span></button>
             <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-mode-btn" hidden
               aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
-            >${SOURCE_ICON}<span class="wedit-menu-label">${text.source}</span></button>
+            >${SOURCE_ICON}<span class="wedit-menu-label">${text.sourceShort}</span></button>
             <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-theme-btn"></button>
           </div>
           <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-exit-btn"
@@ -169,8 +169,7 @@ function buildShell(root: HTMLElement) {
     sourceHost: root.querySelector<HTMLDivElement>('#wedit-source-host')!,
     sourceEditorHost: root.querySelector<HTMLDivElement>('#wedit-source-editor')!,
     langSlot: root.querySelector<HTMLSpanElement>('#wedit-lang-slot')!,
-    sourceWrapToggle: root.querySelector<HTMLLabelElement>('#wedit-source-wrap-toggle')!,
-    sourceWrapCheckbox: root.querySelector<HTMLInputElement>('#wedit-source-wrap-checkbox')!,
+    wrapBtn: root.querySelector<HTMLButtonElement>('#wedit-wrap-btn')!,
   };
 }
 
@@ -192,7 +191,7 @@ async function bootstrap(): Promise<void> {
   }
 
   // Keep the selection and software keyboard when a tap synthesizes a mouse press.
-  for (const button of [ui.saveBtn, ui.moreBtn, ui.themeBtn, ui.exitBtn, ui.sourceWrapCheckbox]) {
+  for (const button of [ui.saveBtn, ui.moreBtn, ui.wrapBtn, ui.themeBtn, ui.exitBtn]) {
     button.addEventListener('mousedown', (event) => {
       const active = document.activeElement;
       if (active instanceof HTMLElement && active.isContentEditable && isTouchDevice()) {
@@ -241,11 +240,17 @@ async function bootstrap(): Promise<void> {
     dark: text.auto,
     auto: text.light,
   };
+  const THEME_SHORT_LABEL: Record<ThemePreference, string> = {
+    light: text.lightShort,
+    dark: text.darkShort,
+    auto: text.autoShort,
+  };
   let themePreference: ThemePreference = getInitialPreference();
   const renderTheme = () => {
     applyTheme(resolveTheme(themePreference));
     const nextLabel = THEME_NEXT_LABEL[themePreference];
-    ui.themeBtn.innerHTML = THEME_ICONS[themePreference] + `<span class="wedit-menu-label">${nextLabel}</span>`;
+    const shortLabel = THEME_SHORT_LABEL[themePreference];
+    ui.themeBtn.innerHTML = THEME_ICONS[themePreference] + `<span class="wedit-menu-label">${shortLabel}</span>`;
     ui.themeBtn.title = nextLabel;
     ui.themeBtn.setAttribute('aria-label', nextLabel);
   };
@@ -625,11 +630,12 @@ async function bootstrap(): Promise<void> {
     // Mode toggle: WYSIWYG <-> Source
     const renderModeButton = (mode: EditorMode) => {
       const label = mode === 'wysiwyg' ? text.source : text.visual;
+      const shortLabel = mode === 'wysiwyg' ? text.sourceShort : text.visualShort;
       ui.modeBtn.setAttribute('aria-pressed', String(mode === 'source'));
       ui.modeBtn.title = label;
       ui.modeBtn.setAttribute('aria-label', label);
-      ui.modeBtn.innerHTML = SOURCE_ICON + `<span class="wedit-menu-label">${label}</span>`;
-      ui.sourceWrapToggle.hidden = mode !== 'source';
+      ui.modeBtn.innerHTML = SOURCE_ICON + `<span class="wedit-menu-label">${shortLabel}</span>`;
+      ui.wrapBtn.hidden = mode !== 'source';
     };
     renderModeButton('wysiwyg');
 
@@ -654,7 +660,7 @@ async function bootstrap(): Promise<void> {
   } else {
     const { mountSourceFile } = await import('./source-file.ts');
     ui.sourceHost.hidden = false;
-    ui.sourceWrapToggle.hidden = false;
+    ui.wrapBtn.hidden = false;
     editor = mountSourceFile(
       ui.sourceHost,
       ui.langSlot,
@@ -679,9 +685,15 @@ async function bootstrap(): Promise<void> {
     renderHistoryButtons(editor.getHistoryState());
   });
 
-  ui.sourceWrapCheckbox.checked = editor.isSourceLineWrapping();
-  ui.sourceWrapCheckbox.addEventListener('change', () => {
-    editor?.setSourceLineWrapping(ui.sourceWrapCheckbox.checked);
+  const renderWrapButton = (enabled: boolean) => {
+    ui.wrapBtn.setAttribute('aria-pressed', String(enabled));
+  };
+  renderWrapButton(editor.isSourceLineWrapping());
+  ui.wrapBtn.addEventListener('click', () => {
+    if (!editor) return;
+    const next = !editor.isSourceLineWrapping();
+    editor.setSourceLineWrapping(next);
+    renderWrapButton(next);
   });
 
   ui.loadingEl.hidden = true;
