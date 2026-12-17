@@ -20,18 +20,18 @@ use opener::{close_rex_forwards, find_rex_forwards, open_browser, resolve_rex_mo
 use server::{read_file_with_mtime, router, AppState};
 use watcher::spawn_watcher;
 
-const VERSION: &str = match option_env!("MDE_VERSION") {
+const VERSION: &str = match option_env!("WED_VERSION") {
     Some(v) if !v.is_empty() => v,
     _ => env!("CARGO_PKG_VERSION"),
 };
 
 #[derive(Parser, Debug)]
-#[command(name = "mde", version = VERSION, about = "Live editor for Markdown, code and configuration files")]
+#[command(name = "wed", version = VERSION, about = "Live web editor for Markdown, code and configuration files")]
 struct Cli {
     /// UTF-8 text file path to edit
     file: PathBuf,
 
-    /// Path to config TOML file (defaults to $XDG_CONFIG_HOME/mde/config.toml or ~/.config/mde/config.toml)
+    /// Path to config TOML file (defaults to $XDG_CONFIG_HOME/wed/config.toml or ~/.config/wed/config.toml)
     #[arg(long)]
     config: Option<PathBuf>,
 
@@ -229,7 +229,7 @@ async fn shutdown_signal(state: AppState, rex_port: Option<u16>) {
     let (rex, _) = tokio::join!(find_rex, wait_clients);
 
     // Close Rex forwards only after the shutdown ACK wait has completed, but before
-    // `axum::serve` drops the TCP listener so a new `mde` cannot reclaim the port mid-cleanup.
+    // `axum::serve` drops the TCP listener so a new `wed` cannot reclaim the port mid-cleanup.
     if let Some((port, ids)) = rex {
         close_rex_forwards(port, ids).await;
     }

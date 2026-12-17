@@ -16,10 +16,10 @@ pub fn default_cache_dir() -> Option<PathBuf> {
 
 pub fn default_cache_dir_with(xdg: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
     if let Some(dir) = xdg.filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(dir).join("mde").join("themes"));
+        return Some(PathBuf::from(dir).join("wed").join("themes"));
     }
     home.filter(|v| !v.is_empty())
-        .map(|dir| PathBuf::from(dir).join(".cache").join("mde").join("themes"))
+        .map(|dir| PathBuf::from(dir).join(".cache").join("wed").join("themes"))
 }
 
 pub fn is_http_url(spec: &str) -> bool {
@@ -124,18 +124,18 @@ mod tests {
         assert!(is_http_url("  http://localhost:8000/a.css "));
         assert!(!is_http_url("~/themes/custom.css"));
         assert!(!is_http_url("./theme.css"));
-        assert!(!is_http_url("/etc/mde/theme.css"));
+        assert!(!is_http_url("/etc/wed/theme.css"));
     }
 
     #[test]
     fn resolves_cache_dir_with_xdg_priority() {
         assert_eq!(
             default_cache_dir_with(Some(OsStr::new("/tmp/xdg")), Some(OsStr::new("/home/u"))),
-            Some(PathBuf::from("/tmp/xdg/mde/themes"))
+            Some(PathBuf::from("/tmp/xdg/wed/themes"))
         );
         assert_eq!(
             default_cache_dir_with(None, Some(OsStr::new("/home/u"))),
-            Some(PathBuf::from("/home/u/.cache/mde/themes"))
+            Some(PathBuf::from("/home/u/.cache/wed/themes"))
         );
     }
 

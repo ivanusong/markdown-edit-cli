@@ -540,27 +540,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "markdown-edit-cli"
-version = "0.0.0-dev"
-dependencies = [
- "axum",
- "clap",
- "flate2",
- "futures-util",
- "include_dir",
- "mime_guess",
- "notify",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-tungstenite",
- "toml",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1257,6 +1236,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b67efb37e106e55ce722a510d6b5f9c17f083e5fc79afc2badeb12cc313d9487"
 dependencies = [
  "wit-bindgen",
+]
+
+[[package]]
+name = "web-editor-cli"
+version = "0.0.0-dev"
+dependencies = [
+ "axum",
+ "clap",
+ "flate2",
+ "futures-util",
+ "include_dir",
+ "mime_guess",
+ "notify",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

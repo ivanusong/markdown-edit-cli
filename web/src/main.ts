@@ -42,43 +42,43 @@ const SAVE_ICONS = {
 
 function buildShell(root: HTMLElement) {
   root.innerHTML = `
-    <div class="mde-shell">
-      <header class="mde-topbar">
-        <div class="mde-topbar-left">
-          <span class="mde-filename" id="mde-filename">${text.loading}</span>
-          <button type="button" class="mde-btn mde-status" id="mde-save-btn"
+    <div class="wed-shell">
+      <header class="wed-topbar">
+        <div class="wed-topbar-left">
+          <span class="wed-filename" id="wed-filename">${text.loading}</span>
+          <button type="button" class="wed-btn wed-status" id="wed-save-btn"
             aria-live="polite" aria-keyshortcuts="Control+s Meta+s" disabled hidden></button>
         </div>
-        <div class="mde-topbar-right">
-          <span id="mde-lang-slot" hidden></span>
-          <label class="mde-source-wrap-toggle" id="mde-source-wrap-toggle" hidden>
-            <input type="checkbox" id="mde-source-wrap-checkbox" />
+        <div class="wed-topbar-right">
+          <span id="wed-lang-slot" hidden></span>
+          <label class="wed-source-wrap-toggle" id="wed-source-wrap-toggle" hidden>
+            <input type="checkbox" id="wed-source-wrap-checkbox" />
             <span>${text.wrap}</span>
           </label>
-          <button type="button" class="mde-btn mde-btn-icon" id="mde-mode-btn" hidden
+          <button type="button" class="wed-btn wed-btn-icon" id="wed-mode-btn" hidden
             aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
           >${SOURCE_ICON}</button>
-          <button type="button" class="mde-btn mde-btn-icon" id="mde-theme-btn"></button>
+          <button type="button" class="wed-btn wed-btn-icon" id="wed-theme-btn"></button>
         </div>
       </header>
 
-      <div class="mde-banner" id="mde-conflict-banner" hidden>
+      <div class="wed-banner" id="wed-conflict-banner" hidden>
         <span>${text.conflict}</span>
-        <div class="mde-banner-actions">
-          <button type="button" class="mde-btn" id="mde-reload-btn">${text.reload}</button>
-          <button type="button" class="mde-btn" id="mde-ignore-btn">${text.ignore}</button>
+        <div class="wed-banner-actions">
+          <button type="button" class="wed-btn" id="wed-reload-btn">${text.reload}</button>
+          <button type="button" class="wed-btn" id="wed-ignore-btn">${text.ignore}</button>
         </div>
       </div>
 
-      <main class="mde-main">
-        <div class="mde-message-state" id="mde-loading-state">${text.loadingFile}</div>
-        <div class="mde-editor-host" id="mde-wysiwyg-host" hidden>
-          <div class="mde-frontmatter-host" id="mde-frontmatter-host" hidden></div>
-          <div class="mde-crepe-root" id="mde-crepe-root"></div>
+      <main class="wed-main">
+        <div class="wed-message-state" id="wed-loading-state">${text.loadingFile}</div>
+        <div class="wed-editor-host" id="wed-wysiwyg-host" hidden>
+          <div class="wed-frontmatter-host" id="wed-frontmatter-host" hidden></div>
+          <div class="wed-crepe-root" id="wed-crepe-root"></div>
         </div>
-        <div class="mde-source-host" id="mde-source-host" hidden>
-          <div class="mde-source-card">
-            <div class="mde-source-editor" id="mde-source-editor"></div>
+        <div class="wed-source-host" id="wed-source-host" hidden>
+          <div class="wed-source-card">
+            <div class="wed-source-editor" id="wed-source-editor"></div>
           </div>
         </div>
       </main>
@@ -86,22 +86,22 @@ function buildShell(root: HTMLElement) {
   `;
 
   return {
-    filenameEl: root.querySelector<HTMLSpanElement>('#mde-filename')!,
-    modeBtn: root.querySelector<HTMLButtonElement>('#mde-mode-btn')!,
-    themeBtn: root.querySelector<HTMLButtonElement>('#mde-theme-btn')!,
-    saveBtn: root.querySelector<HTMLButtonElement>('#mde-save-btn')!,
-    bannerEl: root.querySelector<HTMLDivElement>('#mde-conflict-banner')!,
-    reloadBtn: root.querySelector<HTMLButtonElement>('#mde-reload-btn')!,
-    ignoreBtn: root.querySelector<HTMLButtonElement>('#mde-ignore-btn')!,
-    loadingEl: root.querySelector<HTMLDivElement>('#mde-loading-state')!,
-    wysiwygHost: root.querySelector<HTMLDivElement>('#mde-wysiwyg-host')!,
-    frontmatterHost: root.querySelector<HTMLDivElement>('#mde-frontmatter-host')!,
-    crepeRoot: root.querySelector<HTMLDivElement>('#mde-crepe-root')!,
-    sourceHost: root.querySelector<HTMLDivElement>('#mde-source-host')!,
-    sourceEditorHost: root.querySelector<HTMLDivElement>('#mde-source-editor')!,
-    langSlot: root.querySelector<HTMLSpanElement>('#mde-lang-slot')!,
-    sourceWrapToggle: root.querySelector<HTMLLabelElement>('#mde-source-wrap-toggle')!,
-    sourceWrapCheckbox: root.querySelector<HTMLInputElement>('#mde-source-wrap-checkbox')!,
+    filenameEl: root.querySelector<HTMLSpanElement>('#wed-filename')!,
+    modeBtn: root.querySelector<HTMLButtonElement>('#wed-mode-btn')!,
+    themeBtn: root.querySelector<HTMLButtonElement>('#wed-theme-btn')!,
+    saveBtn: root.querySelector<HTMLButtonElement>('#wed-save-btn')!,
+    bannerEl: root.querySelector<HTMLDivElement>('#wed-conflict-banner')!,
+    reloadBtn: root.querySelector<HTMLButtonElement>('#wed-reload-btn')!,
+    ignoreBtn: root.querySelector<HTMLButtonElement>('#wed-ignore-btn')!,
+    loadingEl: root.querySelector<HTMLDivElement>('#wed-loading-state')!,
+    wysiwygHost: root.querySelector<HTMLDivElement>('#wed-wysiwyg-host')!,
+    frontmatterHost: root.querySelector<HTMLDivElement>('#wed-frontmatter-host')!,
+    crepeRoot: root.querySelector<HTMLDivElement>('#wed-crepe-root')!,
+    sourceHost: root.querySelector<HTMLDivElement>('#wed-source-host')!,
+    sourceEditorHost: root.querySelector<HTMLDivElement>('#wed-source-editor')!,
+    langSlot: root.querySelector<HTMLSpanElement>('#wed-lang-slot')!,
+    sourceWrapToggle: root.querySelector<HTMLLabelElement>('#wed-source-wrap-toggle')!,
+    sourceWrapCheckbox: root.querySelector<HTMLInputElement>('#wed-source-wrap-checkbox')!,
   };
 }
 
@@ -170,17 +170,17 @@ async function bootstrap(): Promise<void> {
 
   const customFontFamily = initialFile.config?.font_family?.trim();
   if (customFontFamily) {
-    document.documentElement.style.setProperty('--mde-font-sans', customFontFamily);
+    document.documentElement.style.setProperty('--wed-font-sans', customFontFamily);
   }
   if (initialFile.config?.font_size && initialFile.config.font_size > 0) {
     document.documentElement.style.setProperty(
-      '--mde-font-size',
+      '--wed-font-size',
       `${initialFile.config.font_size}px`,
     );
   }
   if (initialFile.config?.line_height && initialFile.config.line_height > 0) {
     document.documentElement.style.setProperty(
-      '--mde-line-height',
+      '--wed-line-height',
       String(initialFile.config.line_height),
     );
   }
@@ -192,7 +192,7 @@ async function bootstrap(): Promise<void> {
   }
   if (initialFile.config?.text_align === 'justify' || initialFile.config?.text_align === 'left') {
     document.documentElement.style.setProperty(
-      '--mde-text-align',
+      '--wed-text-align',
       initialFile.config.text_align,
     );
   }
@@ -207,7 +207,7 @@ async function bootstrap(): Promise<void> {
 
   ui.filenameEl.textContent = initialFile.filename;
   ui.filenameEl.title = initialFile.path;
-  document.title = `${initialFile.filename} - mde`;
+  document.title = `${initialFile.filename} - wed`;
 
   // State machine
   let lastSavedContent = initialFile.content;
@@ -236,7 +236,7 @@ async function bootstrap(): Promise<void> {
     clearSaveTimer();
     disconnectSocket?.();
     disconnectSocket = null;
-    document.title = `[${text.stopped}] ${initialFile.filename} - mde`;
+    document.title = `[${text.stopped}] ${initialFile.filename} - wed`;
     ui.saveBtn.textContent = text.disconnected;
     ui.saveBtn.title = text.disconnected;
     ui.saveBtn.dataset.state = 'error';

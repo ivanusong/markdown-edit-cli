@@ -171,48 +171,48 @@ function highlightYamlValue(value: string): string {
         }
         end += 1;
       }
-      out += spanHtml('mde-fm-yaml-str', value.slice(i, end));
+      out += spanHtml('wed-fm-yaml-str', value.slice(i, end));
       i = end;
       continue;
     }
     if ('[]{},:'.includes(ch)) {
-      out += spanHtml('mde-fm-yaml-punct', ch);
+      out += spanHtml('wed-fm-yaml-punct', ch);
       i += 1;
       continue;
     }
     const rest = value.slice(i);
     if ((ch === '&' || ch === '*') && /^[&*][A-Za-z0-9_-]+/.test(rest)) {
       const match = /^[&*][A-Za-z0-9_-]+/.exec(rest)![0];
-      out += spanHtml('mde-fm-yaml-anchor', match);
+      out += spanHtml('wed-fm-yaml-anchor', match);
       i += match.length;
       continue;
     }
     if (ch === '!' && /^![^\s,\]}"']+/.test(rest)) {
       const match = /^![^\s,\]}"']+/.exec(rest)![0];
-      out += spanHtml('mde-fm-yaml-key', match);
+      out += spanHtml('wed-fm-yaml-key', match);
       i += match.length;
       continue;
     }
     if ((ch === '|' || ch === '>') && /^[|>][+-]?\d*/.test(rest)) {
       const match = /^[|>][+-]?\d*/.exec(rest)![0];
-      out += spanHtml('mde-fm-yaml-key', match);
+      out += spanHtml('wed-fm-yaml-key', match);
       i += match.length;
       continue;
     }
     const dateMatch = /^\d{4}-\d{2}-\d{2}(?=$|[\s,\]}"'])/.exec(rest);
     if (dateMatch) {
-      out += spanHtml('mde-fm-yaml-num', dateMatch[0]);
+      out += spanHtml('wed-fm-yaml-num', dateMatch[0]);
       i += dateMatch[0].length;
       continue;
     }
     const numMatch = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?=$|[\s,\]}"'])/.exec(rest);
     if (numMatch) {
-      out += spanHtml('mde-fm-yaml-num', numMatch[0]);
+      out += spanHtml('wed-fm-yaml-num', numMatch[0]);
       i += numMatch[0].length;
       continue;
     }
     if (ch === '~' && (i + 1 === value.length || /[\s,\]}]/.test(value[i + 1]!))) {
-      out += spanHtml('mde-fm-yaml-null', '~');
+      out += spanHtml('wed-fm-yaml-null', '~');
       i += 1;
       continue;
     }
@@ -221,9 +221,9 @@ function highlightYamlValue(value: string): string {
       const word = wordMatch[0]!;
       const lower = word.toLowerCase();
       if (lower === 'true' || lower === 'false') {
-        out += spanHtml('mde-fm-yaml-bool', word);
+        out += spanHtml('wed-fm-yaml-bool', word);
       } else if (lower === 'null') {
-        out += spanHtml('mde-fm-yaml-null', word);
+        out += spanHtml('wed-fm-yaml-null', word);
       } else {
         out += escapeHtml(word);
       }
@@ -247,7 +247,7 @@ function highlightYamlLine(line: string): string {
 
   const listMatch = /^-\s+/.exec(rest);
   if (listMatch) {
-    out += spanHtml('mde-fm-yaml-punct', '-');
+    out += spanHtml('wed-fm-yaml-punct', '-');
     out += listMatch[0].slice(1);
     rest = rest.slice(listMatch[0].length);
   }
@@ -257,15 +257,15 @@ function highlightYamlLine(line: string): string {
     const keyPart = rest.slice(0, colon);
     const keyMatch = /^(\s*)([\s\S]*?)(\s*)$/.exec(keyPart)!;
     out += keyMatch[1];
-    out += spanHtml('mde-fm-yaml-key', keyMatch[2]!);
+    out += spanHtml('wed-fm-yaml-key', keyMatch[2]!);
     out += keyMatch[3];
-    out += spanHtml('mde-fm-yaml-punct', ':');
+    out += spanHtml('wed-fm-yaml-punct', ':');
     out += highlightYamlValue(rest.slice(colon + 1));
   } else {
     out += highlightYamlValue(rest);
   }
 
-  if (comment) out += spanHtml('mde-fm-yaml-comment', comment);
+  if (comment) out += spanHtml('wed-fm-yaml-comment', comment);
   return out;
 }
 
@@ -327,25 +327,25 @@ export class FrontmatterPanel {
     this.onChange = options.onChange;
     this.onBodyFocus = options.onBodyFocus;
 
-    this.root = make('div', 'mde-fm');
+    this.root = make('div', 'wed-fm');
     this.root.dataset.expanded = 'false';
     this.root.dataset.view = 'visual';
 
-    this.headerEl = make('div', 'mde-fm-header');
-    this.toggleBtn = make('button', 'mde-fm-toggle');
+    this.headerEl = make('div', 'wed-fm-header');
+    this.toggleBtn = make('button', 'wed-fm-toggle');
     this.toggleBtn.type = 'button';
-    this.toggleBtn.setAttribute('aria-controls', 'mde-fm-collapse');
+    this.toggleBtn.setAttribute('aria-controls', 'wed-fm-collapse');
     this.toggleBtn.setAttribute('aria-expanded', 'false');
     this.toggleBtn.setAttribute('aria-label', text.fmToggle);
-    this.chevronEl = make('span', 'mde-fm-chevron');
+    this.chevronEl = make('span', 'wed-fm-chevron');
     this.chevronEl.innerHTML = ICONS.chevron;
-    const titleEl = make('span', 'mde-fm-title');
+    const titleEl = make('span', 'wed-fm-title');
     titleEl.textContent = text.fmProperties;
-    this.countEl = make('span', 'mde-fm-count');
-    this.summaryEl = make('span', 'mde-fm-summary');
+    this.countEl = make('span', 'wed-fm-count');
+    this.summaryEl = make('span', 'wed-fm-summary');
     this.toggleBtn.append(this.chevronEl, titleEl, this.countEl, this.summaryEl);
 
-    this.yamlBtn = make('button', 'mde-fm-yaml-btn');
+    this.yamlBtn = make('button', 'wed-fm-yaml-btn');
     this.yamlBtn.type = 'button';
     this.yamlBtn.textContent = text.fmYaml;
     this.yamlBtn.title = text.fmEditYaml;
@@ -353,31 +353,31 @@ export class FrontmatterPanel {
     this.yamlBtn.setAttribute('aria-pressed', 'false');
     this.headerEl.append(this.toggleBtn, this.yamlBtn);
 
-    this.collapseEl = make('div', 'mde-fm-collapse');
-    this.collapseEl.id = 'mde-fm-collapse';
+    this.collapseEl = make('div', 'wed-fm-collapse');
+    this.collapseEl.id = 'wed-fm-collapse';
     this.collapseEl.setAttribute('aria-hidden', 'true');
     this.collapseEl.inert = true;
-    const collapseInner = make('div', 'mde-fm-collapse-inner');
+    const collapseInner = make('div', 'wed-fm-collapse-inner');
 
-    this.visualEl = make('div', 'mde-fm-visual');
-    this.fieldsEl = make('div', 'mde-fm-fields');
-    this.addBtn = make('button', 'mde-fm-add');
+    this.visualEl = make('div', 'wed-fm-visual');
+    this.fieldsEl = make('div', 'wed-fm-fields');
+    this.addBtn = make('button', 'wed-fm-add');
     this.addBtn.type = 'button';
-    const addIcon = make('span', 'mde-fm-add-icon');
+    const addIcon = make('span', 'wed-fm-add-icon');
     addIcon.innerHTML = ICONS.plus;
-    const addLabel = make('span', 'mde-fm-add-label');
+    const addLabel = make('span', 'wed-fm-add-label');
     addLabel.textContent = text.fmAddProperty;
     this.addBtn.append(addIcon, addLabel);
     this.visualEl.append(this.fieldsEl, this.addBtn);
 
-    this.yamlViewEl = make('div', 'mde-fm-yaml-view');
+    this.yamlViewEl = make('div', 'wed-fm-yaml-view');
     this.yamlViewEl.hidden = true;
-    const yamlShell = make('div', 'mde-fm-yaml-shell');
-    this.yamlPreEl = make('pre', 'mde-fm-yaml-pre');
+    const yamlShell = make('div', 'wed-fm-yaml-shell');
+    this.yamlPreEl = make('pre', 'wed-fm-yaml-pre');
     this.yamlPreEl.setAttribute('aria-hidden', 'true');
     this.yamlCodeEl = make('code');
     this.yamlPreEl.append(this.yamlCodeEl);
-    this.yamlInputEl = make('textarea', 'mde-fm-yaml-input');
+    this.yamlInputEl = make('textarea', 'wed-fm-yaml-input');
     this.yamlInputEl.setAttribute('spellcheck', 'false');
     this.yamlInputEl.setAttribute('autocapitalize', 'off');
     this.yamlInputEl.setAttribute('autocomplete', 'off');
@@ -386,7 +386,7 @@ export class FrontmatterPanel {
     this.yamlInputEl.rows = 1;
     this.yamlInputEl.setAttribute('aria-label', text.fmYaml);
     yamlShell.append(this.yamlPreEl, this.yamlInputEl);
-    this.yamlHintEl = make('div', 'mde-fm-yaml-hint');
+    this.yamlHintEl = make('div', 'wed-fm-yaml-hint');
     this.yamlHintEl.hidden = true;
     this.yamlHintEl.setAttribute('role', 'status');
     this.yamlViewEl.append(yamlShell, this.yamlHintEl);
@@ -547,12 +547,12 @@ export class FrontmatterPanel {
     }
 
     for (const date of dates) {
-      const span = make('span', 'mde-fm-summary-date');
+      const span = make('span', 'wed-fm-summary-date');
       span.textContent = date;
       this.summaryEl.append(span);
     }
     for (const tag of tags) {
-      const pill = make('span', 'mde-fm-summary-pill');
+      const pill = make('span', 'wed-fm-summary-pill');
       pill.dataset.color = String(tagColorIndex(tag));
       pill.textContent = tag;
       this.summaryEl.append(pill);
@@ -570,12 +570,12 @@ export class FrontmatterPanel {
   }
 
   private createFieldShell(field: FrontmatterFieldModel, index: number): HTMLElement {
-    const shell = make('div', 'mde-fm-row-shell');
+    const shell = make('div', 'wed-fm-row-shell');
     shell.dataset.index = String(index);
-    const row = make('div', 'mde-fm-row');
+    const row = make('div', 'wed-fm-row');
     row.dataset.type = field.type;
 
-    const typeBtn = make('button', 'mde-fm-type-btn');
+    const typeBtn = make('button', 'wed-fm-type-btn');
     typeBtn.type = 'button';
     typeBtn.dataset.action = 'type-menu';
     typeBtn.setAttribute('aria-haspopup', 'menu');
@@ -586,7 +586,7 @@ export class FrontmatterPanel {
     typeBtn.setAttribute('aria-label', `${typeLabel} · ${actionHint}`);
     typeBtn.innerHTML = ICONS[field.type];
 
-    const keyInput = make('input', 'mde-fm-key-input');
+    const keyInput = make('input', 'wed-fm-key-input');
     keyInput.type = 'text';
     keyInput.value = field.key;
     keyInput.setAttribute('spellcheck', 'false');
@@ -596,10 +596,10 @@ export class FrontmatterPanel {
     keyInput.placeholder = text.fmKeyPlaceholder;
     keyInput.setAttribute('aria-label', text.fmKeyLabel);
 
-    const valueEl = make('div', 'mde-fm-value');
+    const valueEl = make('div', 'wed-fm-value');
     this.populateValue(valueEl, field);
 
-    const deleteBtn = make('button', 'mde-fm-delete-btn');
+    const deleteBtn = make('button', 'wed-fm-delete-btn');
     deleteBtn.type = 'button';
     deleteBtn.dataset.action = 'delete';
     deleteBtn.title = text.fmDeleteProperty;
@@ -614,10 +614,10 @@ export class FrontmatterPanel {
   private populateValue(container: HTMLElement, field: FrontmatterFieldModel): void {
     container.replaceChildren();
     if (field.type === 'text' || field.type === 'date') {
-      const input = make('input', 'mde-fm-value-input');
+      const input = make('input', 'wed-fm-value-input');
       input.type = 'text';
       if (field.type === 'date') {
-        input.classList.add('mde-fm-date-input');
+        input.classList.add('wed-fm-date-input');
         input.placeholder = text.fmDatePlaceholder;
       }
       input.dataset.kind = field.type;
@@ -633,16 +633,16 @@ export class FrontmatterPanel {
 
     if (field.type === 'bool') {
       const checked = field.value === true;
-      const sw = make('button', 'mde-fm-switch');
+      const sw = make('button', 'wed-fm-switch');
       sw.type = 'button';
       sw.dataset.action = 'toggle-bool';
       sw.setAttribute('role', 'switch');
       sw.setAttribute('aria-checked', String(checked));
       sw.setAttribute('aria-label', field.key || text.fmSwitchLabel);
       sw.title = text.fmSwitchLabel;
-      const thumb = make('span', 'mde-fm-switch-thumb');
+      const thumb = make('span', 'wed-fm-switch-thumb');
       sw.append(thumb);
-      const boolLabel = make('span', 'mde-fm-bool-label');
+      const boolLabel = make('span', 'wed-fm-bool-label');
       boolLabel.textContent = checked ? 'true' : 'false';
       container.append(sw, boolLabel);
       return;
@@ -650,9 +650,9 @@ export class FrontmatterPanel {
 
     if (field.type === 'tags') {
       const tags = Array.isArray(field.value) ? field.value : [];
-      const wrap = make('div', 'mde-fm-tags');
+      const wrap = make('div', 'wed-fm-tags');
       for (const tag of tags) wrap.append(this.createTagPill(tag));
-      const input = make('input', 'mde-fm-tags-input');
+      const input = make('input', 'wed-fm-tags-input');
       input.type = 'text';
       input.setAttribute('spellcheck', 'false');
       input.setAttribute('autocomplete', 'off');
@@ -665,27 +665,27 @@ export class FrontmatterPanel {
       return;
     }
 
-    const button = make('button', 'mde-fm-complex-btn');
+    const button = make('button', 'wed-fm-complex-btn');
     button.type = 'button';
     button.dataset.action = 'edit-yaml';
     button.title = text.fmEditInYaml;
     const complexLabel = this.complexLabel(field);
     button.setAttribute('aria-label', `${field.key} · ${complexLabel} · ${text.fmEditInYaml}`);
-    const badge = make('span', 'mde-fm-complex-badge');
+    const badge = make('span', 'wed-fm-complex-badge');
     badge.textContent = complexLabel;
-    const summary = make('span', 'mde-fm-complex-summary');
+    const summary = make('span', 'wed-fm-complex-summary');
     summary.textContent = field.summary || '…';
     button.append(badge, summary);
     container.append(button);
   }
 
   private createTagPill(tag: string, entering = false): HTMLSpanElement {
-    const pill = make('span', 'mde-fm-pill');
+    const pill = make('span', 'wed-fm-pill');
     pill.dataset.color = String(tagColorIndex(tag));
     if (entering) pill.classList.add('is-entering');
-    const label = make('span', 'mde-fm-pill-text');
+    const label = make('span', 'wed-fm-pill-text');
     label.textContent = tag;
-    const remove = make('button', 'mde-fm-pill-remove');
+    const remove = make('button', 'wed-fm-pill-remove');
     remove.type = 'button';
     remove.dataset.action = 'remove-tag';
     remove.setAttribute('aria-label', `${text.fmRemoveTag}: ${tag}`);
@@ -735,7 +735,7 @@ export class FrontmatterPanel {
   private handleFieldsClick = (event: MouseEvent): void => {
     const target = event.target as HTMLElement | null;
     if (!target) return;
-    const shell = target.closest<HTMLElement>('.mde-fm-row-shell');
+    const shell = target.closest<HTMLElement>('.wed-fm-row-shell');
     if (!shell) return;
     const index = Number(shell.dataset.index);
     const field = this.model.fields[index];
@@ -773,16 +773,16 @@ export class FrontmatterPanel {
   private handleFieldsInput = (event: Event): void => {
     const target = event.target as HTMLElement | null;
     if (!(target instanceof HTMLInputElement)) return;
-    const shell = target.closest<HTMLElement>('.mde-fm-row-shell');
+    const shell = target.closest<HTMLElement>('.wed-fm-row-shell');
     if (!shell) return;
     const index = Number(shell.dataset.index);
     if (!Number.isInteger(index) || !this.model.fields[index]) return;
 
-    if (target.classList.contains('mde-fm-key-input')) {
+    if (target.classList.contains('wed-fm-key-input')) {
       this.handleKeyInput(target, index);
       return;
     }
-    if (target.classList.contains('mde-fm-value-input')) {
+    if (target.classList.contains('wed-fm-value-input')) {
       const kind: EditableFrontmatterKind = target.dataset.kind === 'date' ? 'date' : 'text';
       const nextRaw = setFrontmatterFieldValue(this.rawYaml, index, target.value, { kind });
       if (nextRaw !== this.rawYaml) this.applyEdit(nextRaw);
@@ -827,15 +827,15 @@ export class FrontmatterPanel {
   private handleFieldsFocusOut = (event: FocusEvent): void => {
     const target = event.target as HTMLElement | null;
     if (!(target instanceof HTMLInputElement)) return;
-    const shell = target.closest<HTMLElement>('.mde-fm-row-shell');
+    const shell = target.closest<HTMLElement>('.wed-fm-row-shell');
     if (!shell) return;
     const index = Number(shell.dataset.index);
     if (!Number.isInteger(index) || !this.model.fields[index]) return;
-    if (target.classList.contains('mde-fm-key-input')) {
+    if (target.classList.contains('wed-fm-key-input')) {
       this.normalizeKeyInput(target, index);
       return;
     }
-    if (target.classList.contains('mde-fm-tags-input')) {
+    if (target.classList.contains('wed-fm-tags-input')) {
       this.commitTagInput(target, index);
     }
   };
@@ -868,7 +868,7 @@ export class FrontmatterPanel {
     if (nextRaw === this.rawYaml) return;
     this.applyEdit(nextRaw);
     const wrap = input.parentElement;
-    if (!wrap || !wrap.classList.contains('mde-fm-tags')) return;
+    if (!wrap || !wrap.classList.contains('wed-fm-tags')) return;
     for (const tag of added) {
       wrap.insertBefore(this.createTagPill(tag, true), input);
     }
@@ -877,10 +877,10 @@ export class FrontmatterPanel {
   private removeTag(index: number, actionEl: HTMLElement): void {
     const field = this.model.fields[index];
     if (!field || field.type !== 'tags' || !Array.isArray(field.value)) return;
-    const pill = actionEl.closest<HTMLElement>('.mde-fm-pill');
+    const pill = actionEl.closest<HTMLElement>('.wed-fm-pill');
     const wrap = pill?.parentElement;
     if (!pill || !wrap) return;
-    const pills = Array.from(wrap.querySelectorAll<HTMLElement>('.mde-fm-pill'));
+    const pills = Array.from(wrap.querySelectorAll<HTMLElement>('.wed-fm-pill'));
     const tagIndex = pills.indexOf(pill);
     if (tagIndex < 0) return;
     const nextTags = [...field.value];
@@ -900,7 +900,7 @@ export class FrontmatterPanel {
     const nextRaw = setFrontmatterFieldValue(this.rawYaml, index, nextTags, { kind: 'tags' });
     if (nextRaw === this.rawYaml) return;
     this.applyEdit(nextRaw);
-    const pills = wrap.querySelectorAll<HTMLElement>('.mde-fm-pill');
+    const pills = wrap.querySelectorAll<HTMLElement>('.wed-fm-pill');
     pills[pills.length - 1]?.remove();
   }
 
@@ -912,7 +912,7 @@ export class FrontmatterPanel {
     if (nextRaw === this.rawYaml) return;
     this.applyEdit(nextRaw);
     button.setAttribute('aria-checked', String(next));
-    const label = button.parentElement?.querySelector<HTMLElement>('.mde-fm-bool-label');
+    const label = button.parentElement?.querySelector<HTMLElement>('.wed-fm-bool-label');
     if (label) label.textContent = next ? 'true' : 'false';
   }
 
@@ -920,16 +920,16 @@ export class FrontmatterPanel {
     if (event.isComposing || event.keyCode === 229) return;
     const target = event.target as HTMLElement | null;
     if (!(target instanceof HTMLInputElement || target instanceof HTMLButtonElement)) return;
-    const shell = target.closest<HTMLElement>('.mde-fm-row-shell');
+    const shell = target.closest<HTMLElement>('.wed-fm-row-shell');
     if (!shell) return;
     const index = Number(shell.dataset.index);
     if (!Number.isInteger(index) || !this.model.fields[index]) return;
 
-    const isKey = target.classList.contains('mde-fm-key-input');
-    const isValueInput = target.classList.contains('mde-fm-value-input');
-    const isTagsInput = target.classList.contains('mde-fm-tags-input');
-    const isSwitch = target.classList.contains('mde-fm-switch');
-    const isComplex = target.classList.contains('mde-fm-complex-btn');
+    const isKey = target.classList.contains('wed-fm-key-input');
+    const isValueInput = target.classList.contains('wed-fm-value-input');
+    const isTagsInput = target.classList.contains('wed-fm-tags-input');
+    const isSwitch = target.classList.contains('wed-fm-switch');
+    const isComplex = target.classList.contains('wed-fm-complex-btn');
 
     if (isTagsInput) {
       if (event.key === 'Enter' || event.key === ',' || event.key === '，') {
@@ -1007,13 +1007,13 @@ export class FrontmatterPanel {
 
   private focusRowControl(index: number, kind: 'key' | 'value'): boolean {
     const shell = this.fieldsEl.querySelector<HTMLElement>(
-      `.mde-fm-row-shell[data-index="${index}"]`,
+      `.wed-fm-row-shell[data-index="${index}"]`,
     );
     if (!shell) return false;
     const selector =
       kind === 'key'
-        ? '.mde-fm-key-input'
-        : '.mde-fm-value-input, .mde-fm-tags-input, .mde-fm-switch, .mde-fm-complex-btn';
+        ? '.wed-fm-key-input'
+        : '.wed-fm-value-input, .wed-fm-tags-input, .wed-fm-switch, .wed-fm-complex-btn';
     const control = shell.querySelector<HTMLElement>(selector);
     if (!control) return false;
     control.focus();
@@ -1038,7 +1038,7 @@ export class FrontmatterPanel {
     this.renderFields();
     const index = this.model.fields.length - 1;
     const shell = this.fieldsEl.querySelector<HTMLElement>(
-      `.mde-fm-row-shell[data-index="${index}"]`,
+      `.wed-fm-row-shell[data-index="${index}"]`,
     );
     if (!shell) return;
     shell.classList.add('is-entering');
@@ -1049,7 +1049,7 @@ export class FrontmatterPanel {
       },
       { once: true },
     );
-    const keyInput = shell.querySelector<HTMLInputElement>('.mde-fm-key-input');
+    const keyInput = shell.querySelector<HTMLInputElement>('.wed-fm-key-input');
     keyInput?.focus();
     keyInput?.select();
   }
@@ -1064,7 +1064,7 @@ export class FrontmatterPanel {
     this.renderHeader();
     this.renderFields();
     const shell = this.fieldsEl.querySelector<HTMLElement>(
-      `.mde-fm-row-shell[data-index="${index}"]`,
+      `.wed-fm-row-shell[data-index="${index}"]`,
     );
     if (!shell) return;
     shell.classList.add('is-entering');
@@ -1076,7 +1076,7 @@ export class FrontmatterPanel {
       { once: true },
     );
     const target = shell.querySelector<HTMLElement>(
-      '.mde-fm-value-input, .mde-fm-tags-input, .mde-fm-switch, .mde-fm-complex-btn',
+      '.wed-fm-value-input, .wed-fm-tags-input, .wed-fm-switch, .wed-fm-complex-btn',
     );
     target?.focus();
   }
@@ -1090,7 +1090,7 @@ export class FrontmatterPanel {
     this.closeMenu();
 
     const shell = this.fieldsEl.querySelector<HTMLElement>(
-      `.mde-fm-row-shell[data-index="${index}"]`,
+      `.wed-fm-row-shell[data-index="${index}"]`,
     );
     this.rawYaml = nextRaw;
     this.model = parseFrontmatterModel(nextRaw);
@@ -1098,7 +1098,7 @@ export class FrontmatterPanel {
     this.onChange(nextRaw);
     this.renderHeader();
 
-    const shells = Array.from(this.fieldsEl.querySelectorAll<HTMLElement>('.mde-fm-row-shell'));
+    const shells = Array.from(this.fieldsEl.querySelectorAll<HTMLElement>('.wed-fm-row-shell'));
     for (const item of shells) {
       if (item === shell) {
         item.dataset.leaving = 'true';
@@ -1125,14 +1125,14 @@ export class FrontmatterPanel {
   private showUndoToast(key: string, beforeRaw: string): void {
     this.clearToast();
     this.undoSnapshot = beforeRaw;
-    const toast = make('div', 'mde-fm-toast');
+    const toast = make('div', 'wed-fm-toast');
     toast.setAttribute('role', 'status');
     toast.setAttribute('aria-live', 'polite');
-    const message = make('span', 'mde-fm-toast-text');
+    const message = make('span', 'wed-fm-toast-text');
     message.textContent = formatFrontmatterDeleted(key);
-    const separator = make('span', 'mde-fm-toast-sep');
+    const separator = make('span', 'wed-fm-toast-sep');
     separator.textContent = '·';
-    const undo = make('button', 'mde-fm-toast-undo');
+    const undo = make('button', 'wed-fm-toast-undo');
     undo.type = 'button';
     undo.textContent = text.fmUndo;
     undo.addEventListener('mousedown', (event) => event.preventDefault());
@@ -1367,18 +1367,18 @@ export class FrontmatterPanel {
     label: string,
     options?: { checked?: boolean; danger?: boolean },
   ): HTMLButtonElement {
-    const button = make('button', 'mde-fm-menu-item');
+    const button = make('button', 'wed-fm-menu-item');
     button.type = 'button';
     button.setAttribute('role', options?.checked ? 'menuitemradio' : 'menuitem');
     if (options?.checked) button.setAttribute('aria-checked', 'true');
     if (options?.danger) button.dataset.danger = 'true';
-    const iconEl = make('span', 'mde-fm-menu-icon');
+    const iconEl = make('span', 'wed-fm-menu-icon');
     iconEl.innerHTML = icon;
-    const labelEl = make('span', 'mde-fm-menu-item-label');
+    const labelEl = make('span', 'wed-fm-menu-item-label');
     labelEl.textContent = label;
     button.append(iconEl, labelEl);
     if (options?.checked) {
-      const check = make('span', 'mde-fm-menu-check');
+      const check = make('span', 'wed-fm-menu-check');
       check.innerHTML = ICONS.check;
       button.append(check);
     }
@@ -1396,7 +1396,7 @@ export class FrontmatterPanel {
     }
     this.closeMenu();
 
-    const menu = make('div', 'mde-fm-menu');
+    const menu = make('div', 'wed-fm-menu');
     menu.setAttribute('role', 'menu');
     const items: HTMLButtonElement[] = [];
 
@@ -1423,7 +1423,7 @@ export class FrontmatterPanel {
       }
     }
 
-    const separator = make('div', 'mde-fm-menu-sep');
+    const separator = make('div', 'wed-fm-menu-sep');
     separator.setAttribute('role', 'separator');
     menu.append(separator);
 

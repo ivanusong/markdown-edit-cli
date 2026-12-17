@@ -35,7 +35,7 @@ export function setSessionId(id: string | null): void {
 }
 
 function sessionHeaders(): Record<string, string> {
-  return activeSessionId ? { 'X-Mde-Session': activeSessionId } : {};
+  return activeSessionId ? { 'X-Wed-Session': activeSessionId } : {};
 }
 
 export interface UploadResult {
@@ -63,14 +63,14 @@ interface PrefetchedSocketState {
 
 declare global {
   interface Window {
-    mdeInitialFile?: Promise<Response | null>;
-    mdeInitialSocket?: PrefetchedSocketState;
+    wedInitialFile?: Promise<Response | null>;
+    wedInitialSocket?: PrefetchedSocketState;
   }
 }
 
 function takePrefetchedSocket() {
-  const initial = window.mdeInitialSocket;
-  delete window.mdeInitialSocket;
+  const initial = window.wedInitialSocket;
+  delete window.wedInitialSocket;
   initial?.detach();
   return initial;
 }
@@ -80,8 +80,8 @@ export function abortFileSocket(): void {
 }
 
 export async function fetchFile(): Promise<FilePayload> {
-  const initial = window.mdeInitialFile;
-  delete window.mdeInitialFile;
+  const initial = window.wedInitialFile;
+  delete window.wedInitialFile;
   const res = (await initial) ?? await fetch('/api/file', {
     method: 'GET',
     headers: { Accept: 'application/json', ...sessionHeaders() },

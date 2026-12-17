@@ -1,20 +1,20 @@
 #!/bin/sh
-# Install mde from GitHub Releases (Linux musl static binary & macOS).
+# Install wed from GitHub Releases (Linux musl static binary & macOS).
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/ivanusong/markdown-edit-cli/master/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/ivanusong/web-editor-cli/master/scripts/install.sh | sh
 #
 # Environment variables:
-#   MDE_INSTALL_DIR  Destination directory (default: ~/.local/bin)
-#   MDE_VERSION      Specific version tag, e.g. v0.5.0 or 0.5.0 (default: latest)
-#   MDE_BASE_URL     Override release base URL (default: https://github.com/ivanusong/markdown-edit-cli/releases)
+#   WED_INSTALL_DIR  Destination directory (default: ~/.local/bin)
+#   WED_VERSION      Specific version tag, e.g. v0.5.0 or 0.5.0 (default: latest)
+#   WED_BASE_URL     Override release base URL (default: https://github.com/ivanusong/web-editor-cli/releases)
 
 set -eu
 
-REPO="ivanusong/markdown-edit-cli"
-BIN_NAME="mde"
-INSTALL_DIR="${MDE_INSTALL_DIR:-${HOME}/.local/bin}"
-BASE_URL="${MDE_BASE_URL:-https://github.com/${REPO}/releases}"
+REPO="ivanusong/web-editor-cli"
+BIN_NAME="wed"
+INSTALL_DIR="${WED_INSTALL_DIR:-${HOME}/.local/bin}"
+BASE_URL="${WED_BASE_URL:-https://github.com/${REPO}/releases}"
 
 say() {
   printf '%s\n' "$*"
@@ -78,10 +78,10 @@ main() {
   target="$(detect_target)"
   archive="${BIN_NAME}-${target}.tar.gz"
 
-  if [ -n "${MDE_VERSION:-}" ]; then
-    case "$MDE_VERSION" in
-      v*) tag="$MDE_VERSION" ;;
-      *) tag="v${MDE_VERSION}" ;;
+  if [ -n "${WED_VERSION:-}" ]; then
+    case "$WED_VERSION" in
+      v*) tag="$WED_VERSION" ;;
+      *) tag="v${WED_VERSION}" ;;
     esac
     download_prefix="${BASE_URL}/download/${tag}"
   else

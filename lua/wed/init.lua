@@ -3,14 +3,14 @@ local M = {}
 local uv = vim.uv or vim.loop
 
 local config = {
-  cmd = "mde",
+  cmd = "wed",
   args = {},
   auto_reload = true,
   sync_cursor = true,
   close_on_buf_unload = true,
 }
 
----@class MdeSession
+---@class WedSession
 ---@field job_id integer
 ---@field file string
 ---@field host? string
@@ -22,12 +22,12 @@ local config = {
 ---@field cursor_timer any
 ---@field last_line? integer
 
----@type table<integer, MdeSession>
+---@type table<integer, WedSession>
 local sessions = {}
-local augroup = vim.api.nvim_create_augroup("MdeNvim", { clear = true })
+local augroup = vim.api.nvim_create_augroup("WedNvim", { clear = true })
 
 local function notify(msg, level)
-  vim.notify("[mde] " .. msg, level or vim.log.levels.INFO)
+  vim.notify("[wed] " .. msg, level or vim.log.levels.INFO)
 end
 
 local function close_handle(handle)
@@ -124,7 +124,7 @@ local function schedule_cursor_sync(bufnr)
 end
 
 local function terminate_job(job_id)
-  -- Prefer SIGTERM so `mde` runs graceful shutdown (including `rex fwd close`).
+  -- Prefer SIGTERM so `wed` runs graceful shutdown (including `rex fwd close`).
   local ok, pid = pcall(vim.fn.jobpid, job_id)
   if ok and type(pid) == "number" and pid > 0 then
     pcall(uv.kill, pid, "sigterm")
@@ -195,7 +195,7 @@ end
 function M.open(file)
   if vim.fn.executable(config.cmd) ~= 1 then
     notify(
-      ("`%s` not found on PATH. Install via: brew install ivanusong/tap/mde"):format(config.cmd),
+      ("`%s` not found on PATH. Install via: brew install ivanusong/tap/wed"):format(config.cmd),
       vim.log.levels.ERROR
     )
     return
@@ -276,7 +276,7 @@ function M.open(file)
       end
       if is_current and not was_stopping and code ~= 0 then
         local detail = #err_lines > 0 and table.concat(err_lines, " | ") or ("exit code " .. code)
-        notify("mde exited unexpectedly: " .. detail, vim.log.levels.ERROR)
+        notify("wed exited unexpectedly: " .. detail, vim.log.levels.ERROR)
       end
     end,
   })

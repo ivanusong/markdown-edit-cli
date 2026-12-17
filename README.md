@@ -1,29 +1,29 @@
-# mde · Edit remote Markdown in your local browser
+# wed · Edit remote files in your local browser
 
 [简体中文](README.zh-CN.md)
 
-**Your file stays on the server. Typing and formatting happen locally.** Edit tables, paste screenshots, or switch to Markdown source without installing a desktop app.
+**Your file stays on the server. Typing and formatting happen locally.** Edit Markdown with live formatting, paste screenshots, or edit code and config files directly in your browser without installing a desktop app.
 
 ```bash
 # Linux / macOS (static binary on Linux, installs to ~/.local/bin)
-curl -fsSL https://raw.githubusercontent.com/ivanusong/markdown-edit-cli/master/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ivanusong/web-editor-cli/master/scripts/install.sh | sh
 
 # Or with Homebrew / mise
-brew install ivanusong/tap/mde
-mise use -g github:ivanusong/markdown-edit-cli
+brew install ivanusong/tap/wed
+mise use -g github:ivanusong/web-editor-cli
 
-mde README.md
+wed README.md
 ```
 
-Run the same command locally or in a remote [Rex](https://www.superlogical.com/rex) terminal. Close the last tab and `mde` exits and cleans up the Rex port forward.
+Run the same command locally or in a remote [Rex](https://www.superlogical.com/rex) terminal. Close the last tab and `wed` exits and cleans up the Rex port forward.
 
-The editor ships as one static binary on Linux (about **4 MiB** on x86_64). Set `MDE_INSTALL_DIR` or `MDE_VERSION` to customize the install script, or download archives directly from [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) and put `mde` on your `PATH`.
+The editor ships as one static binary on Linux (about **4 MiB** on x86_64). Set `WED_INSTALL_DIR` or `WED_VERSION` to customize the install script, or download archives directly from [Releases](https://github.com/ivanusong/web-editor-cli/releases) and put `wed` on your `PATH`.
 
-Open a UTF-8 text file such as `mde compose.yaml` or `mde index.js` to edit source directly. Click the language name to search all bundled CodeMirror languages or choose plain text. Unknown files open as plain text. JSONC uses JSON highlighting and Fish uses Shell highlighting.
+Open a UTF-8 text file such as `wed compose.yaml` or `wed index.js` to edit source directly. Click the language name to search all bundled CodeMirror languages or choose plain text. Unknown files open as plain text. JSONC uses JSON highlighting and Fish uses Shell highlighting.
 
 ## Reopening on a slow connection
 
-`mde` tries ports in a fixed order. When the browser address stays the same, cached scripts and styles save about **545 KB** on the next visit.
+`wed` tries ports in a fixed order. When the browser address stays the same, cached scripts and styles save about **545 KB** on the next visit.
 
 With Chromium simulating 1 Mbps and 300 ms latency, a 64 KiB document took **6.23 s** to open and **1.70 s** to reopen at the same address. Times run from command launch to the first successful keystroke (median of three runs each).
 
@@ -34,7 +34,7 @@ With Chromium simulating 1 Mbps and 300 ms latency, a 64 KiB document took **6.2
 | [Glow](https://github.com/charmbracelet/glow) | Read formatted Markdown in the terminal. |
 | [markdown-preview.nvim](https://github.com/iamcco/markdown-preview.nvim) | Write in Vim or Neovim and follow along in a browser preview. |
 | [Typora](https://typora.io/) | Edit with live formatting in a dedicated desktop app. |
-| **mde** | **Launch from the terminal and edit either the rendered document or its source in your browser.** |
+| **wed** | **Launch from the terminal and edit either the rendered document or source code in your browser.** |
 
 ## Working with your files
 
@@ -50,14 +50,14 @@ Saving is manual by default. Click Save or press `Ctrl+S` / `⌘S`. With autosav
 ## Common commands
 
 ```bash
-mde post.md --assets-dir assets     # Save attachments in a sibling assets directory
-mde notes.md --port 8080 --no-open  # Print the URL without opening a browser
-mde draft.md --keep-alive           # Keep running after the last tab closes
+wed post.md --assets-dir assets     # Save attachments in a sibling assets directory
+wed notes.md --port 8080 --no-open  # Print the URL without opening a browser
+wed draft.md --keep-alive           # Keep running after the last tab closes
 ```
 
-By default, `mde` listens on `127.0.0.1` using the first free port from `4101` through `4199`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `mde --help` for all options.
+By default, `wed` listens on `127.0.0.1` using the first free port from `4101` through `4199`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `wed --help` for all options.
 
-In SSH and headless Linux sessions outside Rex, click the URL printed in the terminal. Alongside localhost, `mde` listens on one additional IPv4 address. It tries Tailscale first (`tailscale ip -4`), then the private SSH server address or the private address used by the default route. It skips opening a browser on the server.
+In SSH and headless Linux sessions outside Rex, click the URL printed in the terminal. Alongside localhost, `wed` listens on one additional IPv4 address. It tries Tailscale first (`tailscale ip -4`), then the private SSH server address or the private address used by the default route. It skips opening a browser on the server.
 
 **Anyone who can reach the port can read and edit the document and upload files.** Set `lan = false` to disable LAN fallback. An explicit `--host` or configured `host` overrides automatic listening. Use `--host 127.0.0.1` for local access only.
 
@@ -65,25 +65,24 @@ In SSH and headless Linux sessions outside Rex, click the URL printed in the ter
 
 Press `<leader>M` to toggle the current document. The browser follows your Neovim cursor and stops scrolling while you type in the browser. Browser saves reload the buffer if it has no unsaved changes.
 
-With `mde` on your `PATH`, load the plugin with [lazy.nvim](https://github.com/folke/lazy.nvim).
+With `wed` on your `PATH`, load the plugin with [lazy.nvim](https://github.com/folke/lazy.nvim).
 
 ```lua
 {
-  "ivanusong/markdown-edit-cli",
-  ft = "markdown",
-  cmd = { "MdeOpen", "MdeStop", "MdeToggle" },
+  "ivanusong/web-editor-cli",
+  cmd = { "WedOpen", "WedStop", "WedToggle" },
   keys = {
-    { "<leader>M", "<cmd>MdeToggle<cr>", ft = "markdown", desc = "Markdown Live Edit (mde)" },
+    { "<leader>M", "<cmd>WedToggle<cr>", desc = "Web Live Edit (wed)" },
   },
   opts = {},
 }
 ```
 
-Use `:MdeOpen [file]`, `:MdeToggle`, or `:MdeStop`. Run `:MdeStop!` to stop all plugin sessions.
+Use `:WedOpen [file]`, `:WedToggle`, or `:WedStop`. Run `:WedStop!` to stop all plugin sessions.
 
 ## Configuration
 
-`mde` automatically loads `~/.config/mde/config.toml` (or `$XDG_CONFIG_HOME/mde/config.toml`) if present. CLI flags override the config file, which overrides the defaults.
+`wed` automatically loads `~/.config/wed/config.toml` (or `$XDG_CONFIG_HOME/wed/config.toml`) if present. CLI flags override the config file, which overrides the defaults.
 
 ```toml
 # Typography & layout
@@ -93,7 +92,7 @@ line_height = 1.65
 content_width = 760
 text_align = "justify"       # "left" (default) or "justify"
 # theme = "https://example.com/theme.css"  # CSS theme: remote URL (fetched with curl and cached) or local .css path
-# custom_css = "~/.config/mde/custom.css"
+# custom_css = "~/.config/wed/custom.css"
 
 # File & image uploads (empty = same directory as the Markdown file)
 assets_dir = ""
@@ -115,11 +114,11 @@ keep_alive = false
 Requires Rust and Bun.
 
 ```bash
-git clone https://github.com/ivanusong/markdown-edit-cli.git
-cd markdown-edit-cli
+git clone https://github.com/ivanusong/web-editor-cli.git
+cd web-editor-cli
 cargo build --release
 mkdir -p ~/.local/bin
-cp target/release/mde ~/.local/bin/mde
+cp target/release/wed ~/.local/bin/wed
 ```
 
 ## License
