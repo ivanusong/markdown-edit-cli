@@ -52,9 +52,9 @@ wedit README.md
 ## 常用命令
 
 ```bash
-wedit notes.md --port 8080 --no-open  # 指定端口，只打印地址
-wedit .env --no-open --json           # 输出 JSONL 就绪/结束事件，便于 Agent 或脚本集成
-wedit draft.md --host 127.0.0.1       # 仅限本机访问
+wedit notes.md --port 8080 --no-open       # 指定端口，只打印地址
+wedit .env --no-open --json --exit-on-save # 输出 JSONL 就绪/保存/结束事件，并在保存后自动退出
+wedit draft.md --host 127.0.0.1            # 仅限本机访问
 ```
 
 默认监听 `127.0.0.1`，从 `4101` 到 `4199` 顺序选择首个空闲端口。全部占用时，由系统分配空闲端口。用 `--port 0` 可直接让系统分配。查看全部选项用 `wedit --help`。

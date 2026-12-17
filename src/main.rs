@@ -37,9 +37,13 @@ struct Cli {
     #[arg(long)]
     no_open: bool,
 
-    /// Output machine-readable JSONL events (ready on startup, done on exit)
+    /// Output machine-readable JSONL events (ready on startup, saved on save, done on exit)
     #[arg(long)]
     json: bool,
+
+    /// Exit automatically after saving the file (disables auto-save)
+    #[arg(long)]
+    exit_on_save: bool,
 
     /// Port to listen on (defaults to first available in 4101-4199; 0 for system-assigned free port)
     #[arg(short, long)]
@@ -66,6 +70,16 @@ struct ReadyEvent<'a> {
 }
 
 #[derive(Serialize)]
+pub(crate) struct SavedEvent<'a> {
+    pub(crate) event: &'static str,
+    pub(crate) file: &'a str,
+    pub(crate) version: &'a str,
+    pub(crate) bytes: usize,
+    pub(crate) mtime_ms: u64,
+    pub(crate) manual: bool,
+}
+
+#[derive(Serialize)]
 struct DoneEvent<'a> {
     event: &'static str,
     file: &'a str,
@@ -73,7 +87,7 @@ struct DoneEvent<'a> {
     reason: &'static str,
 }
 
-fn emit_json_line<T: Serialize>(value: &T) {
+pub(crate) fn emit_json_line<T: Serialize>(value: &T) {
     if let Ok(line) = serde_json::to_string(value) {
         let mut stdout = std::io::stdout().lock();
         let _ = writeln!(stdout, "{line}");
@@ -191,8 +205,14 @@ async fn shutdown_signal(
     let mut shutdown = state.shutdown_tx.subscribe();
     let reason = tokio::select! {
         _ = shutdown.wait_for(|stopped| *stopped) => {
-            info!(reason = "browser_closed", "graceful shutdown triggered");
-            "closed"
+            let reason = state
+                .exit_reason
+                .lock()
+                .ok()
+                .and_then(|slot| *slot)
+                .unwrap_or("closed");
+            info!(reason, "graceful shutdown triggered");
+            reason
         }
         _ = tokio::signal::ctrl_c() => {
             info!(signal = "SIGINT", "shutdown signal received");
@@ -215,8 +235,14 @@ async fn shutdown_signal(
     let mut shutdown = state.shutdown_tx.subscribe();
     let reason = tokio::select! {
         _ = shutdown.wait_for(|stopped| *stopped) => {
-            info!(reason = "browser_closed", "graceful shutdown triggered");
-            "closed"
+            let reason = state
+                .exit_reason
+                .lock()
+                .ok()
+                .and_then(|slot| *slot)
+                .unwrap_or("closed");
+            info!(reason, "graceful shutdown triggered");
+            reason
         }
         _ = tokio::signal::ctrl_c() => {
             info!(signal = "SIGINT", "shutdown signal received");
@@ -288,6 +314,7 @@ async fn main() {
         host: cli.host.clone(),
         port: cli.port,
         no_open: cli.no_open,
+        exit_on_save: cli.exit_on_save,
     };
     let cfg = match config::merge_config(&cli_overrides, &file_cfg) {
         Ok(resolved) => resolved,
@@ -350,9 +377,12 @@ async fn main() {
         exit_generation: Arc::new(AtomicU64::new(0)),
         exit_pending: Arc::new(AtomicBool::new(false)),
         auto_exit_triggered: Arc::new(AtomicBool::new(false)),
+        exit_reason: Arc::new(Mutex::new(None)),
         pending_nav_at: Arc::new(Mutex::new(None)),
         auto_exit_on_close: !cfg.keep_alive,
         auto_save: cfg.auto_save,
+        exit_on_save: cfg.exit_on_save,
+        json_events: cli.json,
         close_grace_ms: cfg.close_grace_ms,
         assets_dir: cfg.assets_dir.clone(),
         font_family: cfg.font_family.clone(),
@@ -570,6 +600,7 @@ mod tests {
             ".env",
             "--no-open",
             "--json",
+            "--exit-on-save",
             "-p",
             "8080",
             "--host",
@@ -580,6 +611,7 @@ mod tests {
         assert_eq!(cli.file, PathBuf::from(".env"));
         assert!(cli.no_open);
         assert!(cli.json);
+        assert!(cli.exit_on_save);
         assert_eq!(cli.port, Some(8080));
         assert_eq!(cli.host.as_deref(), Some("127.0.0.1"));
         assert!(cli.verbose);
@@ -620,6 +652,22 @@ mod tests {
         })
         .unwrap();
         assert!(ready_local.get("network_url").is_none());
+
+        let saved_ev: serde_json::Value = serde_json::to_value(SavedEvent {
+            event: "saved",
+            file: "/tmp/.env",
+            version: "0123456789abcdef",
+            bytes: 42,
+            mtime_ms: 1700000000000,
+            manual: true,
+        })
+        .unwrap();
+        assert_eq!(saved_ev["event"], "saved");
+        assert_eq!(saved_ev["file"], "/tmp/.env");
+        assert_eq!(saved_ev["version"], "0123456789abcdef");
+        assert_eq!(saved_ev["bytes"], 42);
+        assert_eq!(saved_ev["mtime_ms"], 1700000000000u64);
+        assert_eq!(saved_ev["manual"], true);
 
         let done: serde_json::Value = serde_json::to_value(DoneEvent {
             event: "done",

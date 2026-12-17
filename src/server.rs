@@ -85,9 +85,12 @@ pub struct AppState {
     pub exit_generation: Arc<AtomicU64>,
     pub exit_pending: Arc<AtomicBool>,
     pub auto_exit_triggered: Arc<AtomicBool>,
+    pub exit_reason: Arc<Mutex<Option<&'static str>>>,
     pub pending_nav_at: Arc<Mutex<Option<Instant>>>,
     pub auto_exit_on_close: bool,
     pub auto_save: crate::config::AutoSaveMode,
+    pub exit_on_save: bool,
+    pub json_events: bool,
     pub close_grace_ms: Option<u64>,
     pub assets_dir: String,
     pub font_family: Option<String>,
@@ -102,6 +105,7 @@ pub struct AppState {
 #[derive(Clone, Debug, Serialize)]
 pub struct FileConfigResponse {
     pub auto_save: crate::config::AutoSaveMode,
+    pub exit_on_save: bool,
     pub font_family: Option<String>,
     pub font_size: Option<u16>,
     pub line_height: Option<f32>,
@@ -148,6 +152,13 @@ struct UploadResponse {
 struct PutFileRequest {
     base_version: String,
     content: String,
+    #[serde(default)]
+    manual: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+struct PostExitRequest {
+    reason: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -177,6 +188,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/assets/{*path}", get(get_asset))
         .route("/api/cursor", post(post_cursor))
+        .route("/api/exit", post(post_exit))
         .route("/api/theme.css", get(get_theme_css))
         .route("/api/custom.css", get(get_custom_css))
         .route("/ws", get(ws_handler))
@@ -256,6 +268,7 @@ async fn get_file(State(state): State<AppState>, headers: HeaderMap) -> Response
         mtime_ms,
         config: FileConfigResponse {
             auto_save: state.auto_save,
+            exit_on_save: state.exit_on_save,
             font_family: state.font_family,
             font_size: state.font_size,
             line_height: state.line_height,
@@ -278,6 +291,29 @@ async fn post_cursor(
         text: req.text,
     });
     StatusCode::NO_CONTENT
+}
+
+async fn post_exit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Option<Json<PostExitRequest>>,
+) -> Response {
+    if let Err(resp) = check_session_header(&headers, &state.session_id, true) {
+        return resp;
+    }
+    let reason = match body.as_ref().and_then(|b| b.reason.as_deref()) {
+        Some("saved") => "saved",
+        _ => "closed",
+    };
+    if let Ok(mut slot) = state.exit_reason.lock() {
+        if slot.is_none() {
+            *slot = Some(reason);
+        }
+    }
+    state.auto_exit_triggered.store(false, Ordering::SeqCst);
+    state.shutdown_tx.send_replace(true);
+    info!(reason, "exit requested by client");
+    StatusCode::NO_CONTENT.into_response()
 }
 
 fn css_response(css: String) -> Response {
@@ -382,6 +418,7 @@ async fn put_file(
     let mut guard = state.last_version.clone().write_owned().await;
     let writer = state.clone();
     let bytes = req.content.len();
+    let manual = req.manual.unwrap_or(true);
     // Keep saves serialized even if the HTTP request is cancelled during blocking I/O.
     let result = tokio::task::spawn_blocking(move || {
         let next = version(&req.content);
@@ -441,8 +478,21 @@ async fn put_file(
         path = %state.file_path.display(),
         bytes,
         mtime_ms,
+        manual,
         "saved file"
     );
+
+    if state.json_events {
+        let file = state.file_path.display().to_string();
+        crate::emit_json_line(&crate::SavedEvent {
+            event: "saved",
+            file: &file,
+            version: &version,
+            bytes,
+            mtime_ms,
+            manual,
+        });
+    }
 
     Json(PutFileResponse {
         version,
@@ -977,20 +1027,36 @@ pub async fn wait_for_clients_shutdown(state: &AppState, timeout: Duration) -> b
     }
 }
 
-async fn wait_for_shutdown_ack(socket: &mut WebSocket, timeout: Duration) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShutdownAck {
+    Clean,
+    Dirty,
+    Timeout,
+}
+
+async fn wait_for_shutdown_ack(socket: &mut WebSocket, timeout: Duration) -> ShutdownAck {
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return false;
+            return ShutdownAck::Timeout;
         }
         match tokio::time::timeout(remaining, socket.recv()).await {
-            Err(_) => return false,
-            Ok(None) | Ok(Some(Err(_))) => return true,
-            Ok(Some(Ok(Message::Close(_)))) => return true,
+            Err(_) => return ShutdownAck::Timeout,
+            Ok(None) | Ok(Some(Err(_))) => return ShutdownAck::Dirty,
+            Ok(Some(Ok(Message::Close(Some(frame)))))
+                if frame.reason == "pagehide-saved" || frame.reason == "exit-saved" =>
+            {
+                return ShutdownAck::Clean;
+            }
+            Ok(Some(Ok(Message::Close(_)))) => return ShutdownAck::Dirty,
             Ok(Some(Ok(Message::Text(text)))) if text.as_str().trim() == "shutdown_ack" => {
                 let _ = socket.send(Message::Close(None)).await;
-                return true;
+                return ShutdownAck::Clean;
+            }
+            Ok(Some(Ok(Message::Text(text)))) if text.as_str().trim() == "shutdown_ack_dirty" => {
+                let _ = socket.send(Message::Close(None)).await;
+                return ShutdownAck::Dirty;
             }
             Ok(Some(Ok(_))) => {}
         }
@@ -1028,12 +1094,15 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
         if *shutdown_rx.borrow() {
             if !state.auto_exit_triggered.load(Ordering::SeqCst) {
                 let _ = socket.send(Message::Text(SHUTDOWN_MESSAGE.into())).await;
-                let acknowledged = wait_for_shutdown_ack(
+                let ack = wait_for_shutdown_ack(
                     &mut socket,
                     Duration::from_millis(SHUTDOWN_ACK_TIMEOUT_MS),
                 )
                 .await;
-                debug!(acknowledged, "websocket shutdown handshake finished");
+                if ack == ShutdownAck::Clean {
+                    clean_close = true;
+                }
+                debug!(?ack, "websocket shutdown handshake finished");
             } else {
                 let _ = socket.send(Message::Close(None)).await;
             }
@@ -1074,8 +1143,11 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
             incoming = socket.recv() => {
                 match incoming {
                     Some(Ok(Message::Close(Some(frame)))) => {
-                        clean_close = frame.reason == "pagehide-saved";
-                        graceful_pagehide = frame.reason == "pagehide-saved" || frame.reason == "pagehide-dirty";
+                        clean_close =
+                            frame.reason == "pagehide-saved" || frame.reason == "exit-saved";
+                        graceful_pagehide = frame.reason == "pagehide-saved"
+                            || frame.reason == "pagehide-dirty"
+                            || frame.reason == "exit-saved";
                         break;
                     }
                     Some(Ok(Message::Close(None))) | None | Some(Err(_)) => break,
@@ -1296,9 +1368,12 @@ pub(crate) mod tests {
             exit_generation: Arc::new(AtomicU64::new(0)),
             exit_pending: Arc::new(AtomicBool::new(false)),
             auto_exit_triggered: Arc::new(AtomicBool::new(false)),
+            exit_reason: Arc::new(Mutex::new(None)),
             pending_nav_at: Arc::new(Mutex::new(None)),
             auto_exit_on_close,
             auto_save,
+            exit_on_save: false,
+            json_events: false,
             close_grace_ms,
             assets_dir,
             font_family,
@@ -2217,5 +2292,68 @@ pub(crate) mod tests {
             None | Some(Ok(Frame::Close(_))) => {}
             other => panic!("auto-exit must not send shutdown message to close tab, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn post_exit_validates_session_and_triggers_shutdown_with_reason() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, state) = spawn_test_server(tmp.path().join("note.md")).await;
+
+        // Missing session header must be rejected.
+        let body = r#"{"reason":"saved"}"#;
+        let missing_session_raw = format!(
+            "POST /api/exit HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let (status, _, _) = http_raw(addr, missing_session_raw.as_bytes()).await;
+        assert_eq!(status, 410);
+        assert!(!*state.shutdown_tx.borrow());
+
+        // Valid session triggers graceful shutdown with the requested reason.
+        let raw = format!(
+            "POST /api/exit HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Wedit-Session: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            state.session_id,
+            body.len(),
+            body
+        );
+        let (status, _, _) = http_raw(addr, raw.as_bytes()).await;
+        assert_eq!(status, 204);
+        assert!(*state.shutdown_tx.borrow());
+        assert_eq!(*state.exit_reason.lock().unwrap(), Some("saved"));
+    }
+
+    #[tokio::test]
+    async fn shutdown_ack_marks_clean_close_while_dirty_ack_marks_unconfirmed() {
+        // 1. Clean shutdown_ack keeps unconfirmed_close = false
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, state) = spawn_test_server(tmp.path().join("clean.md")).await;
+        let mut ws = connect_ws(addr).await;
+        state.shutdown_tx.send_replace(true);
+        let msg = tokio::time::timeout(Duration::from_secs(1), ws.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(msg.into_text().unwrap(), SHUTDOWN_MESSAGE);
+        ws.send(Frame::Text("shutdown_ack".into())).await.unwrap();
+        assert!(wait_for_clients_shutdown(&state, Duration::from_secs(1)).await);
+        assert!(!state.unconfirmed_close.load(Ordering::SeqCst));
+
+        // 2. Dirty shutdown_ack_dirty sets unconfirmed_close = true
+        let (addr2, state2) = spawn_test_server(tmp.path().join("dirty.md")).await;
+        let mut ws2 = connect_ws(addr2).await;
+        state2.shutdown_tx.send_replace(true);
+        let msg2 = tokio::time::timeout(Duration::from_secs(1), ws2.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(msg2.into_text().unwrap(), SHUTDOWN_MESSAGE);
+        ws2.send(Frame::Text("shutdown_ack_dirty".into()))
+            .await
+            .unwrap();
+        assert!(wait_for_clients_shutdown(&state2, Duration::from_secs(1)).await);
+        assert!(state2.unconfirmed_close.load(Ordering::SeqCst));
     }
 }

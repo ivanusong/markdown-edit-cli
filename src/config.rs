@@ -56,12 +56,14 @@ pub struct CliOverrides {
     pub host: Option<String>,
     pub port: Option<u16>,
     pub no_open: bool,
+    pub exit_on_save: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedConfig {
     pub host: String,
     pub auto_save: AutoSaveMode,
+    pub exit_on_save: bool,
     pub port: Option<u16>,
     pub open: bool,
     pub rex: RexMode,
@@ -234,10 +236,17 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         .map(expand_tilde);
 
     let close_grace_ms = file.close_grace_ms;
+    let exit_on_save = cli.exit_on_save;
+    let auto_save = if exit_on_save {
+        AutoSaveMode::Off
+    } else {
+        file.auto_save
+    };
 
     Ok(ResolvedConfig {
         host,
-        auto_save: file.auto_save,
+        auto_save,
+        exit_on_save,
         port,
         open,
         rex,
@@ -359,6 +368,7 @@ mod tests {
             ResolvedConfig {
                 host: "127.0.0.1".to_string(),
                 auto_save: AutoSaveMode::Off,
+                exit_on_save: false,
                 port: None,
                 open: true,
                 rex: RexMode::Auto,
@@ -400,6 +410,7 @@ mod tests {
             ResolvedConfig {
                 host: "0.0.0.0".to_string(),
                 auto_save: AutoSaveMode::Markdown,
+                exit_on_save: false,
                 port: Some(8080),
                 open: false,
                 rex: RexMode::ForceOn,
@@ -421,9 +432,11 @@ mod tests {
             host: Some("127.0.0.2".to_string()),
             port: Some(9090),
             no_open: true,
+            exit_on_save: true,
         };
         let file_for_override = FileConfig {
             host: Some("0.0.0.0".to_string()),
+            auto_save: AutoSaveMode::Markdown,
             port: Some(8080),
             open: Some(true),
             rex: Some("on".to_string()),
@@ -445,6 +458,7 @@ mod tests {
             ResolvedConfig {
                 host: "127.0.0.2".to_string(),
                 auto_save: AutoSaveMode::Off,
+                exit_on_save: true,
                 port: Some(9090),
                 open: false,
                 rex: RexMode::ForceOn,

@@ -48,12 +48,12 @@ afterEach(() => {
   Object.assign(globalThis, original);
 });
 
-function attach() {
+function attach(dirty = true) {
   return connectFileSocket({
     onFileChanged: version => actions.push(String(version)),
     onCursor: msg => actions.push(String(msg.line)),
     onShutdown: () => actions.push('shutdown'),
-    hasUnsavedChanges: () => true,
+    hasUnsavedChanges: () => dirty,
   });
 }
 
@@ -78,8 +78,14 @@ test('acknowledges shutdown immediately even before the editor loads', () => {
   expect(actions).toEqual(['shutdown_ack', 'window.close', 'shutdown', 'close']);
 });
 
-test('acknowledges shutdown before the editor checks for unsaved work', () => {
-  attach();
+test('acknowledges shutdown with dirty flag when editor has unsaved work', () => {
+  attach(true);
+  sockets[0].receive({ type: 'shutdown' });
+  expect(actions).toEqual(['shutdown_ack_dirty', 'shutdown', 'close']);
+});
+
+test('acknowledges shutdown cleanly when editor has no unsaved work', () => {
+  attach(false);
   sockets[0].receive({ type: 'shutdown' });
   expect(actions).toEqual(['shutdown_ack', 'shutdown', 'close']);
 });

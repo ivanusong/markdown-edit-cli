@@ -3,6 +3,8 @@ export const isChinese = /^zh(?:-|$)/i.test(navigator.language);
 const en = {
   saved: 'Saved',
   dirty: 'Save',
+  saveAndExit: 'Save & exit',
+  exit: 'Exit',
   saving: 'Saving…',
   error: 'Save failed',
   loading: 'Loading…',
@@ -73,6 +75,8 @@ const en = {
 export const text: typeof en = isChinese ? {
   saved: '已保存',
   dirty: '保存',
+  saveAndExit: '保存并退出',
+  exit: '退出',
   saving: '保存中…',
   error: '保存失败',
   loading: '加载中…',

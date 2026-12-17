@@ -7,6 +7,7 @@ import {
   SessionMismatchError,
   abortFileSocket,
   connectFileSocket,
+  exitSession,
   fetchFile,
   saveFile,
   setSessionId,
@@ -43,6 +44,7 @@ const UNDO_ICON = icon('M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 
 const REDO_ICON = icon('m15 14 5-5-5-5 M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13');
 const DISCONNECTED_ICON = icon('M19 5l3-3 M2 22l3-3 M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z M7.5 13.5 10 11 M10.5 16.5 13 14 M12 6l6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z');
 const COPY_ICON = icon('M8 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z M4 16H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v1');
+const CLOSE_ICON = icon('M18 6 6 18 M6 6l12 12');
 const SAVE_ICONS = {
   saved: icon('m5 12 4 4L19 6'),
   dirty: icon('M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M7 3v6h9V3 M7 21v-7h10v7'),
@@ -75,6 +77,9 @@ function buildShell(root: HTMLElement) {
             aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
           >${SOURCE_ICON}</button>
           <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-theme-btn"></button>
+          <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-exit-btn"
+            aria-label="${text.exit}" title="${text.exit}"
+          >${CLOSE_ICON}</button>
         </div>
       </header>
 
@@ -117,6 +122,7 @@ function buildShell(root: HTMLElement) {
     redoBtn: root.querySelector<HTMLButtonElement>('#wedit-redo-btn')!,
     modeBtn: root.querySelector<HTMLButtonElement>('#wedit-mode-btn')!,
     themeBtn: root.querySelector<HTMLButtonElement>('#wedit-theme-btn')!,
+    exitBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-btn')!,
     saveBtn: root.querySelector<HTMLButtonElement>('#wedit-save-btn')!,
     bannerEl: root.querySelector<HTMLDivElement>('#wedit-conflict-banner')!,
     reloadBtn: root.querySelector<HTMLButtonElement>('#wedit-reload-btn')!,
@@ -155,7 +161,7 @@ async function bootstrap(): Promise<void> {
   }
 
   // Keep the selection and software keyboard when a tap synthesizes a mouse press.
-  for (const button of [ui.saveBtn, ui.themeBtn, ui.sourceWrapCheckbox]) {
+  for (const button of [ui.saveBtn, ui.themeBtn, ui.exitBtn, ui.sourceWrapCheckbox]) {
     button.addEventListener('mousedown', (event) => {
       const active = document.activeElement;
       if (active instanceof HTMLElement && active.isContentEditable && isTouchDevice()) {
@@ -277,8 +283,9 @@ async function bootstrap(): Promise<void> {
     'getContent' | 'isUnchanged' | 'captureSaveBaseline' | 'commitSaveBaseline' | 'markSaved' |
     'applyExternalContent' | 'scrollToCursor' | 'prepareForPrint' |
     'isSourceLineWrapping' | 'setSourceLineWrapping' | 'getHistoryState' | 'undo' | 'redo'> | null = null;
-  let disconnectSocket: (() => void) | null = null;
+  let disconnectSocket: ((reason?: string) => void) | null = null;
   let copyFeedbackTimer: number | null = null;
+  let exiting = false;
 
   const hasUnsavedChanges = () =>
     !!pendingExternal || isDirty || savingContent !== null || saveStatus === 'error';
@@ -306,12 +313,12 @@ async function bootstrap(): Promise<void> {
     ui.disconnectBanner.hidden = false;
   };
 
-  const stopForDisconnect = (allowAutoClose: boolean) => {
+  const stopForDisconnect = (allowAutoClose: boolean, closeReason?: string) => {
     if (stopped) return;
     reconcileDirtyState();
     stopped = true;
     clearSaveTimer();
-    disconnectSocket?.();
+    disconnectSocket?.(closeReason);
     disconnectSocket = null;
     ui.bannerEl.hidden = true;
     document.title = `[${text.stopped}] ${initialFile.filename} - wedit`;
@@ -320,6 +327,7 @@ async function bootstrap(): Promise<void> {
     ui.saveBtn.disabled = true;
     ui.saveBtn.innerHTML = DISCONNECTED_ICON + text.disconnected;
     ui.saveBtn.title = text.disconnectedTitle;
+    ui.exitBtn.disabled = true;
 
     const unsaved = hasUnsavedChanges();
     renderDisconnectBanner(unsaved);
@@ -329,16 +337,36 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const exitOnSave = Boolean(initialFile.config?.exit_on_save);
+
+  const updateExitButton = () => {
+    const needsSave = isDirty || saveStatus === 'dirty' || saveStatus === 'error';
+    ui.exitBtn.disabled = stopped || exiting || saveStatus === 'saving' || !!pendingExternal;
+    const label = pendingExternal
+      ? text.conflict
+      : needsSave
+        ? text.saveAndExit
+        : text.exit;
+    ui.exitBtn.title = label;
+    ui.exitBtn.setAttribute('aria-label', label);
+  };
+
   const setSaveStatus = (next: SaveStatus) => {
     if (stopped) return;
     saveStatus = next;
     ui.saveBtn.hidden = false;
     ui.saveBtn.dataset.state = next;
     ui.saveBtn.disabled = !!pendingExternal || next === 'saving' || next === 'saved';
-    ui.saveBtn.innerHTML = SAVE_ICONS[next] + text[next];
-    const action = next === 'error' ? text.retry : text.dirty;
+    const label = next === 'dirty' && exitOnSave ? text.saveAndExit : text[next];
+    ui.saveBtn.innerHTML = SAVE_ICONS[next] + label;
+    const action = next === 'error'
+      ? text.retry
+      : exitOnSave
+        ? text.saveAndExit
+        : text.dirty;
     ui.saveBtn.title = pendingExternal ? text.conflict
-      : ui.saveBtn.disabled ? text[next] : `${action} (Ctrl+S / Cmd+S)`;
+      : ui.saveBtn.disabled ? label : `${action} (Ctrl+S / Cmd+S)`;
+    updateExitButton();
   };
 
   const clearSaveTimer = () => {
@@ -358,7 +386,9 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const autoSave = shouldAutoSave(initialFile.config?.auto_save, initialFile.filename);
+  const autoSave = exitOnSave
+    ? false
+    : shouldAutoSave(initialFile.config?.auto_save, initialFile.filename);
   // Auto-save handles dirty reconciliation via saveNow(); when off, debounce a lightweight equality check.
   const scheduleAfterEdit = () => {
     clearSaveTimer();
@@ -375,18 +405,18 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  const saveNow = async (force: boolean, snapshot?: string): Promise<void> => {
+  const saveNow = async (force: boolean, snapshot?: string): Promise<boolean> => {
     clearSaveTimer();
-    if (composing || stopped || !editor || pendingExternal || (!force && !isDirty)) return;
+    if (composing || stopped || !editor || pendingExternal || (!force && !isDirty)) return false;
     if (savingContent !== null) {
       if (force) resaveRequested = true;
-      return;
+      return false;
     }
 
     if (!force && editor.isUnchanged(lastSavedContent)) {
       isDirty = false;
       setSaveStatus('saved');
-      return;
+      return true;
     }
 
     const saveBaseline = snapshot === undefined ? editor.captureSaveBaseline() : null;
@@ -395,7 +425,7 @@ async function bootstrap(): Promise<void> {
     if (!force && contentToSave === lastSavedContent) {
       isDirty = false;
       setSaveStatus('saved');
-      return;
+      return true;
     }
 
     // While the PUT is pending, isDirty tracks edits made after this snapshot.
@@ -404,14 +434,15 @@ async function bootstrap(): Promise<void> {
     isDirty = false;
     setSaveStatus('saving');
 
+    let succeeded = false;
     try {
-      const result = await saveFile(contentToSave, baseVersion);
+      const result = await saveFile(contentToSave, baseVersion, force);
       if (!result) {
         isDirty = true;
         resaveRequested = false;
         deferredVersion = undefined;
         setSaveStatus('dirty');
-        return;
+        return false;
       }
       lastSavedContent = contentToSave;
       baseVersion = result.version;
@@ -420,6 +451,7 @@ async function bootstrap(): Promise<void> {
       } else {
         editor.markSaved(contentToSave);
       }
+      succeeded = true;
 
       // If user kept editing while save request was in flight, stay dirty & re-debounce
       if (isDirty) {
@@ -435,7 +467,7 @@ async function bootstrap(): Promise<void> {
       isDirty = true;
       if (err instanceof SessionMismatchError) {
         stopForDisconnect(false);
-        return;
+        return false;
       }
       setSaveStatus('error');
     } finally {
@@ -449,6 +481,33 @@ async function bootstrap(): Promise<void> {
         resaveRequested = false;
         void saveNow(true);
       }
+    }
+    return succeeded;
+  };
+
+  const exitNow = async (trigger: 'saved' | 'closed'): Promise<void> => {
+    if (stopped || exiting || pendingExternal || savingContent !== null) return;
+    reconcileDirtyState();
+    const needsSave = isDirty || saveStatus === 'error';
+    exiting = true;
+    updateExitButton();
+    try {
+      if (needsSave || trigger === 'saved') {
+        const ok = await saveNow(true);
+        if (!ok || hasUnsavedChanges()) return;
+      }
+      const reason: 'saved' | 'closed' = needsSave || trigger === 'saved' ? 'saved' : 'closed';
+      await exitSession(reason);
+      stopForDisconnect(true, 'exit-saved');
+    } catch (err) {
+      if (err instanceof SessionMismatchError) {
+        stopForDisconnect(false);
+        return;
+      }
+      setSaveStatus('error');
+    } finally {
+      exiting = false;
+      if (!stopped) updateExitButton();
     }
   };
 
@@ -564,15 +623,27 @@ async function bootstrap(): Promise<void> {
   ui.loadingEl.hidden = true;
   setSaveStatus('saved');
 
-  // Manual save button & Ctrl/Cmd+S shortcut
+  // Manual save button, exit button & Ctrl/Cmd+S shortcut
   ui.saveBtn.addEventListener('click', () => {
-    void saveNow(true);
+    if (exitOnSave) {
+      void exitNow('saved');
+    } else {
+      void saveNow(true);
+    }
+  });
+
+  ui.exitBtn.addEventListener('click', () => {
+    void exitNow('closed');
   });
 
   window.addEventListener('keydown', (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
-      void saveNow(true);
+      if (exitOnSave) {
+        void exitNow('saved');
+      } else {
+        void saveNow(true);
+      }
     }
   });
 

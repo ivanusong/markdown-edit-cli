@@ -2,6 +2,7 @@ import { text } from './i18n.ts';
 
 export interface FileConfig {
   auto_save?: 'off' | 'markdown' | 'all';
+  exit_on_save?: boolean;
   font_family?: string | null;
   font_size?: number | null;
   line_height?: number | null;
@@ -96,7 +97,11 @@ export async function fetchFile(): Promise<FilePayload> {
   return (await res.json()) as FilePayload;
 }
 
-export async function saveFile(content: string, baseVersion: string): Promise<SaveResult | null> {
+export async function saveFile(
+  content: string,
+  baseVersion: string,
+  manual = true,
+): Promise<SaveResult | null> {
   const res = await fetch('/api/file', {
     method: 'PUT',
     headers: {
@@ -104,7 +109,7 @@ export async function saveFile(content: string, baseVersion: string): Promise<Sa
       Accept: 'application/json',
       ...sessionHeaders(),
     },
-    body: JSON.stringify({ content, base_version: baseVersion }),
+    body: JSON.stringify({ content, base_version: baseVersion, manual }),
   });
   if (res.status === 410) {
     throw new SessionMismatchError();
@@ -118,6 +123,23 @@ export async function saveFile(content: string, baseVersion: string): Promise<Sa
     throw new Error(text.saveRejected);
   }
   return data;
+}
+
+export async function exitSession(reason: 'saved' | 'closed' = 'closed'): Promise<void> {
+  const res = await fetch('/api/exit', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...sessionHeaders(),
+    },
+    body: JSON.stringify({ reason }),
+  });
+  if (res.status === 410) {
+    throw new SessionMismatchError();
+  }
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
 }
 
 export async function uploadFile(file: File): Promise<UploadResult> {
@@ -194,7 +216,7 @@ export interface SocketHandlers {
   onShutdown?: () => void;
 }
 
-export function connectFileSocket(handlers: SocketHandlers): () => void {
+export function connectFileSocket(handlers: SocketHandlers): (reason?: string) => void {
   let closed = false;
   let socket: WebSocket | null = null;
   let reconnectTimer: number | undefined;
@@ -220,7 +242,7 @@ export function connectFileSocket(handlers: SocketHandlers): () => void {
     try { msg = JSON.parse(data); } catch { return; }
     if (!msg) return;
     if (msg.type === 'shutdown' && socket?.readyState === WebSocket.OPEN) {
-      socket.send('shutdown_ack');
+      socket.send(handlers.hasUnsavedChanges() ? 'shutdown_ack_dirty' : 'shutdown_ack');
     }
     if (msg.type === 'shutdown' || msg.type === 'session_mismatch' ||
         (msg.session_id && activeSessionId && msg.session_id !== activeSessionId)) {
@@ -272,5 +294,5 @@ export function connectFileSocket(handlers: SocketHandlers): () => void {
   const handlePageHide = () => stop(handlers.hasUnsavedChanges() ? 'pagehide-dirty' : 'pagehide-saved');
   window.addEventListener('pagehide', handlePageHide);
   connect(takePrefetchedSocket());
-  return () => stop();
+  return (reason?: string) => stop(reason);
 }
