@@ -306,7 +306,7 @@ body {
   flex-shrink: 0;
 }
 
-.wedit-more-btn {
+.wedit-topbar .wedit-more-btn {
   display: none;
 }
 
@@ -1089,7 +1089,7 @@ body {
     gap: 2px;
   }
 
-  .wedit-more-btn {
+  .wedit-topbar .wedit-more-btn {
     display: inline-flex;
   }
 
