@@ -50,8 +50,16 @@ export interface SaveResult {
   bytes: number;
 }
 
+declare global {
+  interface Window {
+    mdeInitialFile?: Promise<Response | null>;
+  }
+}
+
 export async function fetchFile(): Promise<FilePayload> {
-  const res = await fetch('/api/file', {
+  const initial = window.mdeInitialFile;
+  delete window.mdeInitialFile;
+  const res = (await initial) ?? await fetch('/api/file', {
     method: 'GET',
     headers: { Accept: 'application/json', ...sessionHeaders() },
     cache: 'no-store',

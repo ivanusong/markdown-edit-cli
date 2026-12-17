@@ -11,6 +11,8 @@
     <title>mde</title>
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
     <script>
+      // Start the document request while the browser downloads the editor.
+      window.mdeInitialFile = fetch('/api/file', { cache: 'no-store' }).catch(() => null);
       (function () {
         try {
           var saved = localStorage.getItem('mde-theme');
