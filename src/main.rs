@@ -41,10 +41,6 @@ struct Cli {
     #[arg(long)]
     json: bool,
 
-    /// Exit automatically after saving the file (disables auto-save)
-    #[arg(long)]
-    exit_on_save: bool,
-
     /// Port to listen on (defaults to first available in 4101-4199; 0 for system-assigned free port)
     #[arg(short, long)]
     port: Option<u16>,
@@ -314,7 +310,6 @@ async fn main() {
         host: cli.host.clone(),
         port: cli.port,
         no_open: cli.no_open,
-        exit_on_save: cli.exit_on_save,
     };
     let cfg = match config::merge_config(&cli_overrides, &file_cfg) {
         Ok(resolved) => resolved,
@@ -381,7 +376,6 @@ async fn main() {
         pending_nav_at: Arc::new(Mutex::new(None)),
         auto_exit_on_close: !cfg.keep_alive,
         auto_save: cfg.auto_save,
-        exit_on_save: cfg.exit_on_save,
         json_events: cli.json,
         close_grace_ms: cfg.close_grace_ms,
         assets_dir: cfg.assets_dir.clone(),
@@ -600,7 +594,6 @@ mod tests {
             ".env",
             "--no-open",
             "--json",
-            "--exit-on-save",
             "-p",
             "8080",
             "--host",
@@ -611,7 +604,6 @@ mod tests {
         assert_eq!(cli.file, PathBuf::from(".env"));
         assert!(cli.no_open);
         assert!(cli.json);
-        assert!(cli.exit_on_save);
         assert_eq!(cli.port, Some(8080));
         assert_eq!(cli.host.as_deref(), Some("127.0.0.1"));
         assert!(cli.verbose);

@@ -45,6 +45,7 @@ const REDO_ICON = icon('m15 14 5-5-5-5 M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 
 const DISCONNECTED_ICON = icon('M19 5l3-3 M2 22l3-3 M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z M7.5 13.5 10 11 M10.5 16.5 13 14 M12 6l6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z');
 const COPY_ICON = icon('M8 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z M4 16H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v1');
 const CLOSE_ICON = icon('M18 6 6 18 M6 6l12 12');
+const MORE_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
 const SAVE_ICONS = {
   saved: icon('m5 12 4 4L19 6'),
   dirty: icon('M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M7 3v6h9V3 M7 21v-7h10v7'),
@@ -68,20 +69,38 @@ function buildShell(root: HTMLElement) {
           <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-redo-btn" hidden disabled
             aria-label="${text.redo}" aria-keyshortcuts="Control+y Control+Shift+z Meta+Shift+z" title="${text.redo} (Ctrl+Y / Cmd+Shift+Z)"
           >${REDO_ICON}</button>
-          <span id="wedit-lang-slot" hidden></span>
-          <label class="wedit-source-wrap-toggle" id="wedit-source-wrap-toggle" hidden>
-            <input type="checkbox" id="wedit-source-wrap-checkbox" />
-            <span>${text.wrap}</span>
-          </label>
-          <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-mode-btn" hidden
-            aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
-          >${SOURCE_ICON}</button>
-          <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-theme-btn"></button>
+          <button type="button" class="wedit-btn wedit-btn-icon wedit-more-btn" id="wedit-more-btn"
+            aria-label="${text.more}" aria-expanded="false" aria-haspopup="menu" title="${text.more}"
+          >${MORE_ICON}</button>
+          <div class="wedit-more-group" id="wedit-more-group">
+            <span id="wedit-lang-slot" hidden></span>
+            <label class="wedit-source-wrap-toggle" id="wedit-source-wrap-toggle" hidden>
+              <input type="checkbox" id="wedit-source-wrap-checkbox" />
+              <span>${text.wrap}</span>
+            </label>
+            <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-mode-btn" hidden
+              aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
+            >${SOURCE_ICON}<span class="wedit-menu-label">${text.source}</span></button>
+            <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-theme-btn"></button>
+          </div>
           <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-exit-btn"
             aria-label="${text.exit}" title="${text.exit}"
           >${CLOSE_ICON}</button>
         </div>
       </header>
+
+      <div class="wedit-dialog-backdrop" id="wedit-exit-dialog" role="dialog" aria-modal="true"
+        aria-labelledby="wedit-exit-dialog-title" aria-describedby="wedit-exit-dialog-desc" hidden>
+        <div class="wedit-dialog-card">
+          <h2 class="wedit-dialog-title" id="wedit-exit-dialog-title">${text.exitDialogTitle}</h2>
+          <p class="wedit-dialog-desc" id="wedit-exit-dialog-desc">${text.exitDialogMessage}</p>
+          <div class="wedit-dialog-actions">
+            <button type="button" class="wedit-btn" id="wedit-exit-cancel-btn">${text.cancel}</button>
+            <button type="button" class="wedit-btn wedit-btn-danger" id="wedit-exit-discard-btn">${text.discardAndExit}</button>
+            <button type="button" class="wedit-btn wedit-btn-primary" id="wedit-exit-save-btn">${text.saveAndExit}</button>
+          </div>
+        </div>
+      </div>
 
       <div class="wedit-banner" id="wedit-conflict-banner" hidden>
         <span>${text.conflict}</span>
@@ -120,9 +139,16 @@ function buildShell(root: HTMLElement) {
     filenameEl: root.querySelector<HTMLSpanElement>('#wedit-filename')!,
     undoBtn: root.querySelector<HTMLButtonElement>('#wedit-undo-btn')!,
     redoBtn: root.querySelector<HTMLButtonElement>('#wedit-redo-btn')!,
+    moreBtn: root.querySelector<HTMLButtonElement>('#wedit-more-btn')!,
+    moreGroup: root.querySelector<HTMLDivElement>('#wedit-more-group')!,
     modeBtn: root.querySelector<HTMLButtonElement>('#wedit-mode-btn')!,
     themeBtn: root.querySelector<HTMLButtonElement>('#wedit-theme-btn')!,
     exitBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-btn')!,
+    exitDialog: root.querySelector<HTMLDivElement>('#wedit-exit-dialog')!,
+    exitDialogDesc: root.querySelector<HTMLParagraphElement>('#wedit-exit-dialog-desc')!,
+    exitCancelBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-cancel-btn')!,
+    exitDiscardBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-discard-btn')!,
+    exitSaveBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-save-btn')!,
     saveBtn: root.querySelector<HTMLButtonElement>('#wedit-save-btn')!,
     bannerEl: root.querySelector<HTMLDivElement>('#wedit-conflict-banner')!,
     reloadBtn: root.querySelector<HTMLButtonElement>('#wedit-reload-btn')!,
@@ -161,7 +187,7 @@ async function bootstrap(): Promise<void> {
   }
 
   // Keep the selection and software keyboard when a tap synthesizes a mouse press.
-  for (const button of [ui.saveBtn, ui.themeBtn, ui.exitBtn, ui.sourceWrapCheckbox]) {
+  for (const button of [ui.saveBtn, ui.moreBtn, ui.themeBtn, ui.exitBtn, ui.sourceWrapCheckbox]) {
     button.addEventListener('mousedown', (event) => {
       const active = document.activeElement;
       if (active instanceof HTMLElement && active.isContentEditable && isTouchDevice()) {
@@ -182,6 +208,21 @@ async function bootstrap(): Promise<void> {
     updateInset();
   }
 
+  const setMoreMenuOpen = (open: boolean) => {
+    ui.moreGroup.dataset.open = open ? 'true' : 'false';
+    ui.moreBtn.setAttribute('aria-expanded', String(open));
+  };
+  ui.moreBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setMoreMenuOpen(ui.moreGroup.dataset.open !== 'true');
+  });
+  document.addEventListener('click', (event) => {
+    if (ui.moreGroup.dataset.open !== 'true') return;
+    const target = event.target as Node | null;
+    if (target && (ui.moreGroup.contains(target) || ui.moreBtn.contains(target))) return;
+    setMoreMenuOpen(false);
+  });
+
   // Theme initialization & system theme listener. Button cycles light → dark → auto;
   // the icon shows the current preference, the tooltip names the next click target.
   const THEME_CYCLE: ThemePreference[] = ['light', 'dark', 'auto'];
@@ -198,9 +239,10 @@ async function bootstrap(): Promise<void> {
   let themePreference: ThemePreference = getInitialPreference();
   const renderTheme = () => {
     applyTheme(resolveTheme(themePreference));
-    ui.themeBtn.innerHTML = THEME_ICONS[themePreference];
-    ui.themeBtn.title = THEME_NEXT_LABEL[themePreference];
-    ui.themeBtn.setAttribute('aria-label', ui.themeBtn.title);
+    const nextLabel = THEME_NEXT_LABEL[themePreference];
+    ui.themeBtn.innerHTML = THEME_ICONS[themePreference] + `<span class="wedit-menu-label">${nextLabel}</span>`;
+    ui.themeBtn.title = nextLabel;
+    ui.themeBtn.setAttribute('aria-label', nextLabel);
   };
   renderTheme();
   watchSystemTheme(() => {
@@ -313,11 +355,26 @@ async function bootstrap(): Promise<void> {
     ui.disconnectBanner.hidden = false;
   };
 
+  const closeExitDialog = () => {
+    ui.exitDialog.hidden = true;
+  };
+
+  const openExitDialog = () => {
+    setMoreMenuOpen(false);
+    const hasConflict = !!pendingExternal;
+    ui.exitDialogDesc.textContent = hasConflict ? text.exitDialogConflict : text.exitDialogMessage;
+    ui.exitSaveBtn.hidden = hasConflict;
+    ui.exitDialog.hidden = false;
+    (hasConflict ? ui.exitCancelBtn : ui.exitSaveBtn).focus();
+  };
+
   const stopForDisconnect = (allowAutoClose: boolean, closeReason?: string) => {
     if (stopped) return;
     reconcileDirtyState();
     stopped = true;
     clearSaveTimer();
+    closeExitDialog();
+    setMoreMenuOpen(false);
     disconnectSocket?.(closeReason);
     disconnectSocket = null;
     ui.bannerEl.hidden = true;
@@ -325,7 +382,7 @@ async function bootstrap(): Promise<void> {
     ui.saveBtn.hidden = false;
     ui.saveBtn.dataset.state = 'disconnected';
     ui.saveBtn.disabled = true;
-    ui.saveBtn.innerHTML = DISCONNECTED_ICON + text.disconnected;
+    ui.saveBtn.innerHTML = DISCONNECTED_ICON + `<span class="wedit-status-label">${text.disconnected}</span>`;
     ui.saveBtn.title = text.disconnectedTitle;
     ui.exitBtn.disabled = true;
 
@@ -337,18 +394,10 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const exitOnSave = Boolean(initialFile.config?.exit_on_save);
-
   const updateExitButton = () => {
-    const needsSave = isDirty || saveStatus === 'dirty' || saveStatus === 'error';
-    ui.exitBtn.disabled = stopped || exiting || saveStatus === 'saving' || !!pendingExternal;
-    const label = pendingExternal
-      ? text.conflict
-      : needsSave
-        ? text.saveAndExit
-        : text.exit;
-    ui.exitBtn.title = label;
-    ui.exitBtn.setAttribute('aria-label', label);
+    ui.exitBtn.disabled = stopped || exiting || saveStatus === 'saving';
+    ui.exitBtn.title = text.exit;
+    ui.exitBtn.setAttribute('aria-label', text.exit);
   };
 
   const setSaveStatus = (next: SaveStatus) => {
@@ -357,15 +406,10 @@ async function bootstrap(): Promise<void> {
     ui.saveBtn.hidden = false;
     ui.saveBtn.dataset.state = next;
     ui.saveBtn.disabled = !!pendingExternal || next === 'saving' || next === 'saved';
-    const label = next === 'dirty' && exitOnSave ? text.saveAndExit : text[next];
-    ui.saveBtn.innerHTML = SAVE_ICONS[next] + label;
-    const action = next === 'error'
-      ? text.retry
-      : exitOnSave
-        ? text.saveAndExit
-        : text.dirty;
+    ui.saveBtn.innerHTML = SAVE_ICONS[next] + `<span class="wedit-status-label">${text[next]}</span>`;
+    const action = next === 'error' ? text.retry : text.dirty;
     ui.saveBtn.title = pendingExternal ? text.conflict
-      : ui.saveBtn.disabled ? label : `${action} (Ctrl+S / Cmd+S)`;
+      : ui.saveBtn.disabled ? text[next] : `${action} (Ctrl+S / Cmd+S)`;
     updateExitButton();
   };
 
@@ -386,9 +430,7 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const autoSave = exitOnSave
-    ? false
-    : shouldAutoSave(initialFile.config?.auto_save, initialFile.filename);
+  const autoSave = shouldAutoSave(initialFile.config?.auto_save, initialFile.filename);
   // Auto-save handles dirty reconciliation via saveNow(); when off, debounce a lightweight equality check.
   const scheduleAfterEdit = () => {
     clearSaveTimer();
@@ -485,19 +527,25 @@ async function bootstrap(): Promise<void> {
     return succeeded;
   };
 
-  const exitNow = async (trigger: 'saved' | 'closed'): Promise<void> => {
-    if (stopped || exiting || pendingExternal || savingContent !== null) return;
-    reconcileDirtyState();
-    const needsSave = isDirty || saveStatus === 'error';
+  const exitNow = async (mode: 'direct' | 'save' | 'discard'): Promise<void> => {
+    if (stopped || exiting || savingContent !== null) return;
     exiting = true;
     updateExitButton();
     try {
-      if (needsSave || trigger === 'saved') {
+      if (mode === 'save') {
         const ok = await saveNow(true);
         if (!ok || hasUnsavedChanges()) return;
+        await exitSession('saved');
+        stopForDisconnect(true, 'exit-saved');
+        return;
       }
-      const reason: 'saved' | 'closed' = needsSave || trigger === 'saved' ? 'saved' : 'closed';
-      await exitSession(reason);
+      if (mode === 'discard') {
+        clearSaveTimer();
+        isDirty = false;
+        pendingExternal = null;
+        saveStatus = 'saved';
+      }
+      await exitSession('closed');
       stopForDisconnect(true, 'exit-saved');
     } catch (err) {
       if (err instanceof SessionMismatchError) {
@@ -564,14 +612,18 @@ async function bootstrap(): Promise<void> {
 
     // Mode toggle: WYSIWYG <-> Source
     const renderModeButton = (mode: EditorMode) => {
+      const label = mode === 'wysiwyg' ? text.source : text.visual;
       ui.modeBtn.setAttribute('aria-pressed', String(mode === 'source'));
-      ui.modeBtn.title = mode === 'wysiwyg' ? text.source : text.visual;
+      ui.modeBtn.title = label;
+      ui.modeBtn.setAttribute('aria-label', label);
+      ui.modeBtn.innerHTML = SOURCE_ICON + `<span class="wedit-menu-label">${label}</span>`;
       ui.sourceWrapToggle.hidden = mode !== 'source';
     };
     renderModeButton('wysiwyg');
 
     ui.modeBtn.addEventListener('click', () => {
       if (ui.modeBtn.disabled) return;
+      setMoreMenuOpen(false);
       const nextMode: EditorMode = markdown.getMode() === 'wysiwyg' ? 'source' : 'wysiwyg';
       ui.modeBtn.disabled = true;
       void markdown
@@ -625,25 +677,48 @@ async function bootstrap(): Promise<void> {
 
   // Manual save button, exit button & Ctrl/Cmd+S shortcut
   ui.saveBtn.addEventListener('click', () => {
-    if (exitOnSave) {
-      void exitNow('saved');
-    } else {
-      void saveNow(true);
-    }
+    void saveNow(true);
   });
 
   ui.exitBtn.addEventListener('click', () => {
-    void exitNow('closed');
+    if (stopped || exiting || savingContent !== null) return;
+    reconcileDirtyState();
+    if (hasUnsavedChanges()) {
+      openExitDialog();
+    } else {
+      void exitNow('direct');
+    }
+  });
+
+  ui.exitCancelBtn.addEventListener('click', closeExitDialog);
+  ui.exitDialog.addEventListener('click', (event) => {
+    if (event.target === ui.exitDialog) closeExitDialog();
+  });
+  ui.exitDiscardBtn.addEventListener('click', () => {
+    closeExitDialog();
+    void exitNow('discard');
+  });
+  ui.exitSaveBtn.addEventListener('click', () => {
+    closeExitDialog();
+    void exitNow('save');
   });
 
   window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      if (!ui.exitDialog.hidden) {
+        event.preventDefault();
+        closeExitDialog();
+        return;
+      }
+      if (ui.moreGroup.dataset.open === 'true') {
+        event.preventDefault();
+        setMoreMenuOpen(false);
+        return;
+      }
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
-      if (exitOnSave) {
-        void exitNow('saved');
-      } else {
-        void saveNow(true);
-      }
+      void saveNow(true);
     }
   });
 

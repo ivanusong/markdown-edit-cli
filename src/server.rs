@@ -89,7 +89,6 @@ pub struct AppState {
     pub pending_nav_at: Arc<Mutex<Option<Instant>>>,
     pub auto_exit_on_close: bool,
     pub auto_save: crate::config::AutoSaveMode,
-    pub exit_on_save: bool,
     pub json_events: bool,
     pub close_grace_ms: Option<u64>,
     pub assets_dir: String,
@@ -105,7 +104,6 @@ pub struct AppState {
 #[derive(Clone, Debug, Serialize)]
 pub struct FileConfigResponse {
     pub auto_save: crate::config::AutoSaveMode,
-    pub exit_on_save: bool,
     pub font_family: Option<String>,
     pub font_size: Option<u16>,
     pub line_height: Option<f32>,
@@ -268,7 +266,6 @@ async fn get_file(State(state): State<AppState>, headers: HeaderMap) -> Response
         mtime_ms,
         config: FileConfigResponse {
             auto_save: state.auto_save,
-            exit_on_save: state.exit_on_save,
             font_family: state.font_family,
             font_size: state.font_size,
             line_height: state.line_height,
@@ -1372,7 +1369,6 @@ pub(crate) mod tests {
             pending_nav_at: Arc::new(Mutex::new(None)),
             auto_exit_on_close,
             auto_save,
-            exit_on_save: false,
             json_events: false,
             close_grace_ms,
             assets_dir,

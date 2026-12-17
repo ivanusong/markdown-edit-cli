@@ -50,9 +50,9 @@ Saving is manual by default. Click Save or press `Ctrl+S` / `⌘S`. With autosav
 ## Common commands
 
 ```bash
-wedit notes.md --port 8080 --no-open       # Print the URL without opening a browser
-wedit .env --no-open --json --exit-on-save # Emit JSONL ready/saved/done events and exit after saving
-wedit draft.md --host 127.0.0.1            # Local access only
+wedit notes.md --port 8080 --no-open  # Print the URL without opening a browser
+wedit .env --no-open --json           # Emit JSONL ready/saved/done events for agents and scripts
+wedit draft.md --host 127.0.0.1       # Local access only
 ```
 
 By default, `wedit` listens on `127.0.0.1` using the first free port from `4101` through `4199`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `wedit --help` for all options.
