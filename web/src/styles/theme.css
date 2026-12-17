@@ -275,10 +275,20 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* Keep backdrop-filter on ::before so .wedit-topbar does not create a Backdrop Root
+   that breaks backdrop-filter on descendant popovers like .wedit-more-group. */
+.wedit-topbar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: var(--bg-header);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
   backdrop-filter: blur(16px) saturate(160%);
-  border-bottom: 1px solid var(--border-subtle);
+  pointer-events: none;
 }
 
 .wedit-topbar-left {
@@ -327,8 +337,8 @@ body {
   justify-content: center;
   padding: 20px;
   background: rgba(0, 0, 0, 0.36);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -1173,8 +1183,8 @@ body {
     border-radius: 10px;
     border: 1px solid var(--fm-glass-border);
     background: var(--fm-glass-bg);
-    -webkit-backdrop-filter: blur(18px);
-    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    backdrop-filter: blur(28px) saturate(180%);
     box-shadow: var(--fm-glass-shadow);
     transform-origin: top right;
     opacity: 0;
