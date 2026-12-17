@@ -90,13 +90,18 @@ function buildShell(root: HTMLElement) {
       </header>
 
       <div class="wedit-dialog-backdrop" id="wedit-exit-dialog" role="dialog" aria-modal="true"
-        aria-labelledby="wedit-exit-dialog-title" aria-describedby="wedit-exit-dialog-desc" hidden>
+        aria-labelledby="wedit-exit-dialog-title" aria-describedby="wedit-exit-dialog-desc"
+        aria-hidden="true" data-open="false" inert>
         <div class="wedit-dialog-card">
-          <h2 class="wedit-dialog-title" id="wedit-exit-dialog-title">${text.exitDialogTitle}</h2>
+          <div class="wedit-dialog-header">
+            <h2 class="wedit-dialog-title" id="wedit-exit-dialog-title">${text.exitDialogTitle}</h2>
+            <button type="button" class="wedit-btn wedit-btn-icon wedit-dialog-close" id="wedit-exit-close-btn"
+              aria-label="${text.cancel}" title="${text.cancel}"
+            >${CLOSE_ICON}</button>
+          </div>
           <p class="wedit-dialog-desc" id="wedit-exit-dialog-desc">${text.exitDialogMessage}</p>
           <div class="wedit-dialog-actions">
-            <button type="button" class="wedit-btn" id="wedit-exit-cancel-btn">${text.cancel}</button>
-            <button type="button" class="wedit-btn wedit-btn-danger" id="wedit-exit-discard-btn">${text.discardAndExit}</button>
+            <button type="button" class="wedit-btn wedit-btn-danger-ghost" id="wedit-exit-discard-btn">${text.discardAndExit}</button>
             <button type="button" class="wedit-btn wedit-btn-primary" id="wedit-exit-save-btn">${text.saveAndExit}</button>
           </div>
         </div>
@@ -146,7 +151,7 @@ function buildShell(root: HTMLElement) {
     exitBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-btn')!,
     exitDialog: root.querySelector<HTMLDivElement>('#wedit-exit-dialog')!,
     exitDialogDesc: root.querySelector<HTMLParagraphElement>('#wedit-exit-dialog-desc')!,
-    exitCancelBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-cancel-btn')!,
+    exitCloseBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-close-btn')!,
     exitDiscardBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-discard-btn')!,
     exitSaveBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-save-btn')!,
     saveBtn: root.querySelector<HTMLButtonElement>('#wedit-save-btn')!,
@@ -355,8 +360,13 @@ async function bootstrap(): Promise<void> {
     ui.disconnectBanner.hidden = false;
   };
 
+  const isExitDialogOpen = () => ui.exitDialog.dataset.open === 'true';
+
   const closeExitDialog = () => {
-    ui.exitDialog.hidden = true;
+    if (!isExitDialogOpen()) return;
+    ui.exitDialog.dataset.open = 'false';
+    ui.exitDialog.setAttribute('aria-hidden', 'true');
+    ui.exitDialog.inert = true;
   };
 
   const openExitDialog = () => {
@@ -364,8 +374,10 @@ async function bootstrap(): Promise<void> {
     const hasConflict = !!pendingExternal;
     ui.exitDialogDesc.textContent = hasConflict ? text.exitDialogConflict : text.exitDialogMessage;
     ui.exitSaveBtn.hidden = hasConflict;
-    ui.exitDialog.hidden = false;
-    (hasConflict ? ui.exitCancelBtn : ui.exitSaveBtn).focus();
+    ui.exitDialog.inert = false;
+    ui.exitDialog.setAttribute('aria-hidden', 'false');
+    ui.exitDialog.dataset.open = 'true';
+    (hasConflict ? ui.exitCloseBtn : ui.exitSaveBtn).focus();
   };
 
   const stopForDisconnect = (allowAutoClose: boolean, closeReason?: string) => {
@@ -690,7 +702,7 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  ui.exitCancelBtn.addEventListener('click', closeExitDialog);
+  ui.exitCloseBtn.addEventListener('click', closeExitDialog);
   ui.exitDialog.addEventListener('click', (event) => {
     if (event.target === ui.exitDialog) closeExitDialog();
   });
@@ -705,7 +717,7 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
-      if (!ui.exitDialog.hidden) {
+      if (isExitDialogOpen()) {
         event.preventDefault();
         closeExitDialog();
         return;
