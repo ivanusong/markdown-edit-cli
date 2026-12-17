@@ -95,7 +95,7 @@ function buildShell(root: HTMLElement) {
         <div class="wedit-dialog-card">
           <div class="wedit-dialog-header">
             <h2 class="wedit-dialog-title" id="wedit-exit-dialog-title">${text.exitDialogTitle}</h2>
-            <button type="button" class="wedit-btn wedit-btn-icon wedit-dialog-close" id="wedit-exit-close-btn"
+            <button type="button" class="wedit-dialog-close" id="wedit-exit-close-btn"
               aria-label="${text.cancel}" title="${text.cancel}"
             >${CLOSE_ICON}</button>
           </div>

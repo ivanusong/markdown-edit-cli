@@ -384,13 +384,34 @@ body {
 }
 
 .wedit-dialog-close {
-  width: 28px;
-  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
   padding: 0;
-  margin-right: -4px;
+  margin: -6px -8px -6px 0;
   border: 0;
-  border-radius: 7px;
+  background: transparent;
   color: var(--text-muted);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 140ms ease, opacity 140ms ease, transform 100ms ease;
+}
+
+.wedit-dialog-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.wedit-dialog-close:active {
+  transform: scale(0.94);
+}
+
+.wedit-dialog-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
 .wedit-dialog-desc {
@@ -409,24 +430,31 @@ body {
 }
 
 .wedit-dialog-actions .wedit-btn {
-  height: 32px;
-  padding: 0 12px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
 }
 
-.wedit-btn-primary {
+.wedit-btn.wedit-btn-primary {
   background: var(--text-primary);
-  border-color: var(--text-primary);
+  border-color: transparent;
   color: var(--bg-page);
 }
 
-.wedit-btn-danger-ghost {
+.wedit-btn.wedit-btn-primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 84%, transparent);
+}
+
+.wedit-btn.wedit-btn-danger-ghost {
   background: transparent;
   border-color: transparent;
   color: var(--status-error);
 }
 
-.wedit-btn-danger-ghost:active:not(:disabled) {
-  background: color-mix(in srgb, var(--status-error) 18%, transparent);
+.wedit-btn.wedit-btn-danger-ghost:active:not(:disabled) {
+  background: color-mix(in srgb, var(--status-error) 14%, transparent);
 }
 
 .wedit-btn {
@@ -657,22 +685,19 @@ body {
     border-color: var(--border-strong);
   }
 
-  .wedit-btn-primary:hover:not(:disabled) {
-    background: var(--text-primary);
-    border-color: var(--text-primary);
+  .wedit-btn.wedit-btn-primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--text-primary) 88%, transparent);
+    border-color: transparent;
     color: var(--bg-page);
-    opacity: 0.88;
   }
 
-  .wedit-btn-danger-ghost:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--status-error) 12%, transparent);
+  .wedit-btn.wedit-btn-danger-ghost:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--status-error) 8%, transparent);
     border-color: transparent;
     color: var(--status-error);
   }
 
-  .wedit-dialog-close:hover:not(:disabled) {
-    background: var(--bg-hover);
-    border-color: transparent;
+  .wedit-dialog-close:hover {
     color: var(--text-primary);
   }
 
