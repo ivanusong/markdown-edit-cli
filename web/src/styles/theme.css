@@ -1160,6 +1160,7 @@ body {
 }
 
 .wedit-fm-fields {
+  position: relative;
   display: flex;
   flex-direction: column;
 }
@@ -1171,13 +1172,15 @@ body {
   opacity: 1;
   overflow: hidden;
   transition:
-    grid-template-rows 200ms cubic-bezier(0.23, 1, 0.32, 1),
-    opacity 180ms ease;
+    opacity 160ms ease,
+    transform 160ms ease;
 }
 
+/* Leaving rows are absolute overlays (see animateRowExit): fade in place, no height animation. */
 .wedit-fm-row-shell.is-leaving {
-  grid-template-rows: 0fr;
   opacity: 0;
+  transform: scale(0.96);
+  transform-origin: left center;
   pointer-events: none;
 }
 
@@ -1796,7 +1799,8 @@ body {
 .wedit-fm-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  /* Below the topbar: frontmatter edits happen at the top, the undo must be visible there. */
+  top: calc(var(--header-height) + env(safe-area-inset-top, 0px) + 10px);
   z-index: 90;
   transform: translateX(-50%);
   display: flex;
@@ -1805,20 +1809,19 @@ body {
   max-width: calc(100vw - 32px);
   padding: 8px 13px;
   border-radius: 999px;
-  background: var(--fm-glass-bg);
+  /* Solid, not glass: a backdrop-filter surface re-blurs every frame while it animates. */
+  background: var(--bg-page);
   border: 1px solid var(--fm-glass-border);
   box-shadow: var(--fm-glass-shadow);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 12.5px;
   line-height: 1.3;
-  animation: wedit-fm-toast-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: wedit-fm-toast-in 180ms ease both;
 }
 
 .wedit-fm-toast.is-leaving {
-  animation: wedit-fm-toast-out 170ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: wedit-fm-toast-out 170ms ease both;
 }
 
 .wedit-fm-toast-text {
@@ -1880,25 +1883,23 @@ body {
   }
 }
 
+/* Fade only: the base translateX(-50%) stays put, and no transform motion means
+   no backdrop resampling even if a future surface behind it animates. */
 @keyframes wedit-fm-toast-in {
   from {
     opacity: 0;
-    transform: translateX(-50%) scale(0.93);
   }
   to {
     opacity: 1;
-    transform: translateX(-50%) scale(1);
   }
 }
 
 @keyframes wedit-fm-toast-out {
   from {
     opacity: 1;
-    transform: translateX(-50%) scale(1);
   }
   to {
     opacity: 0;
-    transform: translateX(-50%) scale(0.95);
   }
 }
 

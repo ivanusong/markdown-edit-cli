@@ -322,7 +322,7 @@ export class FrontmatterPanel {
   private toastHideTimer: number | null = null;
   private undoSnapshot: string | null = null;
   private readonly leaveTimers = new Set<number>();
-  private promotedBody: HTMLElement | null = null;
+  private flipCleanup: (() => void) | null = null;
   private toastDelayTimer: number | null = null;
 
   constructor(options: FrontmatterPanelOptions) {
@@ -1102,6 +1102,7 @@ export class FrontmatterPanel {
     this.renderHeader();
 
     const shells = Array.from(this.fieldsEl.querySelectorAll<HTMLElement>('.wedit-fm-row-shell'));
+    const movers = shells.filter((item) => Number(item.dataset.index) > index);
     for (const item of shells) {
       if (item === shell) {
         item.dataset.leaving = 'true';
@@ -1115,31 +1116,64 @@ export class FrontmatterPanel {
     }
 
     if (shell) {
-      // The collapse animates layout; promote the editor body so each frame is a
-      // compositor move instead of repainting the whole document below the panel.
-      this.promoteBody();
-      shell.classList.add('is-leaving');
-      const timer = window.setTimeout(() => {
-        this.leaveTimers.delete(timer);
-        shell.remove();
-        if (!this.fieldsEl.querySelector('.wedit-fm-row-shell.is-leaving')) this.demoteBody();
-      }, 210);
-      this.leaveTimers.add(timer);
+      movers.push(this.addBtn);
+      this.animateRowExit(shell, movers);
     }
     this.scheduleUndoToast(field.key, beforeRaw);
   }
 
-  private promoteBody(): void {
-    const body = this.host.nextElementSibling;
-    if (!(body instanceof HTMLElement)) return;
-    body.style.willChange = 'transform';
-    this.promotedBody = body;
+  /**
+   * FLIP exit: the leaving row fades out as an absolute overlay while the rows below
+   * and the add button slide up via transform. Nothing animates layout, so the editor
+   * below reflows once instead of repainting every frame — height animations jank on
+   * weak GPUs and browsers where will-change compositing is unreliable.
+   */
+  private animateRowExit(shell: HTMLElement, movers: HTMLElement[]): void {
+    this.finishFlip();
+    const height = shell.offsetHeight;
+    shell.style.position = 'absolute';
+    shell.style.top = `${shell.offsetTop}px`;
+    shell.style.left = '0';
+    shell.style.right = '0';
+    shell.classList.add('is-leaving');
+    const removeTimer = window.setTimeout(() => {
+      this.leaveTimers.delete(removeTimer);
+      shell.remove();
+    }, 180);
+    this.leaveTimers.add(removeTimer);
+
+    for (const mover of movers) {
+      mover.style.transition = 'none';
+      mover.style.willChange = 'transform';
+      mover.style.transform = `translateY(${height}px)`;
+    }
+    // Commit the inverted positions before playing, or both writes batch into one frame.
+    void this.fieldsEl.offsetHeight;
+    for (const mover of movers) {
+      mover.style.transition = 'transform 200ms cubic-bezier(0.23, 1, 0.32, 1)';
+      mover.style.transform = '';
+    }
+    const settle = () => {
+      for (const mover of movers) {
+        mover.style.transition = '';
+        mover.style.transform = '';
+        mover.style.willChange = '';
+      }
+    };
+    const flipTimer = window.setTimeout(() => {
+      this.flipCleanup = null;
+      settle();
+    }, 220);
+    this.flipCleanup = () => {
+      window.clearTimeout(flipTimer);
+      settle();
+    };
   }
 
-  private demoteBody(): void {
-    if (!this.promotedBody) return;
-    this.promotedBody.style.willChange = '';
-    this.promotedBody = null;
+  private finishFlip(): void {
+    if (!this.flipCleanup) return;
+    this.flipCleanup();
+    this.flipCleanup = null;
   }
 
   /** Show the undo toast only after the collapse finishes: its backdrop blur would
@@ -1235,7 +1269,7 @@ export class FrontmatterPanel {
   private clearLeaveTimers(): void {
     for (const timer of this.leaveTimers) window.clearTimeout(timer);
     this.leaveTimers.clear();
-    this.demoteBody();
+    this.finishFlip();
   }
 
   // ---- YAML raw fallback view ------------------------------------------------

@@ -274,6 +274,13 @@ export class MarkdownEditorController {
     await this.crepe.create();
     this.mounted = true;
     this.emitHistoryState(this.getHistoryState());
+    // Warm the serialization cache while idle so the first frontmatter edit's
+    // dirty check doesn't block on serializing the whole document.
+    const warm = () => {
+      if (this.mounted) this.getBodyMarkdown();
+    };
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warm);
+    else window.setTimeout(warm, 1000);
   }
 
   getHistoryState(): HistoryState {
