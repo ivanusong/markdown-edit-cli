@@ -5,13 +5,19 @@
 **Your file stays on the server. Typing and formatting happen locally.** Edit tables, paste screenshots, or switch to Markdown source without installing a desktop app.
 
 ```bash
+# Linux / macOS (static binary on Linux, installs to ~/.local/bin)
+curl -fsSL https://raw.githubusercontent.com/ivanusong/markdown-edit-cli/master/scripts/install.sh | sh
+
+# Or with Homebrew / mise
 brew install ivanusong/tap/mde
+mise use -g github:ivanusong/markdown-edit-cli
+
 mde README.md
 ```
 
 Run the same command locally or in a remote [Rex](https://www.superlogical.com/rex) terminal. Changes autosave to the original file. Close the last tab and `mde` exits and cleans up the Rex port forward.
 
-The editor ships as one binary (about **4 MiB** on Linux x86_64). You can also download it from [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) and put it on your `PATH`.
+The editor ships as one static binary on Linux (about **4 MiB** on x86_64). Set `MDE_INSTALL_DIR` or `MDE_VERSION` to customize the install script, or download archives directly from [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) and put `mde` on your `PATH`.
 
 Open a UTF-8 text file such as `mde compose.yaml` or `mde index.js` to edit source directly. Click the language name to search all bundled CodeMirror languages or choose plain text. Unknown files open as plain text. JSONC uses JSON highlighting and Fish uses Shell highlighting. Autosave applies to code and configuration files too.
 

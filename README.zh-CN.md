@@ -5,13 +5,19 @@
 **文件留在服务器上，打字和排版都在本地完成。** 改表格、贴截图、切换源码，无需另装桌面应用。
 
 ```bash
+# Linux / macOS（Linux 为静态链接二进制，默认安装到 ~/.local/bin）
+curl -fsSL https://raw.githubusercontent.com/ivanusong/markdown-edit-cli/master/scripts/install.sh | sh
+
+# 或使用 Homebrew / mise
 brew install ivanusong/tap/mde
+mise use -g github:ivanusong/markdown-edit-cli
+
 mde README.md
 ```
 
 在本地或 [Rex](https://www.superlogical.com/rex) 远程终端里运行同一条命令。改动自动写回原文件。关掉最后一个标签页，`mde` 自动退出并清理 Rex 端口转发。
 
-整个编辑器只有一个可执行文件（Linux x86_64 约 **4 MiB**），也可从 [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) 下载后放入 `PATH`。
+整个编辑器在 Linux 上只有一个静态链接可执行文件（x86_64 约 **4 MiB**）。安装脚本支持通过 `MDE_INSTALL_DIR` 和 `MDE_VERSION` 自定义安装目录与版本，也可直接从 [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) 下载后放入 `PATH`。
 
 用 `mde compose.yaml` 或 `mde index.js` 打开 UTF-8 文本文件，直接进入源码模式。点击语言名称可搜索全部内置的 CodeMirror 语言，或选择纯文本。未识别的文件默认按纯文本打开。JSONC 借用 JSON 高亮，Fish 借用 Shell 高亮。代码和配置文件也会自动保存。
 
