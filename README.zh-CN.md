@@ -1,85 +1,75 @@
-# markdown-edit-cli (`mde`)
+# mde · Markdown 编辑器
 
 [English](README.md)
 
-极简单二进制 Markdown 实时 Web 编辑器 CLI 与 Neovim 插件：通过浏览器打开本地或远端 Markdown 文件，使用 **Rust (`axum`)** + **Milkdown Crepe** 实时所见即所得与源码双模式编辑并自动同步写回磁盘，同时开箱兼容 [Rex](https://www.superlogical.com/rex) 远程转发。
-
-## 特性
-
-- **单二进制、运行零依赖**：Rust 通过 `include_dir!` 将前端构建产物直接内嵌。
-- **中英双语**：浏览器首选语言为中文时使用简体中文，其他语言默认使用英文。
-- **Notion 风格 WYSIWYG + CodeMirror 6 源码模式**：昼夜双主题、行号、Markdown 语法高亮、可切换自动换行。
-- **双向实时同步**：编辑自动防抖保存 + `Ctrl/Cmd+S` 即时保存；外部修改文件（如 Neovim）通过 WebSocket 自动推送到浏览器并带冲突保护。
-- **可视化 YAML Frontmatter 编辑**：文档已有 frontmatter 时展示默认折叠的 Notion 风格「文档属性」面板，支持文本/标签/日期/布尔编辑、删除撤销与一键切换带语法高亮的 YAML 原文；未编辑时字节级保留原始 frontmatter、注释与字段顺序。
-- **全附件拖拽/粘贴上传**：拖入或粘贴图片写入 `![alt](path)`，其他任意附件（PDF/ZIP/DOCX 等）自动落盘去重并写入 `[name](path)`。
-- **Rex 远程原生体验**：自动探测 Rex 终端（`$REX_BLOCK` / `BROWSER=rex-open`），走 `rex open` 转发并在退出时自动清理转发端口。
-- **关页自动优雅退出**：最后一个浏览器标签页关闭后自动优雅退出（默认 500ms 宽限期防刷新误退），正常写入 shell history。
-- **移动端原生体验**：针对触屏隐藏无用块手柄、防输入框误缩放、适配安全区与状态栏 `theme-color`。
-- **打印 / 导出 PDF**：浏览器打印时自动隐藏编辑器界面并切换为浅色纸张排版；源码模式下打印会使用可视化视图并在打印后原样恢复源码状态。
-
-## 安装
-
-### Homebrew（macOS & Linux）
+**终端里打开，浏览器里写，自动保存到原文件。**
 
 ```bash
 brew install ivanusong/tap/mde
-```
-
-### 下载预编译二进制（GitHub Releases）
-
-前往 [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) 下载对应平台压缩包并放到 `PATH` 中：
-
-```bash
-# 示例（Linux x86_64）
-curl -fsSL https://github.com/ivanusong/markdown-edit-cli/releases/latest/download/mde-x86_64-unknown-linux-gnu.tar.gz \
-  | tar -xz -C ~/.local/bin
-```
-
-### 从源码构建
-
-需要 **Rust** 与 **Bun**：
-
-```bash
-git clone https://github.com/ivanusong/markdown-edit-cli.git
-cd markdown-edit-cli
-cd web && bun install --frozen-lockfile && bun run build && cd ..
-cargo build --release
-cp target/release/mde ~/.local/bin/mde
-```
-
-## 用法
-
-```bash
 mde README.md
-mde notes.md --port 8080 --no-open
-mde post.md --assets-dir assets --keep-alive -v
 ```
 
-常用参数：
+在排版后的文档里直接改字、插图、编辑表格，随时切回 Markdown 源码。关掉最后一个标签页，`mde` 自动退出。
 
-- `--config <PATH>`：指定配置文件路径（默认 `~/.config/mde/config.toml`）
-- `--port <PORT>`：监听端口（默认从 `4101–4199` 顺延选用首个可用端口，全被占时回退到随机端口；传 `0` 强制随机端口）
-- `--host <HOST>`：绑定地址（默认 `127.0.0.1`）
-- `--no-open`：不自动打开浏览器，仅打印 URL
-- `--rex` / `--no-rex`：强制开启或关闭 `rex open`
-- `--assets-dir <DIR>`：指定上传文件保存目录（覆盖配置中的 `assets_dir`）
-- `--theme <THEME>`：CSS 主题（远程 `https://...` URL 自动缓存，或本地 `.css` 路径）
-- `--keep-alive`：关闭浏览器标签页后保持服务运行，不自动退出
-- `-v, --verbose`：显示详细调试日志
+一个可执行文件就包含整个编辑器。也可以从 [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) 下载，解压后把 `mde` 放进 `PATH`。
+
+## 首次加载、重复打开与长文编辑
+
+- **第一次打开**，脚本和样式已在构建时用 gzip 压缩，减少传输量。首次切到源码模式时，才加载源码编辑器。
+- **下次打开**，`mde` 从 `4101` 到 `4199` 依次选取首个空闲端口。再次使用同一地址时，浏览器可以复用缓存的脚本和样式。同时打开多份文档，各用各的端口。
+- **写长文时**，可视化编辑器按需生成整篇 Markdown，避免每次按键都处理全文。停笔 800 毫秒后自动保存，也可按 `Ctrl+S` 或 `⌘S` 立即保存。输入法组词期间，保存和外部刷新都会等到选词结束。
+
+## 日常编辑
+
+- **与其他编辑器同步。** 在其他编辑器里保存文件，浏览器自动更新。两边都改了，`mde` 会暂停保存，让你选择保留哪一版。
+- **写博客。** 展开文档属性就能改标签、日期等 YAML 字段，也可以直接编辑 YAML。只改正文时，原有 frontmatter 连同注释和字段顺序原样保留。
+- **贴图和附件。** 拖入文件或粘贴截图，自动插入相对路径。文件默认放在文档旁，重名时自动加序号。
+- **远程编辑。** 在 [Rex](https://www.superlogical.com/rex) 终端运行同一条命令，本地浏览器打开远端文件。退出时自动清理端口转发。
+- **导出 PDF。** 直接用浏览器打印。即使正在看源码，打印的也是排版后的全文，打印结束后回到原来的位置。
+
+## 常用命令
+
+```bash
+mde post.md --assets-dir assets     # 附件放进文档旁的 assets 目录
+mde notes.md --port 8080 --no-open  # 指定端口，只打印地址
+mde draft.md --keep-alive           # 关闭标签页后继续运行
+```
+
+默认监听 `127.0.0.1`。默认端口范围占满后，由系统分配空闲端口。用 `--port 0` 可直接让系统分配。查看全部选项用 `mde --help`。
+
+## Neovim
+
+用 `<leader>M` 打开或关闭当前文档。浏览器会跟随 Neovim 光标滚动，在浏览器里输入时暂停跟随。只要缓冲区没有本地改动，浏览器保存时就会自动刷新它。
+
+确保 `mde` 在 `PATH` 中，再用 [lazy.nvim](https://github.com/folke/lazy.nvim) 加载插件。
+
+```lua
+{
+  "ivanusong/markdown-edit-cli",
+  ft = "markdown",
+  cmd = { "MdeOpen", "MdeStop", "MdeToggle" },
+  keys = {
+    { "<leader>M", "<cmd>MdeToggle<cr>", ft = "markdown", desc = "Markdown Live Edit (mde)" },
+  },
+  opts = {},
+}
+```
+
+命令有 `:MdeOpen [file]`、`:MdeToggle` 和 `:MdeStop`。用 `:MdeStop!` 停止全部实例。
 
 ## 配置文件
 
 默认读取 `~/.config/mde/config.toml`（或 `$XDG_CONFIG_HOME/mde/config.toml`），优先级：**CLI 参数 > 配置文件 > 默认值**。
 
 ```toml
-# 编辑器字体与排版（默认 Notion 风格 + 浏览器无衬线字体）
+# 编辑器字体与排版（示例）
 font_family = '"Inter", "PingFang SC", sans-serif'
 font_size = 16
 line_height = 1.65
 content_width = 760
 text_align = "justify"       # "left"（默认）或 "justify"（两端对齐）
-theme = "https://example.com/theme.css"  # CSS 主题：远程 URL（自动缓存）或本地 .css 路径
-custom_css = "~/.config/mde/custom.css"
+# theme = "https://example.com/theme.css"  # CSS 主题：远程 URL（用 curl 下载并缓存）或本地 .css 路径
+# custom_css = "~/.config/mde/custom.css"
 
 # 附件上传目录（空字符串表示文档同级目录，也可设为 "assets" 等相对子目录）
 assets_dir = ""
@@ -93,28 +83,17 @@ keep_alive = false
 close_grace_ms = 500         # 关闭浏览器标签页后自动退出的宽限时间（毫秒）
 ```
 
-## Neovim 插件
+## 从源码构建
 
-本仓库同时内置了一个极简的 Neovim 插件（`lua/mde` + `plugin/mde.lua`）。先确保本机已安装 `mde`（如 `brew install ivanusong/tap/mde`），再用 [lazy.nvim](https://github.com/folke/lazy.nvim) 加载即可：
+构建需要 Rust 和 Bun。
 
-```lua
-{
-  "ivanusong/markdown-edit-cli",
-  ft = "markdown",
-  cmd = { "MdeOpen", "MdeStop", "MdeToggle" },
-  keys = {
-    { "<leader>M", "<cmd>MdeToggle<cr>", ft = "markdown", desc = "Markdown Live Edit (mde)" },
-  },
-  opts = {
-    -- cmd = "mde",
-    -- args = {},                -- 透传给 mde 的额外参数
-    -- auto_reload = true,       -- 浏览器保存后自动刷新 Neovim buffer
-    -- close_on_buf_unload = true,
-  },
-}
+```bash
+git clone https://github.com/ivanusong/markdown-edit-cli.git
+cd markdown-edit-cli
+cargo build --release
+mkdir -p ~/.local/bin
+cp target/release/mde ~/.local/bin/mde
 ```
-
-命令：`:MdeOpen [file]`、`:MdeStop`（`:MdeStop!` 停止全部）、`:MdeToggle`。
 
 ## License
 
