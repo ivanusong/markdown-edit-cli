@@ -3,6 +3,8 @@ import { isTouchDevice, loadWrapPreference, saveWrapPreference } from './editor-
 import { Crepe } from '@milkdown/crepe';
 import { editorViewCtx } from '@milkdown/kit/core';
 import { redo, redoDepth, undo, undoDepth } from '@milkdown/kit/prose/history';
+import type { Node as ProseMirrorNode } from '@milkdown/kit/prose/model';
+import { MarkdownDirtyTracker, type SaveBaseline } from './dirty-baseline.ts';
 import { isChinese, text } from './i18n.ts';
 import { zhCrepeFeatures } from './crepe-i18n.ts';
 import { upload, uploadConfig, type Uploader } from '@milkdown/plugin-upload';
@@ -111,6 +113,8 @@ export class MarkdownEditorController {
   private fmState: FrontmatterParts;
   /** Serialized body cache; any doc change invalidates it, so frontmatter-only edits stay cheap. */
   private bodyMarkdownCache: string | null = null;
+  private readonly initialContent: string;
+  private readonly dirtyTracker: MarkdownDirtyTracker<ProseMirrorNode>;
   private readonly wysiwygHost: HTMLElement;
   private readonly sourceHost: HTMLElement;
   private readonly sourceEditorHost: HTMLElement;
@@ -133,6 +137,8 @@ export class MarkdownEditorController {
     };
     this.onHistoryChange = options.onHistoryChange;
     this.sourceLineWrapping = loadWrapPreference();
+    this.initialContent = options.initialContent;
+    this.dirtyTracker = new MarkdownDirtyTracker<ProseMirrorNode>(options.initialContent);
 
     this.fmState = splitFrontmatter(options.initialContent);
     this.frontmatterPanel = new FrontmatterPanel({
@@ -273,6 +279,10 @@ export class MarkdownEditorController {
   async mount(): Promise<void> {
     await this.crepe.create();
     this.mounted = true;
+    const initialDoc = this.getCurrentWysiwygDoc();
+    if (initialDoc) {
+      this.dirtyTracker.setWysiwygBaseline(this.initialContent, initialDoc, this.fmState);
+    }
     this.emitHistoryState(this.getHistoryState());
     // Warm the serialization cache while idle so the first frontmatter edit's
     // dirty check doesn't block on serializing the whole document.
@@ -407,6 +417,7 @@ export class MarkdownEditorController {
 
   private switchToWysiwygSync(): void {
     if (!this.sourceEditor) return;
+    const sourceWasUnchanged = this.dirtyTracker.isSourceUnchanged(this.getContent());
     const sourceValue = this.sourceEditor.getValue();
     this.fmState = withDocumentFormat(splitFrontmatter(sourceValue), this.fmState);
     this.suppressExternal = true;
@@ -418,6 +429,11 @@ export class MarkdownEditorController {
     } finally {
       this.suppressExternal = false;
     }
+    this.dirtyTracker.onSwitchToWysiwyg(
+      sourceWasUnchanged,
+      this.getCurrentWysiwygDoc(),
+      this.fmState,
+    );
     this.sourceHost.hidden = true;
     this.wysiwygHost.hidden = false;
     this.mode = 'wysiwyg';
@@ -467,6 +483,47 @@ export class MarkdownEditorController {
       : joinFrontmatter(this.fmState, this.getBodyMarkdown());
   }
 
+  private getCurrentWysiwygDoc(): ProseMirrorNode | null {
+    if (!this.mounted) return null;
+    return this.crepe.editor.action((ctx) => ctx.get(editorViewCtx).state.doc);
+  }
+
+  isUnchanged(savedContent: string): boolean {
+    if (this.mode === 'source' && this.sourceEditor) {
+      return this.getContent() === savedContent;
+    }
+    return this.dirtyTracker.isWysiwygUnchanged(
+      this.getCurrentWysiwygDoc(),
+      this.fmState,
+      savedContent,
+      () => this.getContent(),
+    );
+  }
+
+  captureSaveBaseline(): SaveBaseline<ProseMirrorNode> {
+    if (this.mode === 'source' && this.sourceEditor) {
+      return { content: this.getContent(), doc: null, fmState: null };
+    }
+    const doc = this.getCurrentWysiwygDoc();
+    const fmState = { ...this.fmState };
+    return { content: this.getContent(), doc, fmState };
+  }
+
+  commitSaveBaseline(baseline: SaveBaseline<ProseMirrorNode>): void {
+    this.dirtyTracker.commitSaved(baseline);
+  }
+
+  markSaved(content: string): void {
+    if (this.mode === 'wysiwyg') {
+      const doc = this.getCurrentWysiwygDoc();
+      if (doc) {
+        this.dirtyTracker.markSavedRaw(content, { doc, fmState: this.fmState });
+        return;
+      }
+    }
+    this.dirtyTracker.markSavedRaw(content);
+  }
+
   /** Full-body serialization blocks the UI on large docs; reuse it while the doc is unchanged. */
   private getBodyMarkdown(): string {
     return (this.bodyMarkdownCache ??= this.crepe.getMarkdown());
@@ -477,7 +534,11 @@ export class MarkdownEditorController {
 
     if (nextMode === 'source') {
       const sourceEditor = await this.ensureSourceEditor();
-      const fullContent = joinFrontmatterCanonical(this.fmState, this.getBodyMarkdown());
+      const fullContent = this.dirtyTracker.getSourceTextForSwitch(
+        this.getCurrentWysiwygDoc(),
+        this.fmState,
+        () => this.getBodyMarkdown(),
+      );
       sourceEditor.setValue(fullContent);
       this.frontmatterPanel.dismissTransient();
       this.wysiwygHost.hidden = true;
@@ -502,6 +563,7 @@ export class MarkdownEditorController {
     if (this.mode === 'source' && this.sourceEditor) {
       this.fmState = parts;
       this.sourceEditor.setValue(joinFrontmatterCanonical(parts, parts.body));
+      this.dirtyTracker.setSourceBaseline(content);
       this.syncFrontmatterPanel();
       return;
     }
@@ -514,6 +576,10 @@ export class MarkdownEditorController {
       });
     } finally {
       this.suppressExternal = false;
+    }
+    const doc = this.getCurrentWysiwygDoc();
+    if (doc) {
+      this.dirtyTracker.setWysiwygBaseline(content, doc, this.fmState);
     }
     this.syncFrontmatterPanel();
     this.emitHistoryState(this.getHistoryState());

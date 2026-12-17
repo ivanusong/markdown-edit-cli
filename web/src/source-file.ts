@@ -79,6 +79,10 @@ export function mountSourceFile(
 
   return {
     getContent: () => source.getValue(),
+    isUnchanged: (savedContent: string) => source.getValue() === savedContent,
+    captureSaveBaseline: () => ({ content: source.getValue(), doc: null, fmState: null }),
+    commitSaveBaseline: () => {},
+    markSaved: () => {},
     applyExternalContent: (content: string) => source.setValue(content),
     getHistoryState: () => source.getHistoryState(),
     undo: () => source.undo(),

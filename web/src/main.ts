@@ -256,7 +256,8 @@ async function bootstrap(): Promise<void> {
   let saveTimer: number | null = null;
   let pendingExternal: FilePayload | null = null;
   let editor: Pick<MarkdownEditorController,
-    'getContent' | 'applyExternalContent' | 'scrollToCursor' | 'prepareForPrint' |
+    'getContent' | 'isUnchanged' | 'captureSaveBaseline' | 'commitSaveBaseline' | 'markSaved' |
+    'applyExternalContent' | 'scrollToCursor' | 'prepareForPrint' |
     'isSourceLineWrapping' | 'setSourceLineWrapping' | 'getHistoryState' | 'undo' | 'redo'> | null = null;
   let disconnectSocket: (() => void) | null = null;
 
@@ -306,7 +307,7 @@ async function bootstrap(): Promise<void> {
     if (composing || stopped || !editor || pendingExternal || savingContent !== null || !isDirty) {
       return;
     }
-    if (editor.getContent() === lastSavedContent) {
+    if (editor.isUnchanged(lastSavedContent)) {
       isDirty = false;
       setSaveStatus('saved');
     }
@@ -337,7 +338,14 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    const contentToSave = snapshot ?? editor.getContent();
+    if (!force && editor.isUnchanged(lastSavedContent)) {
+      isDirty = false;
+      setSaveStatus('saved');
+      return;
+    }
+
+    const saveBaseline = snapshot === undefined ? editor.captureSaveBaseline() : null;
+    const contentToSave = snapshot ?? saveBaseline?.content ?? editor.getContent();
 
     if (!force && contentToSave === lastSavedContent) {
       isDirty = false;
@@ -362,6 +370,11 @@ async function bootstrap(): Promise<void> {
       }
       lastSavedContent = contentToSave;
       baseVersion = result.version;
+      if (saveBaseline) {
+        editor.commitSaveBaseline(saveBaseline);
+      } else {
+        editor.markSaved(contentToSave);
+      }
 
       // If user kept editing while save request was in flight, stay dirty & re-debounce
       if (isDirty) {
@@ -598,9 +611,14 @@ async function bootstrap(): Promise<void> {
 
     clearSaveTimer();
     const deleted = disk.version === 'missing';
-    const current = isDirty ? editor.getContent() : lastSavedContent;
-    if (!deleted && (current === lastSavedContent || current === disk.content)) {
-      if (current !== disk.content) editor.applyExternalContent(disk.content);
+    const unchanged = !isDirty || editor.isUnchanged(lastSavedContent);
+    const current = unchanged ? lastSavedContent : editor.getContent();
+    if (!deleted && (unchanged || current === disk.content)) {
+      if (current !== disk.content) {
+        editor.applyExternalContent(disk.content);
+      } else {
+        editor.markSaved(disk.content);
+      }
       lastSavedContent = disk.content;
       baseVersion = disk.version;
       isDirty = false;
