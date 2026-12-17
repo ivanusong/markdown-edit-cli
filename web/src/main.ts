@@ -26,6 +26,7 @@ import {
 type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error';
 
 const AUTO_SAVE_DELAY_MS = 800;
+const DIRTY_CHECK_DELAY_MS = 300;
 
 const icon = (path: string) =>
   `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
@@ -232,6 +233,7 @@ async function bootstrap(): Promise<void> {
 
   const stopForDisconnect = (allowAutoClose: boolean) => {
     if (stopped) return;
+    reconcileDirtyState();
     stopped = true;
     clearSaveTimer();
     disconnectSocket?.();
@@ -268,14 +270,31 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const reconcileDirtyState = () => {
+    if (composing || stopped || !editor || pendingExternal || savingContent !== null || !isDirty) {
+      return;
+    }
+    if (editor.getContent() === lastSavedContent) {
+      isDirty = false;
+      setSaveStatus('saved');
+    }
+  };
+
   const autoSave = shouldAutoSave(initialFile.config?.auto_save, initialFile.filename);
-  const scheduleAutoSave = () => {
-    if (!autoSave) return;
+  // Auto-save handles dirty reconciliation via saveNow(); when off, debounce a lightweight equality check.
+  const scheduleAfterEdit = () => {
     clearSaveTimer();
-    saveTimer = window.setTimeout(() => {
-      saveTimer = null;
-      void saveNow(false);
-    }, AUTO_SAVE_DELAY_MS);
+    saveTimer = window.setTimeout(
+      () => {
+        saveTimer = null;
+        if (autoSave) {
+          void saveNow(false);
+        } else {
+          reconcileDirtyState();
+        }
+      },
+      autoSave ? AUTO_SAVE_DELAY_MS : DIRTY_CHECK_DELAY_MS,
+    );
   };
 
   const saveNow = async (force: boolean, snapshot?: string): Promise<void> => {
@@ -316,7 +335,7 @@ async function bootstrap(): Promise<void> {
       if (isDirty) {
         setSaveStatus('dirty');
         if (!resaveRequested) {
-          scheduleAutoSave();
+          scheduleAfterEdit();
         }
       } else {
         isDirty = false;
@@ -351,7 +370,7 @@ async function bootstrap(): Promise<void> {
   const finishComposition = () => {
     if (!composing) return;
     composing = false;
-    if (isDirty) scheduleAutoSave();
+    if (isDirty) scheduleAfterEdit();
     if (deferredVersion !== null && savingContent === null) {
       const version = deferredVersion;
       deferredVersion = null;
@@ -364,7 +383,7 @@ async function bootstrap(): Promise<void> {
   const handleUserChange = () => {
     isDirty = true;
     if (saveStatus !== 'dirty') setSaveStatus('dirty');
-    if (!composing) scheduleAutoSave();
+    if (!composing) scheduleAfterEdit();
   };
 
   if (isMarkdown(initialFile.filename)) {
@@ -451,6 +470,7 @@ async function bootstrap(): Promise<void> {
 
   // Warn before closing with unsaved changes
   window.addEventListener('beforeunload', (event) => {
+    reconcileDirtyState();
     if (hasUnsavedChanges()) {
       event.preventDefault();
       event.returnValue = '';
@@ -513,7 +533,7 @@ async function bootstrap(): Promise<void> {
       pendingExternal = null;
       ui.bannerEl.hidden = true;
       setSaveStatus(isDirty ? 'dirty' : 'saved');
-      if (isDirty) scheduleAutoSave();
+      if (isDirty) scheduleAfterEdit();
       return;
     }
 
