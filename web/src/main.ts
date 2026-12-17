@@ -17,10 +17,11 @@ import { isMarkdown } from './languages.ts';
 import type { MarkdownEditorController, EditorMode } from './editor.ts';
 import {
   applyTheme,
-  getInitialTheme,
+  getInitialPreference,
+  resolveTheme,
   saveThemePreference,
   watchSystemTheme,
-  type ThemeMode,
+  type ThemePreference,
 } from './theme.ts';
 
 type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error';
@@ -33,6 +34,7 @@ const icon = (path: string) =>
 
 const SUN_ICON = icon('M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.4 1.4 M17.6 17.6 19 19 M5 19l1.4-1.4 M17.6 6.4 19 5');
 const MOON_ICON = icon('M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z');
+const AUTO_ICON = icon('M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M8 21h8 M12 17v4');
 const SOURCE_ICON = icon('m7 7-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16');
 const SAVE_ICONS = {
   saved: icon('m5 12 4 4L19 6'),
@@ -138,23 +140,35 @@ async function bootstrap(): Promise<void> {
     updateInset();
   }
 
-  // Theme initialization & system theme listener
-  let currentTheme: ThemeMode = getInitialTheme();
-  const renderTheme = (theme: ThemeMode) => {
-    currentTheme = theme;
-    applyTheme(theme);
-    ui.themeBtn.innerHTML = theme === 'dark' ? SUN_ICON : MOON_ICON;
-    ui.themeBtn.title = theme === 'dark' ? text.light : text.dark;
+  // Theme initialization & system theme listener. Button cycles light → dark → auto;
+  // the icon shows the current preference, the tooltip names the next click target.
+  const THEME_CYCLE: ThemePreference[] = ['light', 'dark', 'auto'];
+  const THEME_ICONS: Record<ThemePreference, string> = {
+    light: SUN_ICON,
+    dark: MOON_ICON,
+    auto: AUTO_ICON,
+  };
+  const THEME_NEXT_LABEL: Record<ThemePreference, string> = {
+    light: text.dark,
+    dark: text.auto,
+    auto: text.light,
+  };
+  let themePreference: ThemePreference = getInitialPreference();
+  const renderTheme = () => {
+    applyTheme(resolveTheme(themePreference));
+    ui.themeBtn.innerHTML = THEME_ICONS[themePreference];
+    ui.themeBtn.title = THEME_NEXT_LABEL[themePreference];
     ui.themeBtn.setAttribute('aria-label', ui.themeBtn.title);
   };
-  renderTheme(currentTheme);
-  watchSystemTheme((systemTheme) => {
-    renderTheme(systemTheme);
+  renderTheme();
+  watchSystemTheme(() => {
+    renderTheme();
   });
   ui.themeBtn.addEventListener('click', () => {
-    const next: ThemeMode = currentTheme === 'dark' ? 'light' : 'dark';
+    const next = THEME_CYCLE[(THEME_CYCLE.indexOf(themePreference) + 1) % THEME_CYCLE.length]!;
+    themePreference = next;
     saveThemePreference(next);
-    renderTheme(next);
+    renderTheme();
   });
 
   // Load initial file from backend

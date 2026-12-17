@@ -68,7 +68,9 @@ html[data-theme='light'] {
   --fm-danger: #b4544a;
   --fm-switch-off: rgba(55, 53, 47, 0.18);
   --fm-switch-on: #7d9f86;
-  --fm-glass-bg: color-mix(in srgb, var(--bg-page) 96%, transparent);
+  /* Frosted glass: the low-opacity surface only works paired with the heavy
+     backdrop blur below — blur must render text behind unreadable, not legible. */
+  --fm-glass-bg: color-mix(in srgb, var(--bg-page) 70%, transparent);
   --fm-glass-border: color-mix(in srgb, var(--border-subtle) 90%, transparent);
   --fm-glass-shadow: 0 12px 32px rgba(15, 15, 15, 0.14), 0 1px 2px rgba(15, 15, 15, 0.06);
 
@@ -161,7 +163,7 @@ html[data-theme='dark'] {
   --fm-danger: #e08a80;
   --fm-switch-off: rgba(255, 255, 255, 0.2);
   --fm-switch-on: #709678;
-  --fm-glass-bg: color-mix(in srgb, var(--bg-page) 94%, transparent);
+  --fm-glass-bg: color-mix(in srgb, var(--bg-page) 70%, transparent);
   --fm-glass-border: color-mix(in srgb, var(--border-subtle) 90%, transparent);
   --fm-glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
@@ -1716,8 +1718,8 @@ body {
   background: var(--fm-glass-bg);
   border: 1px solid var(--fm-glass-border);
   box-shadow: var(--fm-glass-shadow);
-  backdrop-filter: blur(18px) saturate(170%);
-  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
   transform-origin: top left;
   animation: wedit-fm-menu-in 160ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
@@ -1806,8 +1808,8 @@ body {
   background: var(--fm-glass-bg);
   border: 1px solid var(--fm-glass-border);
   box-shadow: var(--fm-glass-shadow);
-  backdrop-filter: blur(18px) saturate(170%);
-  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 12.5px;
