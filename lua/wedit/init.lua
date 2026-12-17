@@ -10,7 +10,7 @@ local config = {
   close_on_buf_unload = true,
 }
 
----@class WedSession
+---@class WeditSession
 ---@field job_id integer
 ---@field file string
 ---@field host? string
@@ -22,9 +22,9 @@ local config = {
 ---@field cursor_timer any
 ---@field last_line? integer
 
----@type table<integer, WedSession>
+---@type table<integer, WeditSession>
 local sessions = {}
-local augroup = vim.api.nvim_create_augroup("WedNvim", { clear = true })
+local augroup = vim.api.nvim_create_augroup("WeditNvim", { clear = true })
 
 local function notify(msg, level)
   vim.notify("[wedit] " .. msg, level or vim.log.levels.INFO)
