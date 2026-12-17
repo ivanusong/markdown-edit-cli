@@ -15,11 +15,11 @@ mise use -g github:ivanusong/markdown-edit-cli
 mde README.md
 ```
 
-在本地或 [Rex](https://www.superlogical.com/rex) 远程终端里运行同一条命令。改动自动写回原文件。关掉最后一个标签页，`mde` 自动退出并清理 Rex 端口转发。
+在本地或 [Rex](https://www.superlogical.com/rex) 远程终端里运行同一条命令。关掉最后一个标签页，`mde` 自动退出并清理 Rex 端口转发。
 
 整个编辑器在 Linux 上只有一个静态链接可执行文件（x86_64 约 **4 MiB**）。安装脚本支持通过 `MDE_INSTALL_DIR` 和 `MDE_VERSION` 自定义安装目录与版本，也可直接从 [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) 下载后放入 `PATH`。
 
-用 `mde compose.yaml` 或 `mde index.js` 打开 UTF-8 文本文件，直接进入源码模式。点击语言名称可搜索全部内置的 CodeMirror 语言，或选择纯文本。未识别的文件默认按纯文本打开。JSONC 借用 JSON 高亮，Fish 借用 Shell 高亮。代码和配置文件也会自动保存。
+用 `mde compose.yaml` 或 `mde index.js` 打开 UTF-8 文本文件，直接进入源码模式。点击语言名称可搜索全部内置的 CodeMirror 语言，或选择纯文本。未识别的文件默认按纯文本打开。JSONC 借用 JSON 高亮，Fish 借用 Shell 高亮。
 
 ## 弱网下，重开也快
 
@@ -40,8 +40,9 @@ mde README.md
 
 ## 日常编辑
 
-停笔 800 毫秒后自动保存，按 `Ctrl+S` 或 `⌘S` 可立即保存。输入法组词期间，保存和外部刷新都会等到选词结束。
+默认手动保存，点击「保存」或按 `Ctrl+S` / `⌘S` 写回原文件。启用自动保存后，停笔 800 毫秒即保存。输入法组词期间，保存和外部刷新都会等到选词结束。
 
+- **源码编辑。** 使用工具栏或按 `Ctrl+F` / `⌘F` 查找替换，按 `Ctrl+G` / `⌘G` 跳转到行。点击行号旁的箭头，可折叠或展开语言支持的代码块。
 - **结束编辑。** 关掉最后一个标签页后，网络越慢，`mde` 给页面刷新重连的时间就越长。在终端按 `Ctrl+C`，已保存的页面会尝试自动关闭，有未保存内容的页面会保留，方便复制。
 - **与其他编辑器同步。** 在其他编辑器里保存文件，浏览器自动更新。两边都改了，`mde` 会暂停保存，让你选择保留哪一版。
 - **写博客。** 展开文档属性就能改标签、日期等 YAML 字段，也可以直接编辑 YAML。只改正文时，原有 frontmatter 连同注释和字段顺序原样保留。
@@ -106,6 +107,7 @@ lan = true                   # false 禁用 LAN 回退
 # port = 4101  # 省略时默认从 4101–4199 顺延选用可用端口（填 0 强制随机）
 open = true
 rex = "auto"                 # "auto" | "on" | "off"
+auto_save = "off"            # off 默认手动保存，markdown 仅 Markdown（含源码模式），all 全部自动保存
 keep_alive = false
 # close_grace_ms = 500       # 默认根据网络延迟自动调整，取消注释可固定为 500 毫秒
 ```

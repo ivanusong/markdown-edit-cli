@@ -15,11 +15,11 @@ mise use -g github:ivanusong/markdown-edit-cli
 mde README.md
 ```
 
-Run the same command locally or in a remote [Rex](https://www.superlogical.com/rex) terminal. Changes autosave to the original file. Close the last tab and `mde` exits and cleans up the Rex port forward.
+Run the same command locally or in a remote [Rex](https://www.superlogical.com/rex) terminal. Close the last tab and `mde` exits and cleans up the Rex port forward.
 
 The editor ships as one static binary on Linux (about **4 MiB** on x86_64). Set `MDE_INSTALL_DIR` or `MDE_VERSION` to customize the install script, or download archives directly from [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) and put `mde` on your `PATH`.
 
-Open a UTF-8 text file such as `mde compose.yaml` or `mde index.js` to edit source directly. Click the language name to search all bundled CodeMirror languages or choose plain text. Unknown files open as plain text. JSONC uses JSON highlighting and Fish uses Shell highlighting. Autosave applies to code and configuration files too.
+Open a UTF-8 text file such as `mde compose.yaml` or `mde index.js` to edit source directly. Click the language name to search all bundled CodeMirror languages or choose plain text. Unknown files open as plain text. JSONC uses JSON highlighting and Fish uses Shell highlighting.
 
 ## Reopening on a slow connection
 
@@ -38,8 +38,9 @@ With Chromium simulating 1 Mbps and 300 ms latency, a 64 KiB document took **6.2
 
 ## Working with your files
 
-Pause for 800 ms to autosave or press `Ctrl+S` or `⌘S` to save immediately. Saves and external updates wait until IME composition ends.
+Saving is manual by default. Click Save or press `Ctrl+S` / `⌘S`. With autosave enabled, changes are saved after 800 ms of inactivity. Saves and external updates wait until IME composition ends.
 
+- **Source editing.** Use the toolbar or press `Ctrl+F` / `⌘F` to find and replace, or `Ctrl+G` / `⌘G` to jump to a line. Click the arrows beside line numbers to fold and unfold supported regions.
 - **Closing a session.** After the last tab closes, slower connections get more time to reconnect during a reload. Pressing `Ctrl+C` in the terminal asks saved tabs to close. Tabs with unsaved changes stay open so you can copy your work.
 - **Other editors.** Save in your terminal editor and the browser updates automatically. If both sides have changes, saving pauses until you choose which version to keep.
 - **Blog posts.** Edit tags, dates, and other frontmatter fields in the properties panel or switch to raw YAML. Edit only the body and the original frontmatter stays byte-for-byte intact, including comments and field order.
@@ -104,6 +105,7 @@ lan = true                   # false disables the LAN fallback
 # port = 4101  # omit to auto-pick first available in 4101–4199 (0 for random)
 open = true
 rex = "auto"                 # "auto" | "on" | "off"
+auto_save = "off"            # off (default), markdown (both views), all
 keep_alive = false
 # close_grace_ms = 500       # adaptive by default, uncomment for a fixed 500 ms delay
 ```

@@ -1,0 +1,11 @@
+import { expect, test } from 'bun:test';
+import { shouldAutoSave } from '../src/editor-preferences.ts';
+
+test('autosave defaults to off and follows the file type, independent of editor view', () => {
+  for (const file of ['README.MD', 'compose.yaml', 'main.js', 'unknown']) {
+    expect(shouldAutoSave(undefined, file)).toBe(false);
+    expect(shouldAutoSave('off', file)).toBe(false);
+    expect(shouldAutoSave('all', file)).toBe(true);
+    expect(shouldAutoSave('markdown', file)).toBe(file === 'README.MD');
+  }
+});

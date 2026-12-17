@@ -723,13 +723,65 @@ body {
   user-select: none;
 }
 
+.mde-source-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.mde-source-actions .mde-btn {
+  width: 30px;
+  padding: 0;
+}
+
+.mde-source-editor .cm-foldGutter .cm-gutterElement {
+  min-width: 18px;
+  padding: 0 2px;
+}
+
+.mde-source-editor .cm-editor .cm-panels,
+.mde-source-editor .cm-editor .cm-foldPlaceholder {
+  background: var(--bg-page);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+  font: 13px var(--font-sans);
+}
+
+.mde-source-editor .cm-panel.cm-search,
+.mde-source-editor .cm-panel.cm-goto-line {
+  padding: 6px 24px 6px 12px;
+}
+
+.mde-source-editor .cm-panels .cm-button,
+.mde-source-editor .cm-panels .cm-textfield {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  padding: 4px 7px;
+  max-width: 100%;
+}
+
+.mde-source-editor .cm-panels button {
+  color: inherit;
+  cursor: pointer;
+}
+
+.mde-source-editor .cm-panels .cm-button:hover {
+  background: var(--bg-hover);
+}
+
 .mde-source-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   font-weight: 500;
   color: var(--text-secondary);
   letter-spacing: 0.01em;
 }
 
 .mde-source-wrap-toggle {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;

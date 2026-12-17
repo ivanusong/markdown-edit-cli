@@ -67,6 +67,7 @@ export function mountSourceFile(host: HTMLElement, filename: string, initialValu
   };
 
   return {
+    getSourceEditor: () => source,
     getContent: () => source.getValue(),
     applyExternalContent: (content: string) => source.setValue(content),
     isSourceLineWrapping: () => wrap,

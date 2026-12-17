@@ -12,7 +12,7 @@ import {
   setSessionId,
   type FilePayload,
 } from './api.ts';
-import { isTouchDevice } from './editor-preferences.ts';
+import { isTouchDevice, shouldAutoSave } from './editor-preferences.ts';
 import { isMarkdown } from './languages.ts';
 import type { MarkdownEditorController, EditorMode } from './editor.ts';
 import {
@@ -75,6 +75,12 @@ function buildShell(root: HTMLElement) {
           <div class="mde-source-card">
             <div class="mde-source-toolbar">
               <span class="mde-source-title">${text.sourceTitle}</span>
+              <div class="mde-source-actions">
+                <button type="button" class="mde-btn" id="mde-search" aria-label="${text.findReplace}"
+                  title="${text.findReplace} (Ctrl+F / ⌘F)">${icon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6')}</button>
+                <button type="button" class="mde-btn" id="mde-goto" aria-label="${text.goToLine}"
+                  title="${text.goToLine} (Ctrl+G / ⌘G)">${icon('M4 5h16 M4 19h16 M3 12h9 M9 9l3 3-3 3 M16 12h4')}</button>
+              </div>
               <label class="mde-source-wrap-toggle">
                 <input type="checkbox" id="mde-source-wrap-checkbox" />
                 <span>${text.wrap}</span>
@@ -223,7 +229,7 @@ async function bootstrap(): Promise<void> {
   let saveTimer: number | null = null;
   let pendingExternal: FilePayload | null = null;
   let editor: Pick<MarkdownEditorController,
-    'getContent' | 'applyExternalContent' | 'scrollToCursor' | 'prepareForPrint' |
+    'getSourceEditor' | 'getContent' | 'applyExternalContent' | 'scrollToCursor' | 'prepareForPrint' |
     'isSourceLineWrapping' | 'setSourceLineWrapping'> | null = null;
   let disconnectSocket: (() => void) | null = null;
 
@@ -268,7 +274,9 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const autoSave = shouldAutoSave(initialFile.config?.auto_save, initialFile.filename);
   const scheduleAutoSave = () => {
+    if (!autoSave) return;
     clearSaveTimer();
     saveTimer = window.setTimeout(() => {
       saveTimer = null;
@@ -412,6 +420,8 @@ async function bootstrap(): Promise<void> {
     editor = mountSourceFile(ui.sourceHost, initialFile.filename, initialFile.content, handleUserChange);
   }
 
+  ui.sourceHost.querySelector('#mde-search')!.addEventListener('click', () => editor?.getSourceEditor()?.openSearch());
+  ui.sourceHost.querySelector('#mde-goto')!.addEventListener('click', () => editor?.getSourceEditor()?.goToLine());
   ui.sourceWrapCheckbox.checked = editor.isSourceLineWrapping();
   ui.sourceWrapCheckbox.addEventListener('change', () => {
     editor?.setSourceLineWrapping(ui.sourceWrapCheckbox.checked);

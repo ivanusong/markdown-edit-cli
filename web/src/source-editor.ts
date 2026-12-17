@@ -1,12 +1,15 @@
-import { text } from './i18n.ts';
+import { isChinese, text } from './i18n.ts';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { yamlFrontmatter } from '@codemirror/lang-yaml';
 import {
   HighlightStyle,
+  foldGutter,
+  foldKeymap,
   syntaxHighlighting,
   type LanguageDescription,
 } from '@codemirror/language';
+import { gotoLine, openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, Transaction, type Extension } from '@codemirror/state';
 import {
   EditorView,
@@ -139,6 +142,33 @@ const sourceHighlightStyle = HighlightStyle.define([
   { tag: tags.invalid, color: 'var(--status-error)' },
 ]);
 
+const chinesePhrases: Record<string, string> = {
+  Find: '查找',
+  Replace: '替换',
+  next: '下一个',
+  previous: '上一个',
+  all: '全部',
+  'match case': '区分大小写',
+  regexp: '正则表达式',
+  'by word': '全词匹配',
+  replace: '替换',
+  'replace all': '全部替换',
+  close: '关闭',
+  'Go to line': '跳转行号',
+  go: '跳转',
+  'current match': '当前匹配',
+  'on line': '所在行',
+  'replaced match on line $': '已替换第 $ 行的匹配',
+  'replaced $ matches': '已替换 $ 处匹配',
+  'Fold line': '折叠',
+  'Unfold line': '展开',
+  'folded code': '已折叠代码',
+  unfold: '展开',
+  'Folded lines': '已折叠行',
+  'Unfolded lines': '已展开行',
+  to: '至',
+};
+
 const sourceEditorTheme = EditorView.theme({
   '&': {
     height: '100%',
@@ -225,11 +255,22 @@ export class SourceEditorController {
       doc: options.initialValue,
       extensions: [
         EditorView.contentAttributes.of({ 'aria-label': useMarkdown ? text.sourceTitle : text.fileSource }),
+        EditorState.phrases.of(isChinese ? chinesePhrases : {}),
         lineNumbers(),
+        foldGutter(),
         highlightActiveLine(),
         highlightActiveLineGutter(),
         history(),
-        keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
+        search({ top: true }),
+        keymap.of([
+          { key: 'Mod-f', run: openSearchPanel, scope: 'editor search-panel' },
+          { key: 'Mod-g', run: gotoLine, scope: 'editor search-panel' },
+          indentWithTab,
+          ...defaultKeymap,
+          ...historyKeymap,
+          ...searchKeymap,
+          ...foldKeymap,
+        ]),
         this.languageCompartment.of(useMarkdown
           ? yamlFrontmatter({ content: markdown({ base: markdownLanguage }) })
           : []),
@@ -320,6 +361,16 @@ export class SourceEditorController {
   focus(): void {
     this.view.requestMeasure();
     this.view.focus();
+  }
+
+  openSearch(): void {
+    this.view.focus();
+    openSearchPanel(this.view);
+  }
+
+  goToLine(): void {
+    this.view.focus();
+    gotoLine(this.view);
   }
 
   scrollToLine(line: number): void {

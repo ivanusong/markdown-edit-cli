@@ -82,6 +82,7 @@ pub struct AppState {
     pub shutdown_tx: watch::Sender<bool>,
     pub exit_generation: Arc<AtomicU64>,
     pub auto_exit_on_close: bool,
+    pub auto_save: crate::config::AutoSaveMode,
     pub close_grace_ms: Option<u64>,
     pub assets_dir: String,
     pub font_family: Option<String>,
@@ -95,6 +96,7 @@ pub struct AppState {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct FileConfigResponse {
+    pub auto_save: crate::config::AutoSaveMode,
     pub font_family: Option<String>,
     pub font_size: Option<u16>,
     pub line_height: Option<f32>,
@@ -248,6 +250,7 @@ async fn get_file(State(state): State<AppState>, headers: HeaderMap) -> Response
         content,
         mtime_ms,
         config: FileConfigResponse {
+            auto_save: state.auto_save,
             font_family: state.font_family,
             font_size: state.font_size,
             line_height: state.line_height,
@@ -1149,7 +1152,15 @@ pub(crate) mod tests {
         assets_dir: String,
         font_family: Option<String>,
     ) -> (std::net::SocketAddr, AppState) {
-        spawn_test_server_with_options(file_path, assets_dir, font_family, false, None).await
+        spawn_test_server_with_options(
+            file_path,
+            assets_dir,
+            font_family,
+            false,
+            None,
+            crate::config::AutoSaveMode::Off,
+        )
+        .await
     }
 
     async fn spawn_test_server_with_options(
@@ -1158,6 +1169,7 @@ pub(crate) mod tests {
         font_family: Option<String>,
         auto_exit_on_close: bool,
         close_grace_ms: Option<u64>,
+        auto_save: crate::config::AutoSaveMode,
     ) -> (std::net::SocketAddr, AppState) {
         let base_dir = file_path.parent().unwrap().to_path_buf();
         let filename = file_path.file_name().unwrap().to_string_lossy().to_string();
@@ -1178,6 +1190,7 @@ pub(crate) mod tests {
             shutdown_tx,
             exit_generation: Arc::new(AtomicU64::new(0)),
             auto_exit_on_close,
+            auto_save,
             close_grace_ms,
             assets_dir,
             font_family,
@@ -1450,6 +1463,35 @@ pub(crate) mod tests {
         assert_eq!(status, 200);
         let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(parsed["config"]["font_family"], "LXGW WenKai, sans-serif");
+    }
+
+    #[tokio::test]
+    async fn api_get_file_reports_auto_save_mode() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, _) = spawn_test_server(tmp.path().join("note.md")).await;
+        let (status, _, body) = http_request(addr, "GET", "/api/file", None).await;
+        assert_eq!(status, 200);
+        let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(parsed["config"]["auto_save"], "off");
+
+        for (mode, expected) in [
+            (crate::config::AutoSaveMode::Markdown, "markdown"),
+            (crate::config::AutoSaveMode::All, "all"),
+        ] {
+            let (addr, _) = spawn_test_server_with_options(
+                tmp.path().join(format!("{expected}.md")),
+                String::new(),
+                None,
+                false,
+                None,
+                mode,
+            )
+            .await;
+            let (status, _, body) = http_request(addr, "GET", "/api/file", None).await;
+            assert_eq!(status, 200);
+            let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(parsed["config"]["auto_save"], expected);
+        }
     }
 
     #[tokio::test]
@@ -1815,6 +1857,7 @@ pub(crate) mod tests {
             None,
             true,
             Some(200),
+            crate::config::AutoSaveMode::Off,
         )
         .await;
 

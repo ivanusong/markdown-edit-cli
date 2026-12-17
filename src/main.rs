@@ -317,6 +317,7 @@ async fn main() {
         shutdown_tx,
         exit_generation: Arc::new(AtomicU64::new(0)),
         auto_exit_on_close: !cfg.keep_alive,
+        auto_save: cfg.auto_save,
         close_grace_ms: cfg.close_grace_ms,
         assets_dir: cfg.assets_dir.clone(),
         font_family: cfg.font_family.clone(),

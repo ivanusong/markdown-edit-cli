@@ -1,3 +1,10 @@
+import type { FileConfig } from './api.ts';
+import { isMarkdown } from './languages.ts';
+
+export function shouldAutoSave(mode: FileConfig['auto_save'], filename: string): boolean {
+  return mode === 'all' || (mode === 'markdown' && isMarkdown(filename));
+}
+
 const WRAP_STORAGE_KEY = 'mde-source-wrap';
 
 export function isTouchDevice(): boolean {

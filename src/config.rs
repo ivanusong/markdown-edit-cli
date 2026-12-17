@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::opener::RexMode;
 
@@ -20,10 +20,20 @@ pub enum TailscaleMode {
     Off,
 }
 
+#[derive(Debug, Default, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AutoSaveMode {
+    #[default]
+    Off,
+    Markdown,
+    All,
+}
+
 #[derive(Debug, Default, Clone, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct FileConfig {
     pub tailscale: TailscaleMode,
+    pub auto_save: AutoSaveMode,
     pub lan: Option<bool>,
     pub host: Option<String>,
     pub port: Option<u16>,
@@ -56,6 +66,7 @@ pub struct CliOverrides {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedConfig {
     pub host: String,
+    pub auto_save: AutoSaveMode,
     pub port: Option<u16>,
     pub open: bool,
     pub rex: RexMode,
@@ -243,6 +254,7 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
 
     Ok(ResolvedConfig {
         host,
+        auto_save: file.auto_save,
         port,
         open,
         rex,
@@ -363,6 +375,7 @@ mod tests {
             defaults,
             ResolvedConfig {
                 host: "127.0.0.1".to_string(),
+                auto_save: AutoSaveMode::Off,
                 port: None,
                 open: true,
                 rex: RexMode::Auto,
@@ -382,6 +395,7 @@ mod tests {
         // 2. Config file overrides defaults
         let file = FileConfig {
             host: Some("0.0.0.0".to_string()),
+            auto_save: AutoSaveMode::Markdown,
             port: Some(8080),
             open: Some(false),
             rex: Some("on".to_string()),
@@ -402,6 +416,7 @@ mod tests {
             from_file,
             ResolvedConfig {
                 host: "0.0.0.0".to_string(),
+                auto_save: AutoSaveMode::Markdown,
                 port: Some(8080),
                 open: false,
                 rex: RexMode::ForceOn,
@@ -451,6 +466,7 @@ mod tests {
             from_cli,
             ResolvedConfig {
                 host: "127.0.0.2".to_string(),
+                auto_save: AutoSaveMode::Off,
                 port: Some(9090),
                 open: false,
                 rex: RexMode::ForceOff,
@@ -488,5 +504,34 @@ mod tests {
             ..Default::default()
         };
         assert!(merge_config(&cli, &abs_assets).is_err());
+    }
+
+    #[test]
+    fn auto_save_defaults_to_off() {
+        assert_eq!(FileConfig::default().auto_save, AutoSaveMode::Off);
+        let resolved = merge_config(&CliOverrides::default(), &FileConfig::default()).unwrap();
+        assert_eq!(resolved.auto_save, AutoSaveMode::Off);
+    }
+
+    #[test]
+    fn auto_save_accepts_valid_values_and_rejects_invalid() {
+        let tmp = TempDir::new("auto-save");
+        for (raw, expected) in [
+            ("off", AutoSaveMode::Off),
+            ("markdown", AutoSaveMode::Markdown),
+            ("all", AutoSaveMode::All),
+        ] {
+            let cfg_path = tmp.path.join(format!("{raw}.toml"));
+            std::fs::write(&cfg_path, format!("auto_save = \"{raw}\"\n")).unwrap();
+            let loaded = load_config_with_default(Some(&cfg_path), None).unwrap();
+            assert_eq!(loaded.auto_save, expected);
+            let resolved = merge_config(&CliOverrides::default(), &loaded).unwrap();
+            assert_eq!(resolved.auto_save, expected);
+        }
+
+        let bad_path = tmp.path.join("bad.toml");
+        std::fs::write(&bad_path, "auto_save = \"sometimes\"\n").unwrap();
+        let err = load_config_with_default(Some(&bad_path), None).unwrap_err();
+        assert!(err.contains("failed to parse config file"));
     }
 }
