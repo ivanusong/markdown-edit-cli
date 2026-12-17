@@ -56,11 +56,6 @@ pub struct CliOverrides {
     pub host: Option<String>,
     pub port: Option<u16>,
     pub no_open: bool,
-    pub rex: bool,
-    pub no_rex: bool,
-    pub keep_alive: bool,
-    pub assets_dir: Option<String>,
-    pub theme: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,8 +96,11 @@ pub fn default_config_path_with(xdg: Option<&OsStr>, home: Option<&OsStr>) -> Op
     })
 }
 
-pub fn load_config(explicit_path: Option<&Path>) -> Result<FileConfig, String> {
-    load_config_with_default(explicit_path, default_config_path().as_deref())
+pub fn load_config() -> Result<FileConfig, String> {
+    let env_path = std::env::var_os("WEDIT_CONFIG")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    load_config_with_default(env_path.as_deref(), default_config_path().as_deref())
 }
 
 pub fn load_config_with_default(
@@ -187,34 +185,20 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         file.open.unwrap_or(true)
     };
 
-    let rex = if cli.rex {
-        RexMode::ForceOn
-    } else if cli.no_rex {
-        RexMode::ForceOff
-    } else {
-        match file.rex.as_deref() {
-            None | Some("auto") => RexMode::Auto,
-            Some("on") => RexMode::ForceOn,
-            Some("off") => RexMode::ForceOff,
-            Some(other) => {
-                return Err(format!(
-                    "invalid `rex` mode {other:?} in config (expected \"auto\", \"on\", or \"off\")"
-                ));
-            }
+    let rex = match file.rex.as_deref() {
+        None | Some("auto") => RexMode::Auto,
+        Some("on") => RexMode::ForceOn,
+        Some("off") => RexMode::ForceOff,
+        Some(other) => {
+            return Err(format!(
+                "invalid `rex` mode {other:?} in config (expected \"auto\", \"on\", or \"off\")"
+            ));
         }
     };
 
-    let keep_alive = if cli.keep_alive {
-        true
-    } else {
-        file.keep_alive.unwrap_or(false)
-    };
+    let keep_alive = file.keep_alive.unwrap_or(false);
 
-    let raw_assets_dir = cli
-        .assets_dir
-        .as_deref()
-        .or(file.assets_dir.as_deref())
-        .unwrap_or("");
+    let raw_assets_dir = file.assets_dir.as_deref().unwrap_or("");
     let assets_dir = normalize_assets_dir(raw_assets_dir)?;
 
     let font_family = file
@@ -235,10 +219,9 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         }
     };
 
-    let theme = cli
+    let theme = file
         .theme
         .as_deref()
-        .or(file.theme.as_deref())
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
@@ -438,11 +421,6 @@ mod tests {
             host: Some("127.0.0.2".to_string()),
             port: Some(9090),
             no_open: true,
-            rex: false,
-            no_rex: true,
-            keep_alive: true,
-            assets_dir: Some("images/uploads".to_string()),
-            theme: Some("~/themes/custom.css".to_string()),
         };
         let file_for_override = FileConfig {
             host: Some("0.0.0.0".to_string()),
@@ -469,15 +447,15 @@ mod tests {
                 auto_save: AutoSaveMode::Off,
                 port: Some(9090),
                 open: false,
-                rex: RexMode::ForceOff,
-                keep_alive: true,
-                assets_dir: "images/uploads".to_string(),
+                rex: RexMode::ForceOn,
+                keep_alive: false,
+                assets_dir: "assets".to_string(),
                 font_family: None,
                 font_size: None,
                 line_height: None,
                 content_width: None,
                 text_align: None,
-                theme: Some("~/themes/custom.css".to_string()),
+                theme: Some("https://example.com/theme.css".to_string()),
                 custom_css: None,
                 close_grace_ms: Some(250),
             }

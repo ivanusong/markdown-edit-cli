@@ -25,7 +25,7 @@ def measure(document, context=None):
     env = dict(os.environ, XDG_CONFIG_HOME=str(document.parent))
     start = perf_counter()
     with subprocess.Popen(
-        [binary, "--no-open", "--no-rex", document], env=env, stdout=subprocess.PIPE
+        [binary, "--no-open", "--host", "127.0.0.1", document], env=env, stdout=subprocess.PIPE
     ) as process:
         cold_browser = None
         try:

@@ -50,14 +50,14 @@ Saving is manual by default. Click Save or press `Ctrl+S` / `⌘S`. With autosav
 ## Common commands
 
 ```bash
-wedit post.md --assets-dir assets     # Save attachments in a sibling assets directory
 wedit notes.md --port 8080 --no-open  # Print the URL without opening a browser
-wedit draft.md --keep-alive           # Keep running after the last tab closes
+wedit .env --no-open --json           # Emit JSONL ready/done events for agents and scripts
+wedit draft.md --host 127.0.0.1       # Local access only
 ```
 
 By default, `wedit` listens on `127.0.0.1` using the first free port from `4101` through `4199`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `wedit --help` for all options.
 
-In SSH and headless Linux sessions outside Rex, click the URL printed in the terminal. Alongside localhost, `wedit` listens on one additional IPv4 address. It tries Tailscale first (`tailscale ip -4`), then the private SSH server address or the private address used by the default route. It skips opening a browser on the server.
+In SSH and headless Linux sessions outside Rex, click the URL printed in the terminal. Alongside localhost, `wedit` listens on one additional IPv4 address. It tries Tailscale first (`tailscale ip -4`), then the private SSH server address or the private address used by the default route. It skips opening a browser on the server. Passing `--no-open` also binds Tailscale when available (unless `tailscale = "off"` or `--host` is set) so the printed URL can be shared directly.
 
 **Anyone who can reach the port can read and edit the document and upload files.** Set `lan = false` to disable LAN fallback. An explicit `--host` or configured `host` overrides automatic listening. Use `--host 127.0.0.1` for local access only.
 

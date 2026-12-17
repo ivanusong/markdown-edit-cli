@@ -52,14 +52,14 @@ wedit README.md
 ## 常用命令
 
 ```bash
-wedit post.md --assets-dir assets     # 附件放进文档旁的 assets 目录
 wedit notes.md --port 8080 --no-open  # 指定端口，只打印地址
-wedit draft.md --keep-alive           # 关闭标签页后继续运行
+wedit .env --no-open --json           # 输出 JSONL 就绪/结束事件，便于 Agent 或脚本集成
+wedit draft.md --host 127.0.0.1       # 仅限本机访问
 ```
 
 默认监听 `127.0.0.1`，从 `4101` 到 `4199` 顺序选择首个空闲端口。全部占用时，由系统分配空闲端口。用 `--port 0` 可直接让系统分配。查看全部选项用 `wedit --help`。
 
-在 Rex 以外的 SSH 或 Linux 无桌面会话中，点击终端里的链接即可编辑，`wedit` 不会在服务器上启动浏览器。除了本机地址，`wedit` 还会监听一个 IPv4 地址。优先使用 Tailscale（`tailscale ip -4`），其次使用 SSH 连接的服务端私网地址，最后尝试默认路由对应的私网地址。
+在 Rex 以外的 SSH 或 Linux 无桌面会话中，点击终端里的链接即可编辑，`wedit` 不会在服务器上启动浏览器。除了本机地址，`wedit` 还会监听一个 IPv4 地址。优先使用 Tailscale（`tailscale ip -4`），其次使用 SSH 连接的服务端私网地址，最后尝试默认路由对应的私网地址。使用 `--no-open` 时，只要本机连着 Tailscale（且未设 `tailscale = "off"` 或 `--host`），也会一并绑定 Tailscale 地址方便直接分享链接。
 
 **能访问该端口的人都可以读写文档、上传文件。** 设置 `lan = false` 可关闭局域网回退。显式指定 `--host` 或配置 `host` 会覆盖自动监听策略。仅限本机访问时使用 `--host 127.0.0.1`。
 

@@ -9,9 +9,9 @@ use tokio::process::Command;
 
 const TAILSCALE_TIMEOUT: Duration = Duration::from_millis(800);
 
-pub fn access(config: &FileConfig, remote: bool) -> (bool, bool) {
+pub fn access(config: &FileConfig, remote: bool, prefer_tailscale: bool) -> (bool, bool) {
     let tailscale = match config.tailscale {
-        TailscaleMode::Auto => remote,
+        TailscaleMode::Auto => remote || prefer_tailscale,
         TailscaleMode::On => true,
         TailscaleMode::Off => false,
     };
@@ -109,12 +109,13 @@ mod tests {
     #[test]
     fn network_defaults_and_overrides() {
         let defaults = FileConfig::default();
-        assert_eq!(access(&defaults, true), (true, true));
-        assert_eq!(access(&defaults, false), (false, false));
+        assert_eq!(access(&defaults, true, false), (true, true));
+        assert_eq!(access(&defaults, false, false), (false, false));
+        assert_eq!(access(&defaults, false, true), (true, false));
         let off = toml::from_str("tailscale = 'off'\nlan = false").unwrap();
-        assert_eq!(access(&off, true), (false, false));
+        assert_eq!(access(&off, true, true), (false, false));
         let on = toml::from_str("tailscale = 'on'").unwrap();
-        assert_eq!(access(&on, false), (true, false));
+        assert_eq!(access(&on, false, false), (true, false));
     }
 
     #[test]

@@ -5,6 +5,7 @@ mod server;
 mod theme;
 mod watcher;
 
+use std::io::Write;
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -12,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use clap::Parser;
+use serde::Serialize;
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, watch, Notify, RwLock};
 use tracing::{error, info, warn};
@@ -31,45 +33,52 @@ struct Cli {
     /// UTF-8 text file path to edit
     file: PathBuf,
 
-    /// Path to config TOML file (defaults to $XDG_CONFIG_HOME/wedit/config.toml or ~/.config/wedit/config.toml)
+    /// Do not automatically open the browser; only print the URL
     #[arg(long)]
-    config: Option<PathBuf>,
+    no_open: bool,
+
+    /// Output machine-readable JSONL events (ready on startup, done on exit)
+    #[arg(long)]
+    json: bool,
 
     /// Port to listen on (defaults to first available in 4101-4199; 0 for system-assigned free port)
-    #[arg(long)]
+    #[arg(short, long)]
     port: Option<u16>,
 
     /// Bind only this host, disabling automatic Tailscale/LAN access
     #[arg(long)]
     host: Option<String>,
 
-    /// Subdirectory relative to document directory for uploaded assets (default: same directory)
-    #[arg(long)]
-    assets_dir: Option<String>,
-
-    /// CSS theme (`https://...` URL with local cache, or local `.css` path)
-    #[arg(long)]
-    theme: Option<String>,
-
-    /// Do not automatically open the browser; only print the URL
-    #[arg(long)]
-    no_open: bool,
-
-    /// Force enabling Rex remote browser opening
-    #[arg(long, conflicts_with = "no_rex")]
-    rex: bool,
-
-    /// Disable Rex remote browser opening
-    #[arg(long, conflicts_with = "rex")]
-    no_rex: bool,
-
-    /// Keep running after all browser tabs are closed
-    #[arg(long)]
-    keep_alive: bool,
-
     /// Show verbose logs for debugging
     #[arg(short, long)]
     verbose: bool,
+}
+
+#[derive(Serialize)]
+struct ReadyEvent<'a> {
+    event: &'static str,
+    pid: u32,
+    file: &'a str,
+    url: &'a str,
+    local_url: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    network_url: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct DoneEvent<'a> {
+    event: &'static str,
+    file: &'a str,
+    saved: bool,
+    reason: &'static str,
+}
+
+fn emit_json_line<T: Serialize>(value: &T) {
+    if let Ok(line) = serde_json::to_string(value) {
+        let mut stdout = std::io::stdout().lock();
+        let _ = writeln!(stdout, "{line}");
+        let _ = stdout.flush();
+    }
 }
 
 fn init_logging(verbose: bool) {
@@ -172,35 +181,59 @@ fn format_browser_url(host: &str, port: u16) -> String {
     }
 }
 
-async fn shutdown_signal(state: AppState, rex_port: Option<u16>) {
+#[cfg(unix)]
+async fn shutdown_signal(
+    state: AppState,
+    rex_port: Option<u16>,
+    shutdown_reason: Arc<Mutex<&'static str>>,
+    mut sigterm: tokio::signal::unix::Signal,
+) {
     let mut shutdown = state.shutdown_tx.subscribe();
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        let mut sigterm =
-            signal(SignalKind::terminate()).expect("failed to install SIGTERM handler");
-        tokio::select! {
-            _ = shutdown.wait_for(|stopped| *stopped) => {
-                info!(reason = "browser_closed", "graceful shutdown triggered");
-            }
-            _ = tokio::signal::ctrl_c() => {
-                info!(signal = "SIGINT", "shutdown signal received");
-            }
-            _ = sigterm.recv() => {
-                info!(signal = "SIGTERM", "shutdown signal received");
-            }
+    let reason = tokio::select! {
+        _ = shutdown.wait_for(|stopped| *stopped) => {
+            info!(reason = "browser_closed", "graceful shutdown triggered");
+            "closed"
         }
-    }
-    #[cfg(not(unix))]
-    {
-        tokio::select! {
-            _ = shutdown.wait_for(|stopped| *stopped) => {
-                info!(reason = "browser_closed", "graceful shutdown triggered");
-            }
-            _ = tokio::signal::ctrl_c() => {
-                info!(signal = "SIGINT", "shutdown signal received");
-            }
+        _ = tokio::signal::ctrl_c() => {
+            info!(signal = "SIGINT", "shutdown signal received");
+            "signal"
         }
+        _ = sigterm.recv() => {
+            info!(signal = "SIGTERM", "shutdown signal received");
+            "signal"
+        }
+    };
+    finish_shutdown(state, rex_port, shutdown_reason, reason).await;
+}
+
+#[cfg(not(unix))]
+async fn shutdown_signal(
+    state: AppState,
+    rex_port: Option<u16>,
+    shutdown_reason: Arc<Mutex<&'static str>>,
+) {
+    let mut shutdown = state.shutdown_tx.subscribe();
+    let reason = tokio::select! {
+        _ = shutdown.wait_for(|stopped| *stopped) => {
+            info!(reason = "browser_closed", "graceful shutdown triggered");
+            "closed"
+        }
+        _ = tokio::signal::ctrl_c() => {
+            info!(signal = "SIGINT", "shutdown signal received");
+            "signal"
+        }
+    };
+    finish_shutdown(state, rex_port, shutdown_reason, reason).await;
+}
+
+async fn finish_shutdown(
+    state: AppState,
+    rex_port: Option<u16>,
+    shutdown_reason: Arc<Mutex<&'static str>>,
+    reason: &'static str,
+) {
+    if let Ok(mut slot) = shutdown_reason.lock() {
+        *slot = reason;
     }
 
     // Broadcast shutdown to all websocket clients and wait for their plain-text
@@ -240,7 +273,7 @@ async fn main() {
     let cli = Cli::parse();
     init_logging(cli.verbose);
 
-    let file_cfg = match config::load_config(cli.config.as_deref()) {
+    let file_cfg = match config::load_config() {
         Ok(cfg) => cfg,
         Err(err) => {
             error!(error = %err, "failed to load configuration");
@@ -251,11 +284,6 @@ async fn main() {
         host: cli.host.clone(),
         port: cli.port,
         no_open: cli.no_open,
-        rex: cli.rex,
-        no_rex: cli.no_rex,
-        keep_alive: cli.keep_alive,
-        assets_dir: cli.assets_dir.clone(),
-        theme: cli.theme.clone(),
     };
     let cfg = match config::merge_config(&cli_overrides, &file_cfg) {
         Ok(resolved) => resolved,
@@ -347,12 +375,12 @@ async fn main() {
     let actual_port = local_addr.port();
     let url = format_browser_url(&cfg.host, actual_port);
 
-    let use_rex = resolve_rex_mode(cfg.rex);
+    let use_rex = cfg.open && resolve_rex_mode(cfg.rex);
 
     let remote = !use_rex && network::remote_session();
     let mut extra = None;
     if !use_rex && cli.host.is_none() && file_cfg.host.is_none() {
-        let (tailscale, lan) = network::access(&file_cfg, remote);
+        let (tailscale, lan) = network::access(&file_cfg, remote, !cfg.open);
         if let Some((label, ip)) = network::candidate(tailscale, lan).await {
             let bound = match TcpListener::bind((ip, actual_port)).await {
                 Err(e)
@@ -371,11 +399,37 @@ async fn main() {
         }
     }
 
-    println!("{filename}  →  {url}");
-    if let Some((label, socket)) = &extra {
+    let network_info = extra.as_ref().map(|(label, socket)| {
         let addr = socket.local_addr().expect("bound network listener");
-        println!("{label}  →  http://{addr}");
-        info!(%label, bind = %addr, "network listener ready");
+        (*label, format!("http://{addr}"))
+    });
+    if let Some((label, network_url)) = &network_info {
+        info!(%label, url = %network_url, "network listener ready");
+    }
+
+    // Install SIGTERM handler before emitting the ready line so immediate signals after ready
+    // still go through graceful shutdown and emit the `done` event.
+    #[cfg(unix)]
+    let sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("failed to install SIGTERM handler");
+
+    let file_display = file_path.display().to_string();
+    if cli.json {
+        let network_url = network_info.as_ref().map(|(_, u)| u.as_str());
+        emit_json_line(&ReadyEvent {
+            event: "ready",
+            pid: std::process::id(),
+            file: &file_display,
+            url: network_url.unwrap_or(&url),
+            local_url: &url,
+            network_url,
+        });
+    } else {
+        println!("{filename}  →  {url}");
+        if let Some((label, network_url)) = &network_info {
+            println!("{label}  →  {network_url}");
+        }
+        let _ = std::io::stdout().flush();
     }
     let opened_rex_port = if cfg.open && !remote {
         open_browser(&url, actual_port, use_rex)
@@ -386,13 +440,14 @@ async fn main() {
     info!(
         url = %url,
         bind = %local_addr,
-        file = %file_path.display(),
+        file = %file_display,
         "server started"
     );
 
     let saved_changes = state.saved_changes.clone();
     let unconfirmed_close = state.unconfirmed_close.clone();
     let active_clients = state.active_ws_clients.clone();
+    let shutdown_reason = Arc::new(Mutex::new("signal"));
     let app = router(state.clone());
     let mut shutdown = state.shutdown_tx.subscribe();
     let network_app = app.clone();
@@ -406,8 +461,11 @@ async fn main() {
         }
         Ok::<_, std::io::Error>(())
     };
-    let local_server =
-        axum::serve(listener, app).with_graceful_shutdown(shutdown_signal(state, opened_rex_port));
+    #[cfg(unix)]
+    let shutdown_fut = shutdown_signal(state, opened_rex_port, shutdown_reason.clone(), sigterm);
+    #[cfg(not(unix))]
+    let shutdown_fut = shutdown_signal(state, opened_rex_port, shutdown_reason.clone());
+    let local_server = axum::serve(listener, app).with_graceful_shutdown(shutdown_fut);
     if let Err(err) = tokio::try_join!(
         std::future::IntoFuture::into_future(local_server),
         network_server
@@ -415,11 +473,22 @@ async fn main() {
         error!(error = %err, "HTTP server exited with error");
     }
 
-    info!(file = %file_path.display(), "shutdown complete");
-    if saved_changes.load(Ordering::Relaxed)
+    info!(file = %file_display, "shutdown complete");
+    let saved = saved_changes.load(Ordering::Relaxed)
         && !unconfirmed_close.load(Ordering::SeqCst)
-        && active_clients.load(Ordering::SeqCst) == 0
-    {
+        && active_clients.load(Ordering::SeqCst) == 0;
+    if cli.json {
+        let reason = shutdown_reason
+            .lock()
+            .map(|guard| *guard)
+            .unwrap_or("signal");
+        emit_json_line(&DoneEvent {
+            event: "done",
+            file: &file_display,
+            saved,
+            reason,
+        });
+    } else if saved {
         println!("Saved {filename}");
     }
 }
@@ -463,7 +532,15 @@ mod tests {
         state.active_ws_clients.store(1, Ordering::SeqCst);
         // The exit signal may arrive before the shutdown future is polled.
         state.shutdown_tx.send_replace(true);
-        let task = tokio::spawn(shutdown_signal(state.clone(), None));
+        let reason = Arc::new(Mutex::new("signal"));
+        #[cfg(unix)]
+        let task = {
+            let sigterm =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
+            tokio::spawn(shutdown_signal(state.clone(), None, reason.clone(), sigterm))
+        };
+        #[cfg(not(unix))]
+        let task = tokio::spawn(shutdown_signal(state.clone(), None, reason.clone()));
         tokio::time::sleep(Duration::from_millis(30)).await;
         assert!(
             !task.is_finished(),
@@ -476,5 +553,76 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+        assert_eq!(*reason.lock().unwrap(), "closed");
+    }
+
+    #[test]
+    fn cli_parses_streamlined_flags() {
+        let cli = Cli::try_parse_from([
+            "wedit",
+            ".env",
+            "--no-open",
+            "--json",
+            "-p",
+            "8080",
+            "--host",
+            "127.0.0.1",
+            "-v",
+        ])
+        .unwrap();
+        assert_eq!(cli.file, PathBuf::from(".env"));
+        assert!(cli.no_open);
+        assert!(cli.json);
+        assert_eq!(cli.port, Some(8080));
+        assert_eq!(cli.host.as_deref(), Some("127.0.0.1"));
+        assert!(cli.verbose);
+
+        // Removed flags should be rejected.
+        for removed in ["--assets-dir", "--theme", "--rex", "--no-rex", "--keep-alive", "--config"] {
+            assert!(
+                Cli::try_parse_from(["wedit", "README.md", removed]).is_err(),
+                "expected removed flag {removed} to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn json_events_serialize_expected_fields() {
+        let ready: serde_json::Value = serde_json::to_value(ReadyEvent {
+            event: "ready",
+            pid: 42,
+            file: "/tmp/.env",
+            url: "http://100.64.0.1:4101",
+            local_url: "http://127.0.0.1:4101",
+            network_url: Some("http://100.64.0.1:4101"),
+        })
+        .unwrap();
+        assert_eq!(ready["event"], "ready");
+        assert_eq!(ready["pid"], 42);
+        assert_eq!(ready["url"], "http://100.64.0.1:4101");
+        assert_eq!(ready["local_url"], "http://127.0.0.1:4101");
+        assert_eq!(ready["network_url"], "http://100.64.0.1:4101");
+
+        let ready_local: serde_json::Value = serde_json::to_value(ReadyEvent {
+            event: "ready",
+            pid: 42,
+            file: "/tmp/.env",
+            url: "http://127.0.0.1:4101",
+            local_url: "http://127.0.0.1:4101",
+            network_url: None,
+        })
+        .unwrap();
+        assert!(ready_local.get("network_url").is_none());
+
+        let done: serde_json::Value = serde_json::to_value(DoneEvent {
+            event: "done",
+            file: "/tmp/.env",
+            saved: true,
+            reason: "closed",
+        })
+        .unwrap();
+        assert_eq!(done["event"], "done");
+        assert_eq!(done["saved"], true);
+        assert_eq!(done["reason"], "closed");
     }
 }
