@@ -1,7 +1,7 @@
 import { text } from './i18n.ts';
 import { detectLanguage, languages } from './languages.ts';
 import { loadWrapPreference, saveWrapPreference } from './editor-preferences.ts';
-import { SourceEditorController } from './source-editor.ts';
+import { SourceEditorController, type HistoryState } from './source-editor.ts';
 
 export function mountSourceFile(
   host: HTMLElement,
@@ -9,6 +9,7 @@ export function mountSourceFile(
   filename: string,
   initialValue: string,
   onChange: () => void,
+  onHistoryChange?: (state: HistoryState) => void,
 ) {
   const language = detectLanguage(filename);
   let lastEdit = 0;
@@ -22,6 +23,7 @@ export function mountSourceFile(
       lastEdit = Date.now();
       onChange();
     },
+    onHistoryChange,
   });
 
   const trigger = document.createElement('button');
@@ -78,6 +80,9 @@ export function mountSourceFile(
   return {
     getContent: () => source.getValue(),
     applyExternalContent: (content: string) => source.setValue(content),
+    getHistoryState: () => source.getHistoryState(),
+    undo: () => source.undo(),
+    redo: () => source.redo(),
     isSourceLineWrapping: () => wrap,
     setSourceLineWrapping(enabled: boolean) {
       wrap = enabled;

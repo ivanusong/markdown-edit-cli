@@ -1,6 +1,8 @@
 import { installCodeBlockCopy } from './code-block-copy.ts';
 import { isTouchDevice, loadWrapPreference, saveWrapPreference } from './editor-preferences.ts';
 import { Crepe } from '@milkdown/crepe';
+import { editorViewCtx } from '@milkdown/kit/core';
+import { redo, redoDepth, undo, undoDepth } from '@milkdown/kit/prose/history';
 import { isChinese, text } from './i18n.ts';
 import { zhCrepeFeatures } from './crepe-i18n.ts';
 import { upload, uploadConfig, type Uploader } from '@milkdown/plugin-upload';
@@ -15,7 +17,7 @@ import {
   type FrontmatterParts,
 } from './frontmatter.ts';
 import { FrontmatterPanel } from './frontmatter-panel.ts';
-import type { SourceEditorController } from './source-editor.ts';
+import type { HistoryState, SourceEditorController } from './source-editor.ts';
 
 export type EditorMode = 'wysiwyg' | 'source';
 
@@ -92,6 +94,8 @@ export interface EditorControllerOptions {
   initialContent: string;
   /** Called on user edits only; no content is serialized, callers read getContent() when needed. */
   onUserChange: () => void;
+  /** Called whenever undo/redo availability changes for the active editor mode. */
+  onHistoryChange?: (state: HistoryState) => void;
 }
 
 export class MarkdownEditorController {
@@ -100,13 +104,16 @@ export class MarkdownEditorController {
   private sourceEditorPromise: Promise<SourceEditorController> | null = null;
   private sourceLineWrapping: boolean;
   private mode: EditorMode = 'wysiwyg';
+  private mounted = false;
   private suppressExternal = false;
   private lastUserEditAt = 0;
+  private lastHistoryState: HistoryState = { canUndo: false, canRedo: false };
   private fmState: FrontmatterParts;
   private readonly wysiwygHost: HTMLElement;
   private readonly sourceHost: HTMLElement;
   private readonly sourceEditorHost: HTMLElement;
   private readonly onUserChange: () => void;
+  private readonly onHistoryChange?: (state: HistoryState) => void;
   private readonly frontmatterPanel: FrontmatterPanel;
   private readonly handlePointerDown: (event: PointerEvent) => void;
   private readonly handleSelectionEnd: () => void;
@@ -122,6 +129,7 @@ export class MarkdownEditorController {
       this.lastUserEditAt = Date.now();
       options.onUserChange();
     };
+    this.onHistoryChange = options.onHistoryChange;
     this.sourceLineWrapping = loadWrapPreference();
 
     this.fmState = splitFrontmatter(options.initialContent);
@@ -169,6 +177,12 @@ export class MarkdownEditorController {
     this.crepe.on((listener) => {
       // Mark edits before a mode switch or socket update can race the debounced listener.
       listener.stateUpdated((_ctx, state, prev) => {
+        if (this.mode === 'wysiwyg') {
+          this.emitHistoryState({
+            canUndo: undoDepth(state) > 0,
+            canRedo: redoDepth(state) > 0,
+          });
+        }
         if (this.suppressExternal || this.mode !== 'wysiwyg' || state.doc === prev.doc) return;
         this.onUserChange();
       });
@@ -255,6 +269,57 @@ export class MarkdownEditorController {
 
   async mount(): Promise<void> {
     await this.crepe.create();
+    this.mounted = true;
+    this.emitHistoryState(this.getHistoryState());
+  }
+
+  getHistoryState(): HistoryState {
+    if (this.mode === 'source') {
+      return this.sourceEditor?.getHistoryState() ?? { canUndo: false, canRedo: false };
+    }
+    if (!this.mounted) {
+      return { canUndo: false, canRedo: false };
+    }
+    return this.crepe.editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      return {
+        canUndo: undoDepth(view.state) > 0,
+        canRedo: redoDepth(view.state) > 0,
+      };
+    });
+  }
+
+  undo(): boolean {
+    if (this.mode === 'source') {
+      return this.sourceEditor?.undo() ?? false;
+    }
+    if (!this.mounted) return false;
+    return this.crepe.editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      return undo(view.state, view.dispatch);
+    });
+  }
+
+  redo(): boolean {
+    if (this.mode === 'source') {
+      return this.sourceEditor?.redo() ?? false;
+    }
+    if (!this.mounted) return false;
+    return this.crepe.editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      return redo(view.state, view.dispatch);
+    });
+  }
+
+  private emitHistoryState(next: HistoryState): void {
+    if (
+      next.canUndo === this.lastHistoryState.canUndo &&
+      next.canRedo === this.lastHistoryState.canRedo
+    ) {
+      return;
+    }
+    this.lastHistoryState = next;
+    this.onHistoryChange?.(next);
   }
 
   getMode(): EditorMode {
@@ -283,6 +348,10 @@ export class MarkdownEditorController {
             onUserChange: () => {
               if (this.suppressExternal || this.mode !== 'source') return;
               this.onUserChange();
+            },
+            onHistoryChange: (state) => {
+              if (this.mode !== 'source') return;
+              this.emitHistoryState(state);
             },
           });
           this.sourceEditor = instance;
@@ -343,6 +412,7 @@ export class MarkdownEditorController {
     this.wysiwygHost.hidden = false;
     this.mode = 'wysiwyg';
     this.syncFrontmatterPanel();
+    this.emitHistoryState(this.getHistoryState());
   }
 
   /**
@@ -398,6 +468,7 @@ export class MarkdownEditorController {
       this.wysiwygHost.hidden = true;
       this.sourceHost.hidden = false;
       this.mode = 'source';
+      this.emitHistoryState(sourceEditor.getHistoryState());
       // Avoid forcing software keyboard / iOS zoom on touch devices when toggling view mode
       if (!isTouchDevice()) {
         sourceEditor.focus();
@@ -430,6 +501,7 @@ export class MarkdownEditorController {
       this.suppressExternal = false;
     }
     this.syncFrontmatterPanel();
+    this.emitHistoryState(this.getHistoryState());
   }
 
   scrollToCursor(line: number, totalLines: number, text?: string): void {

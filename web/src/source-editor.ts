@@ -1,5 +1,14 @@
 import { isChinese, text } from './i18n.ts';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+  redo,
+  redoDepth,
+  undo,
+  undoDepth,
+} from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { yamlFrontmatter } from '@codemirror/lang-yaml';
 import {
@@ -206,6 +215,11 @@ function detectLineEnding(value: string): string {
   return value.match(/\r\n?|\n/)?.[0] ?? '\n';
 }
 
+export interface HistoryState {
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
 export interface SourceEditorOptions {
   parent: HTMLElement;
   initialValue: string;
@@ -214,13 +228,18 @@ export interface SourceEditorOptions {
   language?: LanguageDescription | null;
   /** Called on user edits only; no document text is built, callers read getValue() when needed. */
   onUserChange: () => void;
+  /** Called whenever undo/redo availability changes. */
+  onHistoryChange?: (state: HistoryState) => void;
 }
 
 export class SourceEditorController {
   private readonly view: EditorView;
   private readonly wrapCompartment = new Compartment();
   private readonly languageCompartment = new Compartment();
+  private readonly historyCompartment = new Compartment();
   private readonly onUserChange: () => void;
+  private readonly onHistoryChange?: (state: HistoryState) => void;
+  private lastHistoryState: HistoryState = { canUndo: false, canRedo: false };
   private suppressChange = false;
   private lineEnding: string;
   private languageRequestId = 0;
@@ -228,6 +247,7 @@ export class SourceEditorController {
 
   constructor(options: SourceEditorOptions) {
     this.onUserChange = options.onUserChange;
+    this.onHistoryChange = options.onHistoryChange;
     this.lineEnding = detectLineEnding(options.initialValue);
     const useMarkdown = options.language === undefined;
 
@@ -242,7 +262,7 @@ export class SourceEditorController {
         foldGutter(),
         highlightActiveLine(),
         highlightActiveLineGutter(),
-        history(),
+        this.historyCompartment.of(history()),
         keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap, ...foldKeymap]),
         this.languageCompartment.of(useMarkdown
           ? yamlFrontmatter({ content: markdown({ base: markdownLanguage }) })
@@ -252,6 +272,7 @@ export class SourceEditorController {
         this.wrapCompartment.of(options.lineWrapping ? EditorView.lineWrapping : []),
         sourceEditorTheme,
         EditorView.updateListener.of((update) => {
+          this.notifyHistoryChange();
           if (!update.docChanged || this.suppressChange) return;
           this.onUserChange();
         }),
@@ -291,13 +312,47 @@ export class SourceEditorController {
     this.lineEnding = detectLineEnding(text);
     this.suppressChange = true;
     try {
+      // Reset history when replacing the whole document (mode switch or external reload)
+      // so old source-mode entries cannot revert changes made elsewhere.
       this.view.dispatch({
         changes: { from: 0, to: this.view.state.doc.length, insert: text },
         annotations: Transaction.addToHistory.of(false),
+        effects: this.historyCompartment.reconfigure([]),
+      });
+      this.view.dispatch({
+        effects: this.historyCompartment.reconfigure(history()),
       });
     } finally {
       this.suppressChange = false;
     }
+    this.notifyHistoryChange();
+  }
+
+  getHistoryState(): HistoryState {
+    return {
+      canUndo: undoDepth(this.view.state) > 0,
+      canRedo: redoDepth(this.view.state) > 0,
+    };
+  }
+
+  undo(): boolean {
+    return undo(this.view);
+  }
+
+  redo(): boolean {
+    return redo(this.view);
+  }
+
+  private notifyHistoryChange(): void {
+    const next = this.getHistoryState();
+    if (
+      next.canUndo === this.lastHistoryState.canUndo &&
+      next.canRedo === this.lastHistoryState.canRedo
+    ) {
+      return;
+    }
+    this.lastHistoryState = next;
+    this.onHistoryChange?.(next);
   }
 
   setLineWrapping(enabled: boolean): void {

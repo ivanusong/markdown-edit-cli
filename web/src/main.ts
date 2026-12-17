@@ -15,6 +15,7 @@ import {
 import { isTouchDevice, shouldAutoSave } from './editor-preferences.ts';
 import { isMarkdown } from './languages.ts';
 import type { MarkdownEditorController, EditorMode } from './editor.ts';
+import type { HistoryState } from './source-editor.ts';
 import {
   applyTheme,
   getInitialPreference,
@@ -36,6 +37,8 @@ const SUN_ICON = icon('M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M12 2v2 M12 20v2 M2 12
 const MOON_ICON = icon('M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z');
 const AUTO_ICON = icon('M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M8 21h8 M12 17v4');
 const SOURCE_ICON = icon('m7 7-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16');
+const UNDO_ICON = icon('M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11');
+const REDO_ICON = icon('m15 14 5-5-5-5 M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13');
 const SAVE_ICONS = {
   saved: icon('m5 12 4 4L19 6'),
   dirty: icon('M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M7 3v6h9V3 M7 21v-7h10v7'),
@@ -53,6 +56,12 @@ function buildShell(root: HTMLElement) {
             aria-live="polite" aria-keyshortcuts="Control+s Meta+s" disabled hidden></button>
         </div>
         <div class="wedit-topbar-right">
+          <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-undo-btn" hidden disabled
+            aria-label="${text.undo}" aria-keyshortcuts="Control+z Meta+z" title="${text.undo} (Ctrl+Z / Cmd+Z)"
+          >${UNDO_ICON}</button>
+          <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-redo-btn" hidden disabled
+            aria-label="${text.redo}" aria-keyshortcuts="Control+y Control+Shift+z Meta+Shift+z" title="${text.redo} (Ctrl+Y / Cmd+Shift+Z)"
+          >${REDO_ICON}</button>
           <span id="wedit-lang-slot" hidden></span>
           <label class="wedit-source-wrap-toggle" id="wedit-source-wrap-toggle" hidden>
             <input type="checkbox" id="wedit-source-wrap-checkbox" />
@@ -90,6 +99,8 @@ function buildShell(root: HTMLElement) {
 
   return {
     filenameEl: root.querySelector<HTMLSpanElement>('#wedit-filename')!,
+    undoBtn: root.querySelector<HTMLButtonElement>('#wedit-undo-btn')!,
+    redoBtn: root.querySelector<HTMLButtonElement>('#wedit-redo-btn')!,
     modeBtn: root.querySelector<HTMLButtonElement>('#wedit-mode-btn')!,
     themeBtn: root.querySelector<HTMLButtonElement>('#wedit-theme-btn')!,
     saveBtn: root.querySelector<HTMLButtonElement>('#wedit-save-btn')!,
@@ -117,6 +128,13 @@ async function bootstrap(): Promise<void> {
   }
 
   const ui = buildShell(appRoot);
+
+  // Keep editor focus and selection intact when clicking undo/redo buttons.
+  for (const button of [ui.undoBtn, ui.redoBtn]) {
+    button.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+    });
+  }
 
   // Keep the selection and software keyboard when a tap synthesizes a mouse press.
   for (const button of [ui.saveBtn, ui.themeBtn, ui.sourceWrapCheckbox]) {
@@ -239,7 +257,7 @@ async function bootstrap(): Promise<void> {
   let pendingExternal: FilePayload | null = null;
   let editor: Pick<MarkdownEditorController,
     'getContent' | 'applyExternalContent' | 'scrollToCursor' | 'prepareForPrint' |
-    'isSourceLineWrapping' | 'setSourceLineWrapping'> | null = null;
+    'isSourceLineWrapping' | 'setSourceLineWrapping' | 'getHistoryState' | 'undo' | 'redo'> | null = null;
   let disconnectSocket: (() => void) | null = null;
 
   const hasUnsavedChanges = () =>
@@ -394,6 +412,11 @@ async function bootstrap(): Promise<void> {
   appRoot.addEventListener('compositionend', finishComposition, true);
   appRoot.addEventListener('focusout', finishComposition, true);
 
+  const renderHistoryButtons = (state: HistoryState) => {
+    ui.undoBtn.disabled = !state.canUndo;
+    ui.redoBtn.disabled = !state.canRedo;
+  };
+
   const handleUserChange = () => {
     isDirty = true;
     if (saveStatus !== 'dirty') setSaveStatus('dirty');
@@ -410,6 +433,7 @@ async function bootstrap(): Promise<void> {
       sourceEditorHost: ui.sourceEditorHost,
       initialContent: initialFile.content,
       onUserChange: handleUserChange,
+      onHistoryChange: renderHistoryButtons,
     });
 
     await markdown.mount();
@@ -446,8 +470,29 @@ async function bootstrap(): Promise<void> {
     const { mountSourceFile } = await import('./source-file.ts');
     ui.sourceHost.hidden = false;
     ui.sourceWrapToggle.hidden = false;
-    editor = mountSourceFile(ui.sourceHost, ui.langSlot, initialFile.filename, initialFile.content, handleUserChange);
+    editor = mountSourceFile(
+      ui.sourceHost,
+      ui.langSlot,
+      initialFile.filename,
+      initialFile.content,
+      handleUserChange,
+      renderHistoryButtons,
+    );
   }
+
+  ui.undoBtn.hidden = false;
+  ui.redoBtn.hidden = false;
+  renderHistoryButtons(editor.getHistoryState());
+  ui.undoBtn.addEventListener('click', () => {
+    if (!editor || ui.undoBtn.disabled) return;
+    editor.undo();
+    renderHistoryButtons(editor.getHistoryState());
+  });
+  ui.redoBtn.addEventListener('click', () => {
+    if (!editor || ui.redoBtn.disabled) return;
+    editor.redo();
+    renderHistoryButtons(editor.getHistoryState());
+  });
 
   ui.sourceWrapCheckbox.checked = editor.isSourceLineWrapping();
   ui.sourceWrapCheckbox.addEventListener('change', () => {
