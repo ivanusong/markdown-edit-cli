@@ -68,7 +68,7 @@ html[data-theme='light'] {
   --fm-danger: #b4544a;
   --fm-switch-off: rgba(55, 53, 47, 0.18);
   --fm-switch-on: #7d9f86;
-  --fm-glass-bg: color-mix(in srgb, var(--bg-page) 78%, transparent);
+  --fm-glass-bg: color-mix(in srgb, var(--bg-page) 96%, transparent);
   --fm-glass-border: color-mix(in srgb, var(--border-subtle) 90%, transparent);
   --fm-glass-shadow: 0 12px 32px rgba(15, 15, 15, 0.14), 0 1px 2px rgba(15, 15, 15, 0.06);
 
@@ -161,7 +161,7 @@ html[data-theme='dark'] {
   --fm-danger: #e08a80;
   --fm-switch-off: rgba(255, 255, 255, 0.2);
   --fm-switch-on: #709678;
-  --fm-glass-bg: color-mix(in srgb, var(--bg-page) 76%, transparent);
+  --fm-glass-bg: color-mix(in srgb, var(--bg-page) 94%, transparent);
   --fm-glass-border: color-mix(in srgb, var(--border-subtle) 90%, transparent);
   --fm-glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
@@ -1006,14 +1006,16 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .wedit-fm-chevron svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   display: block;
+  /* Heavier stroke so the chevron anchors the header row (matches 500-weight title). */
+  stroke-width: 2.5;
 }
 
 .wedit-fm[data-expanded='true'] .wedit-fm-chevron {
@@ -1200,7 +1202,9 @@ body {
 .wedit-fm-type-btn {
   width: 24px;
   height: 24px;
-  margin: 0;
+  /* -4px keeps the centered 16px icon on the left icon rail (aligned with the
+     header chevron and add-button plus), while the hover bg stays centered. */
+  margin: 0 0 0 -4px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -1208,7 +1212,7 @@ body {
   color: var(--text-muted);
   display: inline-flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   cursor: pointer;
   opacity: 0.55;
   transition:
@@ -1316,10 +1320,11 @@ body {
   align-items: center;
   gap: 1px;
   max-width: 100%;
-  padding: 2px 4px 2px 8px;
+  padding: 2px 5px 2px 8px;
   border-radius: 999px;
   font-size: 11.5px;
-  line-height: 1.35;
+  /* Integer line box → crisp 20px pill, so label and × center without subpixel drift. */
+  line-height: 16px;
   white-space: nowrap;
   transform-origin: left center;
 }
@@ -1382,19 +1387,20 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  line-height: 1;
   cursor: pointer;
-  opacity: 0;
+  /* Always visible: removing a tag must not depend on hover (also touch-friendly). */
+  opacity: 0.6;
   transition:
     opacity 120ms ease,
     background-color 120ms ease;
   touch-action: manipulation;
 }
 
-.wedit-fm-pill:focus-within .wedit-fm-pill-remove {
-  opacity: 0.6;
+.wedit-fm-pill-remove svg {
+  width: 10px;
+  height: 10px;
+  display: block;
+  stroke-width: 2.6;
 }
 
 .wedit-fm-tags-input {
@@ -1919,10 +1925,6 @@ body {
     opacity: 0.55;
   }
 
-  .wedit-fm-row:hover .wedit-fm-pill-remove {
-    opacity: 0.55;
-  }
-
   .wedit-fm-type-btn:hover,
   .wedit-fm-delete-btn:hover,
   .wedit-fm-pill-remove:hover {
@@ -1961,10 +1963,6 @@ body {
 
   .wedit-fm-switch:hover {
     filter: brightness(0.97);
-  }
-
-  .wedit-fm-pill:hover .wedit-fm-pill-remove {
-    opacity: 0.6;
   }
 
   .wedit-fm-menu-item:hover {
@@ -2010,6 +2008,10 @@ body {
     opacity: 0.85;
   }
 
+  .wedit-fm-type-btn {
+    margin-left: -6px;
+  }
+
   .wedit-fm-row {
     grid-template-columns: 26px minmax(72px, 120px) minmax(0, 1fr) 30px;
     padding: 4px 10px;
@@ -2034,8 +2036,12 @@ body {
   .wedit-fm-pill-remove {
     width: 18px;
     height: 18px;
-    font-size: 14px;
     opacity: 0.7;
+  }
+
+  .wedit-fm-pill-remove svg {
+    width: 12px;
+    height: 12px;
   }
 
   .wedit-fm-switch {

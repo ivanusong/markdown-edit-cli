@@ -18,6 +18,7 @@ const SVG_OPEN =
 
 const ICONS = {
   chevron: `${SVG_OPEN}<path d="m9 6 6 6-6 6"/></svg>`,
+  x: `${SVG_OPEN}<path d="M6 6l12 12M18 6 6 18"/></svg>`,
   plus: `${SVG_OPEN}<path d="M12 5v14M5 12h14"/></svg>`,
   check: `${SVG_OPEN}<path d="m5 12 4 4L19 6"/></svg>`,
   trash: `${SVG_OPEN}<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>`,
@@ -690,7 +691,7 @@ export class FrontmatterPanel {
     remove.dataset.action = 'remove-tag';
     remove.setAttribute('aria-label', `${text.fmRemoveTag}: ${tag}`);
     remove.title = text.fmRemoveTag;
-    remove.textContent = '×';
+    remove.innerHTML = ICONS.x;
     pill.append(label, remove);
     return pill;
   }
