@@ -1209,7 +1209,7 @@ body {
       visibility 0s linear 0s;
   }
 
-  .wedit-more-group .wedit-btn {
+  .wedit-topbar .wedit-more-group .wedit-btn {
     width: 100%;
     max-width: none;
     height: 38px;
@@ -1221,7 +1221,11 @@ body {
     color: var(--text-primary);
   }
 
-  .wedit-more-group .wedit-btn-icon {
+  .wedit-topbar .wedit-more-group .wedit-btn > svg {
+    flex-shrink: 0;
+  }
+
+  .wedit-topbar .wedit-more-group .wedit-btn-icon {
     width: 100%;
     padding: 0 10px;
   }
