@@ -4,6 +4,7 @@ import { loadWrapPreference, saveWrapPreference } from './editor-preferences.ts'
 import { SourceEditorController, type HistoryState } from './source-editor.ts';
 
 const LANG_ICON = '<svg class="wedit-lang-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1 M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/></svg>';
+const CHEVRONS_ICON = '<svg class="wedit-lang-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>';
 
 export function mountSourceFile(
   host: HTMLElement,
@@ -40,11 +41,7 @@ export function mountSourceFile(
   renderLangLabel(language?.name ?? text.plainText);
   trigger.innerHTML = LANG_ICON;
   trigger.append(triggerLabel);
-  const caret = document.createElement('span');
-  caret.className = 'wedit-lang-caret';
-  caret.setAttribute('aria-hidden', 'true');
-  caret.textContent = '▾';
-  trigger.append(caret);
+  trigger.insertAdjacentHTML('beforeend', CHEVRONS_ICON);
   const menu = document.createElement('div');
   menu.className = 'wedit-fm-menu wedit-languages';
   menu.popover = 'auto';

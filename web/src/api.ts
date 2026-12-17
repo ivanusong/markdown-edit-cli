@@ -127,6 +127,7 @@ export async function saveFile(
 export async function exitSession(reason: 'saved' | 'closed' = 'closed'): Promise<void> {
   const res = await fetch('/api/exit', {
     method: 'POST',
+    keepalive: true,
     headers: {
       'Content-Type': 'application/json',
       ...sessionHeaders(),

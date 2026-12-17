@@ -520,6 +520,27 @@ body {
   color: var(--text-primary);
 }
 
+.wedit-topbar .wedit-wrap-btn {
+  width: auto;
+  padding: 0 7px;
+  gap: 3px;
+}
+
+.wedit-wrap-btn[aria-pressed='true'] {
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.wedit-check-icon {
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.wedit-wrap-btn[aria-pressed='true'] .wedit-check-icon {
+  opacity: 1;
+}
+
 .wedit-status {
   flex-shrink: 0;
   white-space: nowrap;
@@ -1012,7 +1033,9 @@ body {
 }
 
 .wedit-lang-btn {
-  max-width: 150px;
+  max-width: 160px;
+  gap: 6px;
+  padding: 0 8px;
   white-space: nowrap;
 }
 
@@ -1028,7 +1051,7 @@ body {
 
 .wedit-lang-caret {
   flex-shrink: 0;
-  opacity: 0.65;
+  opacity: 0.55;
 }
 
 .wedit-source-editor {
@@ -1158,6 +1181,16 @@ body {
   }
 
   .wedit-more-group .wedit-lang-caret {
+    margin-left: auto;
+  }
+
+  .wedit-more-group .wedit-wrap-btn {
+    width: 100%;
+    padding: 0 10px;
+    gap: 10px;
+  }
+
+  .wedit-more-group .wedit-check-icon {
     margin-left: auto;
   }
 
