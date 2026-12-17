@@ -1,25 +1,50 @@
-# mde · Markdown 编辑器
+# mde · 从终端打开的 Markdown 编辑器
 
 [English](README.md)
 
-**终端里打开，浏览器里写，自动保存到原文件。**
+**习惯用终端写 Markdown？改表格、贴截图，交给你已有的浏览器。**
+
+`mde` 把整个编辑器装进了一个 **4.01 MiB** 的可执行文件（Linux x86_64），无需另装桌面应用。
 
 ```bash
 brew install ivanusong/tap/mde
 mde README.md
 ```
 
-在排版后的文档里直接改字、插图、编辑表格，随时切回 Markdown 源码。关掉最后一个标签页，`mde` 自动退出。
+在浏览器里直接编辑排版后的 README，随时切换到 Markdown 源码。改动自动写回原文件，关掉最后一个标签页，`mde` 就退出。
 
-一个可执行文件就包含整个编辑器。也可以从 [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) 下载，解压后把 `mde` 放进 `PATH`。
+也可以从 [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) 下载对应平台的压缩包，解压后将 `mde` 放入 `PATH`。
 
-## 首次加载、重复打开与长文编辑
+## 同一份 README，怎么读、怎么改？
 
-- **第一次打开**，脚本和样式已在构建时用 gzip 压缩，减少传输量。首次切到源码模式时，才加载源码编辑器。
-- **下次打开**，`mde` 从 `4101` 到 `4199` 依次选取首个空闲端口。再次使用同一地址时，浏览器可以复用缓存的脚本和样式。同时打开多份文档，各用各的端口。
-- **写长文时**，可视化编辑器按需生成整篇 Markdown，避免每次按键都处理全文。停笔 800 毫秒后自动保存，也可按 `Ctrl+S` 或 `⌘S` 立即保存。输入法组词期间，保存和外部刷新都会等到选词结束。
+| 工具 | 典型用法 |
+| --- | --- |
+| [Glow](https://github.com/charmbracelet/glow) | 在终端里阅读排版后的 Markdown |
+| [markdown-preview.nvim](https://github.com/iamcco/markdown-preview.nvim) | 在 Vim 或 Neovim 里写源码，浏览器同步预览 |
+| [Typora](https://typora.io/) | 在独立桌面应用里边写边看排版 |
+| **mde** | **从终端启动，在浏览器里编辑渲染后的文档或 Markdown 源码** |
+
+## 启动有多快？
+
+本机实测，从启动 `mde` 到完整收到 **64 KiB** 文档，100 次的中位数为 **5.69 毫秒**，第 95 百分位为 **11.57 毫秒**。计时不含浏览器启动和页面渲染。
+
+再次打开时，`mde` 按固定顺序选择空闲端口，尽量沿用上次的地址，让浏览器复用缓存的脚本和样式。
+
+<details>
+<summary>测试环境与复现方法</summary>
+
+Linux x86_64，Intel Xeon Gold 6133，Rust 1.100.1。预热 5 次后，每次启动新进程，保留文件系统缓存。计时从创建进程前开始，到读完本地 `/api/file` 响应为止。
+
+```bash
+cargo build --release --locked --target x86_64-unknown-linux-gnu
+python3 scripts/bench.py target/x86_64-unknown-linux-gnu/release/mde
+```
+
+</details>
 
 ## 日常编辑
+
+停笔 800 毫秒后自动保存，按 `Ctrl+S` 或 `⌘S` 可立即保存。输入法组词期间，保存和外部刷新都会等到选词结束。
 
 - **与其他编辑器同步。** 在其他编辑器里保存文件，浏览器自动更新。两边都改了，`mde` 会暂停保存，让你选择保留哪一版。
 - **写博客。** 展开文档属性就能改标签、日期等 YAML 字段，也可以直接编辑 YAML。只改正文时，原有 frontmatter 连同注释和字段顺序原样保留。
@@ -35,7 +60,7 @@ mde notes.md --port 8080 --no-open  # 指定端口，只打印地址
 mde draft.md --keep-alive           # 关闭标签页后继续运行
 ```
 
-默认监听 `127.0.0.1`。默认端口范围占满后，由系统分配空闲端口。用 `--port 0` 可直接让系统分配。查看全部选项用 `mde --help`。
+默认监听 `127.0.0.1`，从 `4101` 到 `4199` 顺序选择首个空闲端口。全部占用时，由系统分配空闲端口。用 `--port 0` 可直接让系统分配。查看全部选项用 `mde --help`。
 
 ## Neovim
 

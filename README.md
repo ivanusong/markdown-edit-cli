@@ -1,25 +1,50 @@
-# mde · Markdown editor
+# mde · Browser-based Markdown editing from your terminal
 
 [简体中文](README.zh-CN.md)
 
-**Open a file from your terminal. Edit it in your browser. Changes autosave to the original file.**
+**Live in the terminal but want to edit a table or paste a screenshot? Use the browser you already have.**
+
+The entire editor fits in a single **4.01 MiB** binary on Linux x86_64. No separate desktop app required.
 
 ```bash
 brew install ivanusong/tap/mde
 mde README.md
 ```
 
-Edit text, insert images, and work on tables right in the rendered document. Switch to Markdown source whenever you like. Close the last tab and `mde` exits.
+Edit the rendered README in your browser or switch to Markdown source. Changes autosave to the original file. Close the last tab and `mde` exits.
 
-The entire editor ships in one binary. You can also download it from [Releases](https://github.com/ivanusong/markdown-edit-cli/releases), extract it, and put `mde` on your `PATH`.
+You can also download a binary from [Releases](https://github.com/ivanusong/markdown-edit-cli/releases), extract it, and put `mde` on your `PATH`.
 
-## From launch to long drafts
+## One README, four workflows
 
-- **First launch.** Scripts and styles ship precompressed with gzip. The source editor loads only when you first switch to source mode.
-- **Repeat visits.** Each instance takes the first free port from `4101` through `4199`. Returning to the same address lets your browser reuse cached scripts and styles. Open several documents at once and each gets its own port.
-- **Long drafts.** Keystrokes flag changes. The visual editor generates the full Markdown only when needed, such as when saving or switching views. Changes autosave after 800 ms of inactivity. Press `Ctrl+S` or `⌘S` to save immediately. While you compose text with an IME, saves and external updates wait until composition ends.
+| Tool | Typical workflow |
+| --- | --- |
+| [Glow](https://github.com/charmbracelet/glow) | Read formatted Markdown in the terminal. |
+| [markdown-preview.nvim](https://github.com/iamcco/markdown-preview.nvim) | Write in Vim or Neovim and follow along in a browser preview. |
+| [Typora](https://typora.io/) | Edit with live formatting in a dedicated desktop app. |
+| **mde** | **Launch from the terminal and edit either the rendered document or its source in your browser.** |
+
+## How fast does it start?
+
+From launching `mde` to receiving a complete **64 KiB** document, 100 local runs took **5.69 ms** at the median and **11.57 ms** at the 95th percentile. This excludes browser startup and rendering.
+
+On repeat launches, `mde` tries ports in a fixed order. Returning to the same address lets your browser reuse cached scripts and styles.
+
+<details>
+<summary>Benchmark environment and reproduction</summary>
+
+Linux x86_64, Intel Xeon Gold 6133, Rust 1.100.1. After five warmups, each run starts a fresh process with a warm filesystem cache. Timing begins just before process creation and ends when the local `/api/file` response has been read in full.
+
+```bash
+cargo build --release --locked --target x86_64-unknown-linux-gnu
+python3 scripts/bench.py target/x86_64-unknown-linux-gnu/release/mde
+```
+
+</details>
 
 ## Working with your files
+
+Pause for 800 ms to autosave or press `Ctrl+S` or `⌘S` to save immediately. Saves and external updates wait until IME composition ends.
 
 - **Other editors.** Save in your terminal editor and the browser updates automatically. If both sides have changes, saving pauses until you choose which version to keep.
 - **Blog posts.** Edit tags, dates, and other frontmatter fields in the properties panel or switch to raw YAML. Edit only the body and the original frontmatter stays byte-for-byte intact, including comments and field order.
@@ -35,7 +60,7 @@ mde notes.md --port 8080 --no-open  # Print the URL without opening a browser
 mde draft.md --keep-alive           # Keep running after the last tab closes
 ```
 
-By default, `mde` listens on `127.0.0.1`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `mde --help` for all options.
+By default, `mde` listens on `127.0.0.1` using the first free port from `4101` through `4199`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `mde --help` for all options.
 
 ## Neovim
 
