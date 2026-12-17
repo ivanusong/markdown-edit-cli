@@ -1,6 +1,7 @@
 import { text } from './i18n.ts';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { yamlFrontmatter } from '@codemirror/lang-yaml';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import {
@@ -73,7 +74,7 @@ const markdownHighlightStyle = HighlightStyle.define([
     textDecoration: 'underline',
   },
   {
-    tag: [tags.comment, tags.meta, tags.labelName, tags.string],
+    tag: [tags.comment, tags.meta],
     color: 'var(--cm-md-meta)',
   },
   {
@@ -83,6 +84,46 @@ const markdownHighlightStyle = HighlightStyle.define([
       tags.atom,
       tags.contentSeparator,
     ],
+    color: 'var(--cm-md-marker)',
+  },
+  // YAML frontmatter tokens (eemeli/yaml dialect via @codemirror/lang-yaml)
+  {
+    tag: [tags.definition(tags.propertyName), tags.propertyName],
+    color: 'var(--cm-yaml-key)',
+  },
+  {
+    tag: [tags.string, tags.special(tags.string)],
+    color: 'var(--cm-yaml-string)',
+  },
+  {
+    tag: [tags.number, tags.integer, tags.float],
+    color: 'var(--cm-yaml-number)',
+  },
+  {
+    tag: tags.bool,
+    color: 'var(--cm-yaml-bool)',
+    fontWeight: '600',
+  },
+  {
+    tag: tags.null,
+    color: 'var(--cm-yaml-null)',
+    fontStyle: 'italic',
+  },
+  {
+    tag: [tags.keyword, tags.typeName],
+    color: 'var(--cm-yaml-keyword)',
+  },
+  {
+    tag: tags.lineComment,
+    color: 'var(--cm-yaml-comment)',
+    fontStyle: 'italic',
+  },
+  {
+    tag: tags.labelName,
+    color: 'var(--cm-yaml-anchor)',
+  },
+  {
+    tag: [tags.separator, tags.squareBracket, tags.brace],
     color: 'var(--cm-md-marker)',
   },
 ]);
@@ -164,7 +205,7 @@ export class SourceEditorController {
         highlightActiveLineGutter(),
         history(),
         keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
-        markdown({ base: markdownLanguage }),
+        yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }),
         syntaxHighlighting(markdownHighlightStyle),
         placeholder(text.sourcePlaceholder),
         this.wrapCompartment.of(options.lineWrapping ? EditorView.lineWrapping : []),

@@ -10,7 +10,7 @@
 - **中英双语**：浏览器首选语言为中文时使用简体中文，其他语言默认使用英文。
 - **Notion 风格 WYSIWYG + CodeMirror 6 源码模式**：昼夜双主题、行号、Markdown 语法高亮、可切换自动换行。
 - **双向实时同步**：编辑自动防抖保存 + `Ctrl/Cmd+S` 即时保存；外部修改文件（如 Neovim）通过 WebSocket 自动推送到浏览器并带冲突保护。
-- **无损 YAML Frontmatter 保护**：WYSIWYG 模式不展示干扰性区块，保存时无损保留原始 frontmatter，源码模式可随时编辑。
+- **可视化 YAML Frontmatter 编辑**：文档已有 frontmatter 时展示默认折叠的 Notion 风格「文档属性」面板，支持文本/标签/日期/布尔编辑、删除撤销与一键切换带语法高亮的 YAML 原文；未编辑时字节级保留原始 frontmatter、注释与字段顺序。
 - **全附件拖拽/粘贴上传**：拖入或粘贴图片写入 `![alt](path)`，其他任意附件（PDF/ZIP/DOCX 等）自动落盘去重并写入 `[name](path)`。
 - **Rex 远程原生体验**：自动探测 Rex 终端（`$REX_BLOCK` / `BROWSER=rex-open`），走 `rex open` 转发并在退出时自动清理转发端口。
 - **关页自动优雅退出**：最后一个浏览器标签页关闭后自动优雅退出（默认 500ms 宽限期防刷新误退），正常写入 shell history。

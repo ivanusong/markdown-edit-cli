@@ -7,12 +7,14 @@ import { upload, uploadConfig, type Uploader } from '@milkdown/plugin-upload';
 import { resolveAssetUrl, uploadFile, uploadImage } from './api.ts';
 import {
   applyDocumentFormat,
+  countFrontmatterLines,
   joinFrontmatter,
   joinFrontmatterCanonical,
   splitFrontmatter,
   withDocumentFormat,
   type FrontmatterParts,
 } from './frontmatter.ts';
+import { FrontmatterPanel } from './frontmatter-panel.ts';
 import type { SourceEditorController } from './source-editor.ts';
 
 export type EditorMode = 'wysiwyg' | 'source';
@@ -83,6 +85,7 @@ const attachmentUploader: Uploader = async (files, schema) => {
 
 export interface EditorControllerOptions {
   wysiwygHost: HTMLElement;
+  frontmatterHost: HTMLElement;
   crepeRoot: HTMLElement;
   sourceHost: HTMLElement;
   sourceEditorHost: HTMLElement;
@@ -104,9 +107,11 @@ export class MarkdownEditorController {
   private readonly sourceHost: HTMLElement;
   private readonly sourceEditorHost: HTMLElement;
   private readonly onUserChange: () => void;
+  private readonly frontmatterPanel: FrontmatterPanel;
   private readonly handlePointerDown: (event: PointerEvent) => void;
   private readonly handleSelectionEnd: () => void;
   private readonly handleLinkClick: (event: MouseEvent) => void;
+  private readonly handleWysiwygKeyDown: (event: KeyboardEvent) => void;
   private readonly disposeCodeBlockCopy: () => void;
 
   constructor(options: EditorControllerOptions) {
@@ -120,6 +125,18 @@ export class MarkdownEditorController {
     this.sourceLineWrapping = loadWrapPreference();
 
     this.fmState = splitFrontmatter(options.initialContent);
+    this.frontmatterPanel = new FrontmatterPanel({
+      host: options.frontmatterHost,
+      parts: this.fmState,
+      onChange: (rawYaml) => {
+        this.fmState = { ...this.fmState, frontmatter: rawYaml };
+        this.onUserChange();
+      },
+      onBodyFocus: () => {
+        this.focusBodyStart();
+      },
+    });
+    this.wysiwygHost.classList.toggle('has-frontmatter', this.fmState.hasFrontmatter);
 
     this.crepe = new Crepe({
       root: options.crepeRoot,
@@ -188,8 +205,47 @@ export class MarkdownEditorController {
         window.open(resolved, '_blank', 'noopener,noreferrer');
       }
     };
+    // Only steal ArrowUp at the very start of the body when the properties table is open.
+    this.handleWysiwygKeyDown = (event: KeyboardEvent) => {
+      if (this.mode !== 'wysiwyg' || event.key !== 'ArrowUp') return;
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const prose = this.wysiwygHost.querySelector<HTMLElement>('.ProseMirror');
+      if (!prose) return;
+      const target = event.target as Node | null;
+      if (!target || !prose.contains(target)) return;
+      let firstBlock: HTMLElement | null = null;
+      for (const child of Array.from(prose.children)) {
+        if (
+          child instanceof HTMLElement &&
+          !child.classList.contains('prosemirror-virtual-cursor')
+        ) {
+          firstBlock = child;
+          break;
+        }
+      }
+      if (!firstBlock) return;
+      const selection = window.getSelection();
+      if (!selection || !selection.isCollapsed || selection.rangeCount === 0) return;
+      const range = selection.getRangeAt(0);
+      if (!firstBlock.contains(range.startContainer) && range.startContainer !== firstBlock) {
+        return;
+      }
+      // Allow ArrowUp from anywhere on the first visual line of the first block.
+      const caretRect = range.getBoundingClientRect();
+      const firstRect = firstBlock.getBoundingClientRect();
+      const lineHeight = parseFloat(window.getComputedStyle(firstBlock).lineHeight) || 26;
+      const isOnFirstVisualLine =
+        caretRect.height === 0 || caretRect.top - firstRect.top < lineHeight * 0.75;
+      if (!isOnFirstVisualLine) return;
+      if (this.frontmatterPanel.focusLastField()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
     this.disposeCodeBlockCopy = installCodeBlockCopy(this.wysiwygHost);
     this.wysiwygHost.addEventListener('click', this.handleLinkClick);
+    this.wysiwygHost.addEventListener('keydown', this.handleWysiwygKeyDown, true);
 
     this.wysiwygHost.addEventListener('pointerdown', this.handlePointerDown);
     window.addEventListener('pointerup', this.handleSelectionEnd);
@@ -240,6 +296,36 @@ export class MarkdownEditorController {
     return this.sourceEditorPromise;
   }
 
+  private syncFrontmatterPanel(): void {
+    this.wysiwygHost.classList.toggle('has-frontmatter', this.fmState.hasFrontmatter);
+    this.frontmatterPanel.setFrontmatter(this.fmState);
+  }
+
+  private focusBodyStart(): void {
+    const prose = this.wysiwygHost.querySelector<HTMLElement>('.ProseMirror');
+    if (!prose) return;
+    prose.focus({ preventScroll: true });
+    const selection = window.getSelection();
+    if (!selection) return;
+    let firstBlock: HTMLElement | null = null;
+    for (const child of Array.from(prose.children)) {
+      if (
+        child instanceof HTMLElement &&
+        !child.classList.contains('prosemirror-virtual-cursor')
+      ) {
+        firstBlock = child;
+        break;
+      }
+    }
+    const target = firstBlock ?? prose;
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    target.scrollIntoView({ block: 'nearest' });
+  }
+
   private switchToWysiwygSync(): void {
     if (!this.sourceEditor) return;
     const sourceValue = this.sourceEditor.getValue();
@@ -256,6 +342,7 @@ export class MarkdownEditorController {
     this.sourceHost.hidden = true;
     this.wysiwygHost.hidden = false;
     this.mode = 'wysiwyg';
+    this.syncFrontmatterPanel();
   }
 
   /**
@@ -307,6 +394,7 @@ export class MarkdownEditorController {
       const sourceEditor = await this.ensureSourceEditor();
       const fullContent = joinFrontmatterCanonical(this.fmState, this.crepe.getMarkdown());
       sourceEditor.setValue(fullContent);
+      this.frontmatterPanel.dismissTransient();
       this.wysiwygHost.hidden = true;
       this.sourceHost.hidden = false;
       this.mode = 'source';
@@ -328,6 +416,7 @@ export class MarkdownEditorController {
     if (this.mode === 'source' && this.sourceEditor) {
       this.fmState = parts;
       this.sourceEditor.setValue(joinFrontmatterCanonical(parts, parts.body));
+      this.syncFrontmatterPanel();
       return;
     }
     this.fmState = parts;
@@ -340,6 +429,7 @@ export class MarkdownEditorController {
     } finally {
       this.suppressExternal = false;
     }
+    this.syncFrontmatterPanel();
   }
 
   scrollToCursor(line: number, totalLines: number, text?: string): void {
@@ -356,7 +446,10 @@ export class MarkdownEditorController {
     const prose = this.wysiwygHost.querySelector<HTMLElement>('.ProseMirror');
     if (!prose) return;
 
-    const ratio = Math.max(0, Math.min(1, (line - 1) / Math.max(totalLines - 1, 1)));
+    const frontmatterLines = countFrontmatterLines(this.fmState);
+    const bodyLine = Math.max(1, line - frontmatterLines);
+    const bodyTotalLines = Math.max(1, totalLines - frontmatterLines);
+    const ratio = Math.max(0, Math.min(1, (bodyLine - 1) / Math.max(bodyTotalLines - 1, 1)));
     const cleaned = (text ?? '')
       .replace(/^[\s>#*\-+`]+/, '')
       .replace(/[*_`~[\]()]/g, '')
@@ -400,7 +493,9 @@ export class MarkdownEditorController {
 
   async destroy(): Promise<void> {
     this.disposeCodeBlockCopy();
+    this.frontmatterPanel.destroy();
     this.wysiwygHost.removeEventListener('click', this.handleLinkClick);
+    this.wysiwygHost.removeEventListener('keydown', this.handleWysiwygKeyDown, true);
     this.wysiwygHost.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointerup', this.handleSelectionEnd);
     window.removeEventListener('pointercancel', this.handleSelectionEnd);

@@ -1,8 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  addFrontmatterField,
   applyDocumentFormat,
+  changeFrontmatterFieldType,
+  countFrontmatterLines,
+  deleteFrontmatterField,
   joinFrontmatter,
   joinFrontmatterCanonical,
+  parseFrontmatterModel,
+  renameFrontmatterFieldKey,
+  setFrontmatterFieldValue,
   splitFrontmatter,
   withDocumentFormat,
 } from '../src/frontmatter.ts';
@@ -106,5 +113,303 @@ describe('BOM/CRLF preservation', () => {
     expect(parts.bom).toBe(false);
     expect(parts.lineEnding).toBe('\n');
     expect(joinFrontmatter(parts, 'body\n')).toBe(original);
+  });
+});
+
+
+describe('delimiters and separators', () => {
+  test('supports ... closing delimiter and restores it verbatim', () => {
+    const original = '---\ntitle: 文档\ntags: [a, b]\n...\n\n# 正文\n';
+    const parts = splitFrontmatter(original);
+
+    expect(parts.hasFrontmatter).toBe(true);
+    expect(parts.closingDelimiter).toBe('...');
+    expect(parts.frontmatter).toBe('title: 文档\ntags: [a, b]');
+    expect(parts.separator).toBe('\n\n');
+    expect(parts.body).toBe('# 正文\n');
+    expect(joinFrontmatter(parts, parts.body)).toBe(original);
+    expect(joinFrontmatterCanonical(parts, '# 改过\n')).toBe(
+      '---\ntitle: 文档\ntags: [a, b]\n...\n\n# 改过\n',
+    );
+  });
+
+  test('preserves any number of blank lines after the closing delimiter', () => {
+    const original = '---\na: 1\n---\n\n\n\nbody\n';
+    const parts = splitFrontmatter(original);
+
+    expect(parts.separator).toBe('\n\n\n\n');
+    expect(parts.body).toBe('body\n');
+    expect(joinFrontmatter(parts, parts.body)).toBe(original);
+
+    const spaces = splitFrontmatter('---\na: 1\n---\n  \n\nbody\n');
+    expect(spaces.separator).toBe('\n  \n\n');
+    expect(joinFrontmatter(spaces, spaces.body)).toBe('---\na: 1\n---\n  \n\nbody\n');
+  });
+
+  test('does not swallow two --- thematic breaks around prose or headings', () => {
+    const heading = '---\n# 标题\n---\n\n正文\n';
+    const prose = '---\n普通段落\n---\n\n正文\n';
+    const commentOnly = '---\n# just a comment\n---\nbody\n';
+
+    for (const raw of [heading, prose, commentOnly]) {
+      const parts = splitFrontmatter(raw);
+      expect(parts.hasFrontmatter).toBe(false);
+      expect(parts.body).toBe(raw);
+      expect(joinFrontmatter(parts, '# 新正文\n')).toBe('# 新正文\n');
+    }
+  });
+
+  test('still recognizes half-broken YAML as frontmatter for raw editing', () => {
+    const original = '---\nkey: [unclosed\n---\n\nbody\n';
+    const parts = splitFrontmatter(original);
+
+    expect(parts.hasFrontmatter).toBe(true);
+    expect(parts.frontmatter).toBe('key: [unclosed');
+    expect(parts.body).toBe('body\n');
+    expect(joinFrontmatter(parts, parts.body)).toBe(original);
+    expect(parseFrontmatterModel(parts.frontmatter).valid).toBe(false);
+  });
+});
+
+describe('countFrontmatterLines', () => {
+  test('returns 0 without frontmatter', () => {
+    expect(countFrontmatterLines(splitFrontmatter('# body\n'))).toBe(0);
+  });
+
+  test('counts delimiters, content lines, and trailing blank separator lines', () => {
+    expect(countFrontmatterLines(splitFrontmatter('---\n---\n\nbody'))).toBe(3);
+    expect(countFrontmatterLines(splitFrontmatter('---\na: 1\n---\n\nbody'))).toBe(4);
+    expect(countFrontmatterLines(splitFrontmatter('---\na: 1\n---\n\n\nbody'))).toBe(5);
+    expect(countFrontmatterLines(splitFrontmatter('---\na: |\n  x\n  y\n...\n\nbody'))).toBe(6);
+  });
+});
+
+describe('frontmatter AST model and edits', () => {
+  const sample = [
+    '# header',
+    'title: "Design notes" # inline',
+    'tags: [design, notes]',
+    'date: 2024-05-20',
+    'flag: true',
+    'empty:',
+    'quotedDate: "2024-05-20"',
+    'nested:',
+    '  a: 1',
+    'objects:',
+    '  - id: 1',
+    '    name: one',
+    '  - id: 2',
+    'multiline: |',
+    '  first line',
+    '  second line',
+    '',
+  ].join('\n');
+
+  test('parses primitive, tag, date, bool, empty, and complex fields', () => {
+    const model = parseFrontmatterModel(sample);
+    expect(model.valid).toBe(true);
+    expect(model.isMap).toBe(true);
+    expect(model.error).toBeNull();
+    expect(model.fields.map((field) => [field.key, field.type])).toEqual([
+      ['title', 'text'],
+      ['tags', 'tags'],
+      ['date', 'date'],
+      ['flag', 'bool'],
+      ['empty', 'text'],
+      ['quotedDate', 'text'],
+      ['nested', 'complex'],
+      ['objects', 'complex'],
+      ['multiline', 'complex'],
+    ]);
+    expect(model.fields[0]!.value).toBe('Design notes');
+    expect(model.fields[1]!.value).toEqual(['design', 'notes']);
+    expect(model.fields[2]!.value).toBe('2024-05-20');
+    expect(model.fields[3]!.value).toBe(true);
+    expect(model.fields[4]!.value).toBe('');
+    expect(model.fields[5]!.value).toBe('2024-05-20');
+    expect(model.fields[6]!.complexKind).toBe('map');
+    expect(model.fields[6]!.summary).toContain('"a":1');
+    expect(model.fields[7]!.complexKind).toBe('seq');
+    expect(model.fields[8]!.complexKind).toBe('multiline');
+    expect(model.fields[8]!.summary).toBe('first line second line');
+  });
+
+  test('distinguishes invalid YAML, non-map YAML, and empty frontmatter', () => {
+    const invalid = parseFrontmatterModel('key: [unclosed');
+    expect(invalid.valid).toBe(false);
+    expect(invalid.isMap).toBe(false);
+    expect(invalid.error).toBeTruthy();
+    expect(invalid.fields).toEqual([]);
+
+    const sequence = parseFrontmatterModel('- a\n- b\n');
+    expect(sequence.valid).toBe(true);
+    expect(sequence.isMap).toBe(false);
+    expect(sequence.fields).toEqual([]);
+
+    const empty = parseFrontmatterModel('   \n');
+    expect(empty.valid).toBe(true);
+    expect(empty.isMap).toBe(true);
+    expect(empty.fields).toEqual([]);
+  });
+
+  test('updates one value while preserving comments, order, untouched fields, and array styles', () => {
+    const raw = [
+      '# header comment',
+      'title: "Hello" # inline',
+      'tags: [a, b] # flow comment',
+      'list:',
+      '  - one',
+      '  - two',
+      'flag: false',
+      '# before date',
+      'date: 2024-01-02',
+      '',
+    ].join('\n');
+
+    const titled = setFrontmatterFieldValue(raw, 0, 'World');
+    expect(titled).toContain('# header comment\n');
+    expect(titled).toContain('title: "World" # inline\n');
+    expect(titled).toContain('tags: [a, b] # flow comment\n');
+    expect(titled).toContain('list:\n  - one\n  - two\n');
+    expect(titled).toContain('flag: false\n');
+    expect(titled).toContain('# before date\ndate: 2024-01-02\n');
+    expect(titled.indexOf('title:')).toBeLessThan(titled.indexOf('tags:'));
+    expect(titled.indexOf('tags:')).toBeLessThan(titled.indexOf('list:'));
+
+    const flowTags = setFrontmatterFieldValue(raw, 1, ['a', 'c', 'd']);
+    expect(flowTags).toContain('tags: [a, c, d] # flow comment\n');
+    expect(flowTags).toContain('title: "Hello" # inline\n');
+    expect(flowTags).toContain('list:\n  - one\n  - two\n');
+
+    const blockTags = setFrontmatterFieldValue(raw, 2, ['one', 'three']);
+    expect(blockTags).toContain('list:\n  - one\n  - three\n');
+    expect(blockTags).toContain('tags: [a, b] # flow comment\n');
+
+    const flagged = setFrontmatterFieldValue(raw, 3, true);
+    expect(flagged).toContain('flag: true\n');
+    expect(flagged).toContain('date: 2024-01-02\n');
+
+    const dated = setFrontmatterFieldValue(raw, 4, '2024-12-31');
+    expect(dated).toContain('# before date\ndate: 2024-12-31\n');
+    expect(parseFrontmatterModel(dated).fields[4]!.type).toBe('date');
+
+    expect(setFrontmatterFieldValue(raw, 0, 'Hello')).toBe(raw);
+  });
+
+  test('renames a key while preserving its value, comments, and order', () => {
+    const raw = '# head\ntitle: "Hello" # inline\ntags: [a, b]\n';
+    const renamed = renameFrontmatterFieldKey(raw, 0, 'name');
+
+    expect(renamed).toBe('# head\nname: "Hello" # inline\ntags: [a, b]\n');
+    expect(parseFrontmatterModel(renamed).fields.map((field) => field.key)).toEqual([
+      'name',
+      'tags',
+    ]);
+    expect(renameFrontmatterFieldKey(raw, 0, 'title')).toBe(raw);
+  });
+
+  test('changes field types without destroying complex values', () => {
+    const raw = [
+      'title: Hello',
+      'tags: [a, b]',
+      'date: 2024-01-02',
+      'flag: false',
+      'nested:',
+      '  a: 1',
+      '',
+    ].join('\n');
+
+    const asTags = changeFrontmatterFieldType(raw, 0, 'tags');
+    expect(parseFrontmatterModel(asTags).fields[0]).toMatchObject({
+      type: 'tags',
+      value: ['Hello'],
+    });
+    expect(asTags).toContain('title: [Hello]\n');
+
+    const asBool = changeFrontmatterFieldType(raw, 0, 'bool');
+    expect(parseFrontmatterModel(asBool).fields[0]).toMatchObject({ type: 'bool', value: true });
+
+    const asDate = changeFrontmatterFieldType(raw, 0, 'date');
+    expect(parseFrontmatterModel(asDate).fields[0]!.type).toBe('date');
+    expect(String(parseFrontmatterModel(asDate).fields[0]!.value)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    const tagsToText = changeFrontmatterFieldType(raw, 1, 'text');
+    expect(parseFrontmatterModel(tagsToText).fields[1]).toMatchObject({
+      type: 'text',
+      value: 'a, b',
+    });
+
+    const dateToText = changeFrontmatterFieldType(raw, 2, 'text');
+    expect(parseFrontmatterModel(dateToText).fields[2]).toMatchObject({
+      type: 'text',
+      value: '2024-01-02',
+    });
+    expect(dateToText).toContain('date: "2024-01-02"\n');
+
+    const boolToText = changeFrontmatterFieldType(raw, 3, 'text');
+    expect(parseFrontmatterModel(boolToText).fields[3]).toMatchObject({
+      type: 'text',
+      value: 'false',
+    });
+
+    expect(changeFrontmatterFieldType(raw, 4, 'text')).toBe(raw);
+    expect(changeFrontmatterFieldType(raw, 0, 'text')).toBe(raw);
+    expect(changeFrontmatterFieldType(raw, 99, 'bool')).toBe(raw);
+  });
+
+  test('adds and deletes fields while preserving comments and byte-level undo snapshots', () => {
+    const raw = '# header\ntitle: Hello\ntags: [a, b]\n# last field\nflag: true\n';
+
+    const added = addFrontmatterField(raw, 'draft', false);
+    expect(added).toContain('# header\n');
+    expect(added).toContain('tags: [a, b]\n');
+    expect(added).toContain('# last field\nflag: true\n');
+    expect(added.indexOf('flag:')).toBeLessThan(added.indexOf('draft:'));
+    expect(parseFrontmatterModel(added).fields.map((field) => field.key)).toEqual([
+      'title',
+      'tags',
+      'flag',
+      'draft',
+    ]);
+
+    const addedTags = addFrontmatterField(raw, 'extra', ['x', 'y']);
+    expect(addedTags).toContain('extra: [x, y]\n');
+    expect(addFrontmatterField(raw, 'title', 'dup')).toBe(raw);
+    expect(addFrontmatterField('', 'title', 'Hello')).toBe('title: Hello');
+    expect(addFrontmatterField('key: [unclosed', 'a', '1')).toBe('key: [unclosed');
+
+    const deleted = deleteFrontmatterField(raw, 1);
+    expect(deleted).toContain('# header\n');
+    expect(deleted).toContain('# last field\nflag: true\n');
+    expect(deleted).not.toContain('tags:');
+    expect(parseFrontmatterModel(deleted).fields.map((field) => field.key)).toEqual([
+      'title',
+      'flag',
+    ]);
+    expect(deleteFrontmatterField(raw, 99)).toBe(raw);
+    expect(deleteFrontmatterField(raw, 0)).toContain('tags: [a, b]\n');
+    expect(deleteFrontmatterField('a: 1', 0)).toBe('');
+
+    // Panel undo restores the exact pre-delete raw snapshot.
+    const originalDoc = `---\n${raw}---\n\n# Body\n`;
+    const parts = splitFrontmatter(originalDoc);
+    const beforeDelete = parts.frontmatter;
+    const afterDelete = { ...parts, frontmatter: deleteFrontmatterField(beforeDelete, 1) };
+    expect(joinFrontmatter(afterDelete, parts.body)).not.toBe(originalDoc);
+    const restored = { ...parts, frontmatter: beforeDelete };
+    expect(joinFrontmatter(restored, parts.body)).toBe(originalDoc);
+  });
+
+  test('invalid and non-map frontmatter edits degrade safely without changing raw text', () => {
+    const broken = 'key: [unclosed\nother: value';
+    const sequence = '- a\n- b';
+
+    for (const raw of [broken, sequence]) {
+      expect(setFrontmatterFieldValue(raw, 0, 'x')).toBe(raw);
+      expect(renameFrontmatterFieldKey(raw, 0, 'x')).toBe(raw);
+      expect(changeFrontmatterFieldType(raw, 0, 'bool')).toBe(raw);
+      expect(addFrontmatterField(raw, 'x', 'y')).toBe(raw);
+      expect(deleteFrontmatterField(raw, 0)).toBe(raw);
+    }
   });
 });

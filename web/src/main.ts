@@ -66,6 +66,7 @@ function buildShell(root: HTMLElement) {
       <main class="mde-main">
         <div class="mde-message-state" id="mde-loading-state">${text.loadingFile}</div>
         <div class="mde-editor-host" id="mde-wysiwyg-host" hidden>
+          <div class="mde-frontmatter-host" id="mde-frontmatter-host" hidden></div>
           <div class="mde-crepe-root" id="mde-crepe-root"></div>
         </div>
         <div class="mde-source-host" id="mde-source-host" hidden>
@@ -94,6 +95,7 @@ function buildShell(root: HTMLElement) {
     ignoreBtn: root.querySelector<HTMLButtonElement>('#mde-ignore-btn')!,
     loadingEl: root.querySelector<HTMLDivElement>('#mde-loading-state')!,
     wysiwygHost: root.querySelector<HTMLDivElement>('#mde-wysiwyg-host')!,
+    frontmatterHost: root.querySelector<HTMLDivElement>('#mde-frontmatter-host')!,
     crepeRoot: root.querySelector<HTMLDivElement>('#mde-crepe-root')!,
     sourceHost: root.querySelector<HTMLDivElement>('#mde-source-host')!,
     sourceEditorHost: root.querySelector<HTMLDivElement>('#mde-source-editor')!,
@@ -357,6 +359,7 @@ async function bootstrap(): Promise<void> {
 
   editor = new MarkdownEditorController({
     wysiwygHost: ui.wysiwygHost,
+    frontmatterHost: ui.frontmatterHost,
     crepeRoot: ui.crepeRoot,
     sourceHost: ui.sourceHost,
     sourceEditorHost: ui.sourceEditorHost,

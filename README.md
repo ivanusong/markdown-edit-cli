@@ -10,7 +10,7 @@ A minimal, single-binary CLI & Neovim plugin that opens any local or remote Mark
 - **English and Simplified Chinese**: The editor uses Simplified Chinese when the browser’s primary language is Chinese and English otherwise.
 - **Notion-like WYSIWYG + CodeMirror 6 source mode**: Clean typography, light/dark themes, line numbers, Markdown syntax highlighting, and toggleable line wrapping.
 - **Bidirectional real-time sync**: Debounced auto-save + `Ctrl/Cmd+S` save back to disk; external edits (e.g. from Neovim) stream to the browser over WebSocket with conflict protection.
-- **Lossless YAML frontmatter protection**: Preserves original frontmatter bytes, indentation, and comments without cluttering the WYSIWYG canvas (editable in source mode).
+- **Visual YAML frontmatter editor**: Documents with existing frontmatter show a default-collapsed Notion-style properties panel (text, tags, dates, booleans) with undoable deletes and a one-click raw YAML fallback; untouched frontmatter bytes, comments, and field order are preserved exactly.
 - **Drag-and-drop & paste uploads**: Drop or paste images (`![alt](path)`) or any other attachments (`[name](path)`) directly into the editor; files are saved alongside the document (or a custom `assets_dir`) with automatic deduplication.
 - **Rex-native remote workflow**: Automatically detects Rex terminals (`$REX_BLOCK` / `BROWSER=rex-open`), opens via `rex open`, and cleans up forwarded ports on exit.
 - **Auto-exit on tab close**: Gracefully exits after the last browser tab closes (configurable grace period) so shell history stays clean.
