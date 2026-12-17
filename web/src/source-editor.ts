@@ -2,8 +2,12 @@ import { text } from './i18n.ts';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { yamlFrontmatter } from '@codemirror/lang-yaml';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { Compartment, EditorState, Transaction } from '@codemirror/state';
+import {
+  HighlightStyle,
+  syntaxHighlighting,
+  type LanguageDescription,
+} from '@codemirror/language';
+import { Compartment, EditorState, Transaction, type Extension } from '@codemirror/state';
 import {
   EditorView,
   highlightActiveLine,
@@ -21,7 +25,7 @@ export interface SourceSelectionSnapshot {
 }
 
 // Use CSS variables so light/dark theme switches apply immediately without recreating the editor.
-const markdownHighlightStyle = HighlightStyle.define([
+const sourceHighlightStyle = HighlightStyle.define([
   {
     tag: [
       tags.heading,
@@ -126,6 +130,13 @@ const markdownHighlightStyle = HighlightStyle.define([
     tag: [tags.separator, tags.squareBracket, tags.brace],
     color: 'var(--cm-md-marker)',
   },
+  { tag: [tags.modifier, tags.namespace, tags.tagName], color: 'var(--cm-yaml-keyword)' },
+  { tag: [tags.character, tags.attributeValue], color: 'var(--cm-yaml-string)' },
+  { tag: [tags.regexp, tags.escape], color: 'var(--cm-yaml-anchor)' },
+  { tag: tags.attributeName, color: 'var(--cm-yaml-key)' },
+  { tag: [tags.function(tags.variableName), tags.macroName], color: 'var(--cm-md-heading)' },
+  { tag: tags.operator, color: 'var(--cm-md-marker)' },
+  { tag: tags.invalid, color: 'var(--status-error)' },
 ]);
 
 const sourceEditorTheme = EditorView.theme({
@@ -179,10 +190,16 @@ const sourceEditorTheme = EditorView.theme({
   },
 });
 
+function detectLineEnding(value: string): string {
+  return value.match(/\r\n?|\n/)?.[0] ?? '\n';
+}
+
 export interface SourceEditorOptions {
   parent: HTMLElement;
   initialValue: string;
   lineWrapping: boolean;
+  /** undefined keeps the original Markdown mode; null selects plain text. */
+  language?: LanguageDescription | null;
   /** Called on user edits only; no document text is built, callers read getValue() when needed. */
   onUserChange: () => void;
 }
@@ -190,24 +207,34 @@ export interface SourceEditorOptions {
 export class SourceEditorController {
   private readonly view: EditorView;
   private readonly wrapCompartment = new Compartment();
+  private readonly languageCompartment = new Compartment();
   private readonly onUserChange: () => void;
   private suppressChange = false;
+  private lineEnding: string;
+  private languageRequestId = 0;
+  private destroyed = false;
 
   constructor(options: SourceEditorOptions) {
     this.onUserChange = options.onUserChange;
+    this.lineEnding = detectLineEnding(options.initialValue);
+    const useMarkdown = options.language === undefined;
 
     const state = EditorState.create({
+      // CodeMirror stores lines internally without terminators; getValue() restores
+      // the source file's line ending.
       doc: options.initialValue,
       extensions: [
-        EditorView.contentAttributes.of({ 'aria-label': text.sourceTitle }),
+        EditorView.contentAttributes.of({ 'aria-label': useMarkdown ? text.sourceTitle : text.fileSource }),
         lineNumbers(),
         highlightActiveLine(),
         highlightActiveLineGutter(),
         history(),
         keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
-        yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }),
-        syntaxHighlighting(markdownHighlightStyle),
-        placeholder(text.sourcePlaceholder),
+        this.languageCompartment.of(useMarkdown
+          ? yamlFrontmatter({ content: markdown({ base: markdownLanguage }) })
+          : []),
+        syntaxHighlighting(sourceHighlightStyle),
+        useMarkdown ? placeholder(text.sourcePlaceholder) : [],
         this.wrapCompartment.of(options.lineWrapping ? EditorView.lineWrapping : []),
         sourceEditorTheme,
         EditorView.updateListener.of((update) => {
@@ -221,14 +248,33 @@ export class SourceEditorController {
       state,
       parent: options.parent,
     });
+
+    if (options.language) {
+      void this.setLanguage(options.language);
+    }
+  }
+
+  async setLanguage(language: LanguageDescription | null): Promise<void> {
+    const requestId = ++this.languageRequestId;
+    let extension: Extension = [];
+    if (language) {
+      try {
+        extension = await language.load();
+      } catch (error) {
+        console.warn('Could not load language', language.name, error);
+      }
+    }
+    if (this.destroyed || requestId !== this.languageRequestId) return;
+    this.view.dispatch({ effects: this.languageCompartment.reconfigure(extension) });
   }
 
   getValue(): string {
-    return this.view.state.doc.toString();
+    return this.view.state.doc.sliceString(0, undefined, this.lineEnding);
   }
 
   setValue(text: string): void {
     if (text === this.getValue()) return;
+    this.lineEnding = detectLineEnding(text);
     this.suppressChange = true;
     try {
       this.view.dispatch({
@@ -285,6 +331,7 @@ export class SourceEditorController {
   }
 
   destroy(): void {
+    this.destroyed = true;
     this.view.destroy();
   }
 }

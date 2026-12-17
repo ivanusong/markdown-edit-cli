@@ -13,6 +13,8 @@ mde README.md
 
 整个编辑器只有一个可执行文件（Linux x86_64 约 **4 MiB**），也可从 [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) 下载后放入 `PATH`。
 
+用 `mde compose.yaml` 或 `mde index.js` 打开 UTF-8 文本文件，直接进入源码模式。点击语言名称可搜索全部内置的 CodeMirror 语言，或选择纯文本。未识别的文件默认按纯文本打开。JSONC 借用 JSON 高亮，Fish 借用 Shell 高亮。代码和配置文件也会自动保存。
+
 ## 弱网下，重开也快
 
 `mde` 按固定顺序选取空闲端口。浏览器地址保持不变时，重开就能复用缓存，省去约 **545 KB** 的脚本和样式下载。

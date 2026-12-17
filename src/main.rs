@@ -26,9 +26,9 @@ const VERSION: &str = match option_env!("MDE_VERSION") {
 };
 
 #[derive(Parser, Debug)]
-#[command(name = "mde", version = VERSION, about = "Single-binary live Markdown editor")]
+#[command(name = "mde", version = VERSION, about = "Live editor for Markdown, code and configuration files")]
 struct Cli {
-    /// Markdown file path to edit
+    /// UTF-8 text file path to edit
     file: PathBuf,
 
     /// Path to config TOML file (defaults to $XDG_CONFIG_HOME/mde/config.toml or ~/.config/mde/config.toml)

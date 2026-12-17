@@ -13,7 +13,8 @@ import {
   type FilePayload,
 } from './api.ts';
 import { isTouchDevice } from './editor-preferences.ts';
-import { MarkdownEditorController, type EditorMode } from './editor.ts';
+import { isMarkdown } from './languages.ts';
+import type { MarkdownEditorController, EditorMode } from './editor.ts';
 import {
   applyTheme,
   getInitialTheme,
@@ -49,7 +50,7 @@ function buildShell(root: HTMLElement) {
             aria-live="polite" aria-keyshortcuts="Control+s Meta+s" disabled hidden></button>
         </div>
         <div class="mde-topbar-right">
-          <button type="button" class="mde-btn mde-btn-icon" id="mde-mode-btn"
+          <button type="button" class="mde-btn mde-btn-icon" id="mde-mode-btn" hidden
             aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
           >${SOURCE_ICON}</button>
           <button type="button" class="mde-btn mde-btn-icon" id="mde-theme-btn"></button>
@@ -221,7 +222,9 @@ async function bootstrap(): Promise<void> {
   let saveStatus: SaveStatus = 'saved';
   let saveTimer: number | null = null;
   let pendingExternal: FilePayload | null = null;
-  let editor: MarkdownEditorController | null = null;
+  let editor: Pick<MarkdownEditorController,
+    'getContent' | 'applyExternalContent' | 'scrollToCursor' | 'prepareForPrint' |
+    'isSourceLineWrapping' | 'setSourceLineWrapping'> | null = null;
   let disconnectSocket: (() => void) | null = null;
 
   const hasUnsavedChanges = () =>
@@ -362,50 +365,60 @@ async function bootstrap(): Promise<void> {
     if (!composing) scheduleAutoSave();
   };
 
-  editor = new MarkdownEditorController({
-    wysiwygHost: ui.wysiwygHost,
-    frontmatterHost: ui.frontmatterHost,
-    crepeRoot: ui.crepeRoot,
-    sourceHost: ui.sourceHost,
-    sourceEditorHost: ui.sourceEditorHost,
-    initialContent: initialFile.content,
-    onUserChange: handleUserChange,
-  });
+  if (isMarkdown(initialFile.filename)) {
+    const { MarkdownEditorController } = await import('./editor.ts');
+    const markdown = new MarkdownEditorController({
+      wysiwygHost: ui.wysiwygHost,
+      frontmatterHost: ui.frontmatterHost,
+      crepeRoot: ui.crepeRoot,
+      sourceHost: ui.sourceHost,
+      sourceEditorHost: ui.sourceEditorHost,
+      initialContent: initialFile.content,
+      onUserChange: handleUserChange,
+    });
+
+    await markdown.mount();
+    editor = markdown;
+    ui.wysiwygHost.hidden = false;
+    ui.modeBtn.hidden = false;
+
+    // Mode toggle: WYSIWYG <-> Source
+    const renderModeButton = (mode: EditorMode) => {
+      ui.modeBtn.setAttribute('aria-pressed', String(mode === 'source'));
+      ui.modeBtn.title = mode === 'wysiwyg' ? text.source : text.visual;
+    };
+    renderModeButton('wysiwyg');
+
+    ui.modeBtn.addEventListener('click', () => {
+      if (ui.modeBtn.disabled) return;
+      const nextMode: EditorMode = markdown.getMode() === 'wysiwyg' ? 'source' : 'wysiwyg';
+      ui.modeBtn.disabled = true;
+      void markdown
+        .setMode(nextMode)
+        .then(() => {
+          renderModeButton(markdown.getMode());
+        })
+        .catch((err) => {
+          console.error('Failed to switch editor mode:', err);
+          ui.modeBtn.title = text.sourceLoadFailed;
+        })
+        .finally(() => {
+          ui.modeBtn.disabled = false;
+        });
+    });
+  } else {
+    const { mountSourceFile } = await import('./source-file.ts');
+    ui.sourceHost.hidden = false;
+    editor = mountSourceFile(ui.sourceHost, initialFile.filename, initialFile.content, handleUserChange);
+  }
 
   ui.sourceWrapCheckbox.checked = editor.isSourceLineWrapping();
   ui.sourceWrapCheckbox.addEventListener('change', () => {
     editor?.setSourceLineWrapping(ui.sourceWrapCheckbox.checked);
   });
 
-  await editor.mount();
   ui.loadingEl.hidden = true;
-  ui.wysiwygHost.hidden = false;
   setSaveStatus('saved');
-
-  // Mode toggle: WYSIWYG <-> Source
-  const renderModeButton = (mode: EditorMode) => {
-    ui.modeBtn.setAttribute('aria-pressed', String(mode === 'source'));
-    ui.modeBtn.title = mode === 'wysiwyg' ? text.source : text.visual;
-  };
-  renderModeButton('wysiwyg');
-
-  ui.modeBtn.addEventListener('click', () => {
-    if (!editor || ui.modeBtn.disabled) return;
-    const nextMode: EditorMode = editor.getMode() === 'wysiwyg' ? 'source' : 'wysiwyg';
-    ui.modeBtn.disabled = true;
-    void editor
-      .setMode(nextMode)
-      .then(() => {
-        if (editor) renderModeButton(editor.getMode());
-      })
-      .catch((err) => {
-        console.error('Failed to switch editor mode:', err);
-        ui.modeBtn.title = text.sourceLoadFailed;
-      })
-      .finally(() => {
-        ui.modeBtn.disabled = false;
-      });
-  });
 
   // Manual save button & Ctrl/Cmd+S shortcut
   ui.saveBtn.addEventListener('click', () => {

@@ -13,6 +13,8 @@ Run the same command locally or in a remote [Rex](https://www.superlogical.com/r
 
 The editor ships as one binary (about **4 MiB** on Linux x86_64). You can also download it from [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) and put it on your `PATH`.
 
+Open a UTF-8 text file such as `mde compose.yaml` or `mde index.js` to edit source directly. Click the language name to search all bundled CodeMirror languages or choose plain text. Unknown files open as plain text. JSONC uses JSON highlighting and Fish uses Shell highlighting. Autosave applies to code and configuration files too.
+
 ## Reopening on a slow connection
 
 `mde` tries ports in a fixed order. When the browser address stays the same, cached scripts and styles save about **545 KB** on the next visit.
