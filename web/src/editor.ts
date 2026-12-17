@@ -109,6 +109,8 @@ export class MarkdownEditorController {
   private lastUserEditAt = 0;
   private lastHistoryState: HistoryState = { canUndo: false, canRedo: false };
   private fmState: FrontmatterParts;
+  /** Serialized body cache; any doc change invalidates it, so frontmatter-only edits stay cheap. */
+  private bodyMarkdownCache: string | null = null;
   private readonly wysiwygHost: HTMLElement;
   private readonly sourceHost: HTMLElement;
   private readonly sourceEditorHost: HTMLElement;
@@ -177,6 +179,7 @@ export class MarkdownEditorController {
     this.crepe.on((listener) => {
       // Mark edits before a mode switch or socket update can race the debounced listener.
       listener.stateUpdated((_ctx, state, prev) => {
+        if (state.doc !== prev.doc) this.bodyMarkdownCache = null;
         if (this.mode === 'wysiwyg') {
           this.emitHistoryState({
             canUndo: undoDepth(state) > 0,
@@ -454,7 +457,12 @@ export class MarkdownEditorController {
   getContent(): string {
     return this.mode === 'source' && this.sourceEditor
       ? applyDocumentFormat(this.sourceEditor.getValue(), this.fmState)
-      : joinFrontmatter(this.fmState, this.crepe.getMarkdown());
+      : joinFrontmatter(this.fmState, this.getBodyMarkdown());
+  }
+
+  /** Full-body serialization blocks the UI on large docs; reuse it while the doc is unchanged. */
+  private getBodyMarkdown(): string {
+    return (this.bodyMarkdownCache ??= this.crepe.getMarkdown());
   }
 
   async setMode(nextMode: EditorMode): Promise<void> {
@@ -462,7 +470,7 @@ export class MarkdownEditorController {
 
     if (nextMode === 'source') {
       const sourceEditor = await this.ensureSourceEditor();
-      const fullContent = joinFrontmatterCanonical(this.fmState, this.crepe.getMarkdown());
+      const fullContent = joinFrontmatterCanonical(this.fmState, this.getBodyMarkdown());
       sourceEditor.setValue(fullContent);
       this.frontmatterPanel.dismissTransient();
       this.wysiwygHost.hidden = true;

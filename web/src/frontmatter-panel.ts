@@ -322,6 +322,8 @@ export class FrontmatterPanel {
   private toastHideTimer: number | null = null;
   private undoSnapshot: string | null = null;
   private readonly leaveTimers = new Set<number>();
+  private promotedBody: HTMLElement | null = null;
+  private toastDelayTimer: number | null = null;
 
   constructor(options: FrontmatterPanelOptions) {
     this.host = options.host;
@@ -1113,14 +1115,41 @@ export class FrontmatterPanel {
     }
 
     if (shell) {
+      // The collapse animates layout; promote the editor body so each frame is a
+      // compositor move instead of repainting the whole document below the panel.
+      this.promoteBody();
       shell.classList.add('is-leaving');
       const timer = window.setTimeout(() => {
         this.leaveTimers.delete(timer);
         shell.remove();
+        if (!this.fieldsEl.querySelector('.wedit-fm-row-shell.is-leaving')) this.demoteBody();
       }, 210);
       this.leaveTimers.add(timer);
     }
-    this.showUndoToast(field.key, beforeRaw);
+    this.scheduleUndoToast(field.key, beforeRaw);
+  }
+
+  private promoteBody(): void {
+    const body = this.host.nextElementSibling;
+    if (!(body instanceof HTMLElement)) return;
+    body.style.willChange = 'transform';
+    this.promotedBody = body;
+  }
+
+  private demoteBody(): void {
+    if (!this.promotedBody) return;
+    this.promotedBody.style.willChange = '';
+    this.promotedBody = null;
+  }
+
+  /** Show the undo toast only after the collapse finishes: its backdrop blur would
+   *  otherwise re-render every frame while the content behind it is still moving. */
+  private scheduleUndoToast(key: string, beforeRaw: string): void {
+    this.undoSnapshot = beforeRaw;
+    this.toastDelayTimer = window.setTimeout(() => {
+      this.toastDelayTimer = null;
+      this.showUndoToast(key, beforeRaw);
+    }, 210);
   }
 
   private showUndoToast(key: string, beforeRaw: string): void {
@@ -1168,6 +1197,10 @@ export class FrontmatterPanel {
   }
 
   private clearToast(): void {
+    if (this.toastDelayTimer !== null) {
+      window.clearTimeout(this.toastDelayTimer);
+      this.toastDelayTimer = null;
+    }
     if (this.toastTimer !== null) {
       window.clearTimeout(this.toastTimer);
       this.toastTimer = null;
@@ -1202,6 +1235,7 @@ export class FrontmatterPanel {
   private clearLeaveTimers(): void {
     for (const timer of this.leaveTimers) window.clearTimeout(timer);
     this.leaveTimers.clear();
+    this.demoteBody();
   }
 
   // ---- YAML raw fallback view ------------------------------------------------
