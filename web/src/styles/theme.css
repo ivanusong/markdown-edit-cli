@@ -23,10 +23,21 @@ html[data-theme='light'] {
   --status-saved: #16a34a;
   --status-saving: #2563eb;
   --status-error: #dc2626;
+  --status-disconnected-bg: rgba(180, 84, 74, 0.1);
+  --status-disconnected-border: rgba(180, 84, 74, 0.22);
+  --status-disconnected-text: #a63d34;
 
   --banner-bg: #fffbeb;
   --banner-border: #fde68a;
   --banner-text: #92400e;
+  --banner-neutral-bg: #f6f5f2;
+  --banner-neutral-border: rgba(55, 53, 47, 0.1);
+  --banner-neutral-text: #5a5852;
+  --banner-danger-bg: #fdf2f2;
+  --banner-danger-border: #f3c8c8;
+  --banner-danger-text: #9b2c2c;
+  --banner-danger-btn-bg: #ffffff;
+  --banner-danger-btn-hover: #fae6e6;
 
   --source-gutter-bg: rgba(55, 53, 47, 0.035);
   --source-active-line: rgba(55, 53, 47, 0.045);
@@ -118,10 +129,21 @@ html[data-theme='dark'] {
   --status-saved: #22c55e;
   --status-saving: #60a5fa;
   --status-error: #f87171;
+  --status-disconnected-bg: rgba(248, 113, 113, 0.12);
+  --status-disconnected-border: rgba(248, 113, 113, 0.24);
+  --status-disconnected-text: #fca5a5;
 
   --banner-bg: #2a2112;
   --banner-border: #5c4417;
   --banner-text: #fcd34d;
+  --banner-neutral-bg: #222222;
+  --banner-neutral-border: rgba(255, 255, 255, 0.1);
+  --banner-neutral-text: rgba(255, 255, 255, 0.72);
+  --banner-danger-bg: #2a1919;
+  --banner-danger-border: #5c2a2a;
+  --banner-danger-text: #fca5a5;
+  --banner-danger-btn-bg: rgba(255, 255, 255, 0.06);
+  --banner-danger-btn-hover: rgba(248, 113, 113, 0.16);
 
   --source-gutter-bg: rgba(255, 255, 255, 0.025);
   --source-active-line: rgba(255, 255, 255, 0.045);
@@ -372,17 +394,52 @@ body {
   line-height: 1.3;
 }
 
+.wedit-topbar .wedit-status[data-state='disconnected'] {
+  height: 24px;
+  padding: 0 9px;
+  gap: 5px;
+  border: 1px solid var(--status-disconnected-border);
+  border-radius: 999px;
+  background: var(--status-disconnected-bg);
+  color: var(--status-disconnected-text);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.wedit-topbar .wedit-status[data-state='disconnected'] svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .wedit-status[data-state='saving'] svg {
     animation: wedit-spin 0.9s linear infinite;
   }
 
+  .wedit-disconnect-banner:not([hidden]) {
+    animation: wedit-banner-in 0.16s ease-out;
+  }
+
   @keyframes wedit-spin {
     to { transform: rotate(360deg); }
   }
+
+  @keyframes wedit-banner-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
 }
 
-/* External change banner */
+/* External change & disconnect banners */
 .wedit-banner {
   position: sticky;
   top: calc(var(--header-height) + env(safe-area-inset-top, 0px));
@@ -396,11 +453,47 @@ body {
   background: var(--banner-bg);
   border-bottom: 1px solid var(--banner-border);
   color: var(--banner-text);
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
 .wedit-banner[hidden] {
   display: none;
+}
+
+.wedit-banner-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wedit-banner-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.wedit-banner-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.wedit-banner-text {
+  min-width: 0;
+}
+
+.wedit-disconnect-banner[data-tone='neutral'] {
+  background: var(--banner-neutral-bg);
+  border-bottom-color: var(--banner-neutral-border);
+  color: var(--banner-neutral-text);
+}
+
+.wedit-disconnect-banner[data-tone='danger'] {
+  background: var(--banner-danger-bg);
+  border-bottom-color: var(--banner-danger-border);
+  color: var(--banner-danger-text);
 }
 
 .wedit-banner-actions {
@@ -411,10 +504,27 @@ body {
 }
 
 .wedit-banner .wedit-btn {
-  height: 24px;
-  padding: 0 9px;
+  height: 26px;
+  padding: 0 10px;
   border-color: var(--banner-border);
   color: var(--banner-text);
+}
+
+.wedit-disconnect-banner[data-tone='danger'] .wedit-banner-copy-btn {
+  background: var(--banner-danger-btn-bg);
+  border-color: var(--banner-danger-border);
+  color: var(--banner-danger-text);
+}
+
+.wedit-banner-copy-btn svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.wedit-banner-copy-btn[data-copy-state='copied'] {
+  color: var(--status-saved);
+  border-color: color-mix(in srgb, var(--status-saved) 42%, transparent);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -426,6 +536,17 @@ body {
 
   .wedit-banner .wedit-btn:hover {
     background: rgba(128, 128, 128, 0.12);
+  }
+
+  .wedit-disconnect-banner[data-tone='danger'] .wedit-banner-copy-btn:hover {
+    background: var(--banner-danger-btn-hover);
+    border-color: var(--banner-danger-border);
+    color: var(--banner-danger-text);
+  }
+
+  .wedit-disconnect-banner[data-tone='danger'] .wedit-banner-copy-btn[data-copy-state='copied']:hover {
+    color: var(--status-saved);
+    border-color: color-mix(in srgb, var(--status-saved) 42%, transparent);
   }
 }
 
@@ -812,6 +933,11 @@ body {
     max-width: 34vw;
   }
 
+  .wedit-banner {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
   .wedit-editor-host .milkdown .ProseMirror {
     overflow-wrap: anywhere;
   }
@@ -850,6 +976,12 @@ body {
 
   .wedit-topbar .wedit-btn { height: 40px; }
   .wedit-topbar .wedit-btn-icon { width: 40px; }
+  .wedit-topbar .wedit-status[data-state='disconnected'] { height: 28px; }
+
+  .wedit-banner {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
 
   .wedit-banner .wedit-btn {
     height: 32px;

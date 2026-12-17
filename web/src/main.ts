@@ -12,6 +12,7 @@ import {
   setSessionId,
   type FilePayload,
 } from './api.ts';
+import { copyText } from './clipboard.ts';
 import { isTouchDevice, shouldAutoSave } from './editor-preferences.ts';
 import { isMarkdown } from './languages.ts';
 import type { MarkdownEditorController, EditorMode } from './editor.ts';
@@ -29,6 +30,7 @@ type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error';
 
 const AUTO_SAVE_DELAY_MS = 800;
 const DIRTY_CHECK_DELAY_MS = 300;
+const COPY_FEEDBACK_MS = 1800;
 
 const icon = (path: string) =>
   `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
@@ -39,6 +41,8 @@ const AUTO_ICON = icon('M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5
 const SOURCE_ICON = icon('m7 7-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16');
 const UNDO_ICON = icon('M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11');
 const REDO_ICON = icon('m15 14 5-5-5-5 M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13');
+const DISCONNECTED_ICON = icon('M19 5l3-3 M2 22l3-3 M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z M7.5 13.5 10 11 M10.5 16.5 13 14 M12 6l6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z');
+const COPY_ICON = icon('M8 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z M4 16H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v1');
 const SAVE_ICONS = {
   saved: icon('m5 12 4 4L19 6'),
   dirty: icon('M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M7 3v6h9V3 M7 21v-7h10v7'),
@@ -82,6 +86,16 @@ function buildShell(root: HTMLElement) {
         </div>
       </div>
 
+      <div class="wedit-banner wedit-disconnect-banner" id="wedit-disconnect-banner" role="status" hidden>
+        <div class="wedit-banner-content">
+          <span class="wedit-banner-icon" id="wedit-disconnect-icon" aria-hidden="true"></span>
+          <span class="wedit-banner-text" id="wedit-disconnect-text"></span>
+        </div>
+        <div class="wedit-banner-actions">
+          <button type="button" class="wedit-btn wedit-banner-copy-btn" id="wedit-copy-content-btn" hidden></button>
+        </div>
+      </div>
+
       <main class="wedit-main">
         <div class="wedit-message-state" id="wedit-loading-state">${text.loadingFile}</div>
         <div class="wedit-editor-host" id="wedit-wysiwyg-host" hidden>
@@ -107,6 +121,10 @@ function buildShell(root: HTMLElement) {
     bannerEl: root.querySelector<HTMLDivElement>('#wedit-conflict-banner')!,
     reloadBtn: root.querySelector<HTMLButtonElement>('#wedit-reload-btn')!,
     ignoreBtn: root.querySelector<HTMLButtonElement>('#wedit-ignore-btn')!,
+    disconnectBanner: root.querySelector<HTMLDivElement>('#wedit-disconnect-banner')!,
+    disconnectIcon: root.querySelector<HTMLSpanElement>('#wedit-disconnect-icon')!,
+    disconnectText: root.querySelector<HTMLSpanElement>('#wedit-disconnect-text')!,
+    copyContentBtn: root.querySelector<HTMLButtonElement>('#wedit-copy-content-btn')!,
     loadingEl: root.querySelector<HTMLDivElement>('#wedit-loading-state')!,
     wysiwygHost: root.querySelector<HTMLDivElement>('#wedit-wysiwyg-host')!,
     frontmatterHost: root.querySelector<HTMLDivElement>('#wedit-frontmatter-host')!,
@@ -260,9 +278,33 @@ async function bootstrap(): Promise<void> {
     'applyExternalContent' | 'scrollToCursor' | 'prepareForPrint' |
     'isSourceLineWrapping' | 'setSourceLineWrapping' | 'getHistoryState' | 'undo' | 'redo'> | null = null;
   let disconnectSocket: (() => void) | null = null;
+  let copyFeedbackTimer: number | null = null;
 
   const hasUnsavedChanges = () =>
     !!pendingExternal || isDirty || savingContent !== null || saveStatus === 'error';
+
+  const resetCopyButton = () => {
+    if (copyFeedbackTimer !== null) {
+      window.clearTimeout(copyFeedbackTimer);
+      copyFeedbackTimer = null;
+    }
+    delete ui.copyContentBtn.dataset.copyState;
+    ui.copyContentBtn.innerHTML = COPY_ICON + text.copyContent;
+  };
+
+  const renderDisconnectBanner = (unsaved: boolean) => {
+    ui.disconnectBanner.dataset.tone = unsaved ? 'danger' : 'neutral';
+    ui.disconnectBanner.setAttribute('role', unsaved ? 'alert' : 'status');
+    ui.disconnectIcon.innerHTML = unsaved ? SAVE_ICONS.error : DISCONNECTED_ICON;
+    ui.disconnectText.textContent = unsaved ? text.disconnectedUnsaved : text.disconnectedSaved;
+    if (unsaved) {
+      if (ui.copyContentBtn.hidden) resetCopyButton();
+      ui.copyContentBtn.hidden = false;
+    } else {
+      ui.copyContentBtn.hidden = true;
+    }
+    ui.disconnectBanner.hidden = false;
+  };
 
   const stopForDisconnect = (allowAutoClose: boolean) => {
     if (stopped) return;
@@ -271,14 +313,17 @@ async function bootstrap(): Promise<void> {
     clearSaveTimer();
     disconnectSocket?.();
     disconnectSocket = null;
+    ui.bannerEl.hidden = true;
     document.title = `[${text.stopped}] ${initialFile.filename} - wedit`;
-    ui.saveBtn.textContent = text.disconnected;
-    ui.saveBtn.title = text.disconnected;
-    ui.saveBtn.dataset.state = 'error';
+    ui.saveBtn.hidden = false;
+    ui.saveBtn.dataset.state = 'disconnected';
     ui.saveBtn.disabled = true;
-    if (hasUnsavedChanges()) {
-      ui.saveBtn.textContent = text.copyChanges;
-    } else if (allowAutoClose) {
+    ui.saveBtn.innerHTML = DISCONNECTED_ICON + text.disconnected;
+    ui.saveBtn.title = text.disconnectedTitle;
+
+    const unsaved = hasUnsavedChanges();
+    renderDisconnectBanner(unsaved);
+    if (!unsaved && allowAutoClose) {
       // Attempt to close the tab (browsers may block this for non-script-opened tabs).
       window.close();
     }
@@ -432,6 +477,10 @@ async function bootstrap(): Promise<void> {
 
   const handleUserChange = () => {
     isDirty = true;
+    if (stopped) {
+      renderDisconnectBanner(true);
+      return;
+    }
     if (saveStatus !== 'dirty') setSaveStatus('dirty');
     if (!composing) scheduleAfterEdit();
   };
@@ -550,6 +599,20 @@ async function bootstrap(): Promise<void> {
   });
 
   // Conflict banner actions
+  ui.copyContentBtn.addEventListener('click', () => {
+    const content = editor ? editor.getContent() : lastSavedContent;
+    void copyText(content).then((copied) => {
+      if (copyFeedbackTimer !== null) window.clearTimeout(copyFeedbackTimer);
+      ui.copyContentBtn.dataset.copyState = copied ? 'copied' : 'error';
+      ui.copyContentBtn.innerHTML = (copied ? SAVE_ICONS.saved : SAVE_ICONS.error)
+        + (copied ? text.copied : text.copyFailed);
+      copyFeedbackTimer = window.setTimeout(() => {
+        copyFeedbackTimer = null;
+        resetCopyButton();
+      }, COPY_FEEDBACK_MS);
+    });
+  });
+
   ui.reloadBtn.addEventListener('click', () => {
     if (!editor || !pendingExternal || savingContent !== null) return;
     clearSaveTimer();
