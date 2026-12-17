@@ -1,4 +1,5 @@
 mod config;
+mod network;
 mod opener;
 mod server;
 mod theme;
@@ -38,7 +39,7 @@ struct Cli {
     #[arg(long)]
     port: Option<u16>,
 
-    /// Host address to bind
+    /// Bind only this host, disabling automatic Tailscale/LAN access
     #[arg(long)]
     host: Option<String>,
 
@@ -347,8 +348,35 @@ async fn main() {
 
     let use_rex = resolve_rex_mode(cfg.rex);
 
+    let remote = !use_rex && network::remote_session();
+    let mut extra = None;
+    if !use_rex && cli.host.is_none() && file_cfg.host.is_none() {
+        let (tailscale, lan) = network::access(&file_cfg, remote);
+        if let Some((label, ip)) = network::candidate(tailscale, lan).await {
+            let bound = match TcpListener::bind((ip, actual_port)).await {
+                Err(e)
+                    if cfg.port.unwrap_or(0) == 0 && e.kind() == std::io::ErrorKind::AddrInUse =>
+                {
+                    bind_listener(&ip.to_string(), None).await
+                }
+                result => result,
+            };
+            match bound {
+                Ok(socket) => extra = Some((label, socket)),
+                Err(err) => {
+                    warn!(%ip, port = actual_port, error = %err, "network listener unavailable")
+                }
+            }
+        }
+    }
+
     println!("{filename}  →  {url}");
-    let opened_rex_port = if cfg.open {
+    if let Some((label, socket)) = &extra {
+        let addr = socket.local_addr().expect("bound network listener");
+        println!("{label}  →  http://{addr}");
+        info!(%label, bind = %addr, "network listener ready");
+    }
+    let opened_rex_port = if cfg.open && !remote {
         open_browser(&url, actual_port, use_rex)
     } else {
         None
@@ -365,10 +393,24 @@ async fn main() {
     let unconfirmed_close = state.unconfirmed_close.clone();
     let active_clients = state.active_ws_clients.clone();
     let app = router(state.clone());
-    if let Err(err) = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal(state, opened_rex_port))
-        .await
-    {
+    let mut shutdown = state.shutdown_tx.subscribe();
+    let network_app = app.clone();
+    let network_server = async move {
+        if let Some((_, socket)) = extra {
+            axum::serve(socket, network_app)
+                .with_graceful_shutdown(async move {
+                    let _ = shutdown.wait_for(|stopped| *stopped).await;
+                })
+                .await?;
+        }
+        Ok::<_, std::io::Error>(())
+    };
+    let local_server =
+        axum::serve(listener, app).with_graceful_shutdown(shutdown_signal(state, opened_rex_port));
+    if let Err(err) = tokio::try_join!(
+        std::future::IntoFuture::into_future(local_server),
+        network_server
+    ) {
         error!(error = %err, "HTTP server exited with error");
     }
 

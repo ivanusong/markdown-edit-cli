@@ -11,9 +11,20 @@ pub const DEFAULT_PORT_END: u16 = 4199;
 /// Fixed fallback used when `close_grace_ms` is unset and no ping/pong RTT sample exists yet.
 pub const DEFAULT_CLOSE_GRACE_MS: u64 = 500;
 
+#[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum TailscaleMode {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
 #[derive(Debug, Default, Clone, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct FileConfig {
+    pub tailscale: TailscaleMode,
+    pub lan: Option<bool>,
     pub host: Option<String>,
     pub port: Option<u16>,
     pub open: Option<bool>,
@@ -384,6 +395,7 @@ mod tests {
             theme: Some("  https://example.com/theme.css  ".to_string()),
             custom_css: None,
             close_grace_ms: Some(0),
+            ..Default::default()
         };
         let from_file = merge_config(&empty_cli, &file).unwrap();
         assert_eq!(
@@ -432,6 +444,7 @@ mod tests {
             theme: Some("https://example.com/theme.css".to_string()),
             custom_css: None,
             close_grace_ms: Some(250),
+            ..Default::default()
         };
         let from_cli = merge_config(&cli, &file_for_override).unwrap();
         assert_eq!(

@@ -48,6 +48,10 @@ mde draft.md --keep-alive           # Keep running after the last tab closes
 
 By default, `mde` listens on `127.0.0.1` using the first free port from `4101` through `4199`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `mde --help` for all options.
 
+In SSH and headless Linux sessions outside Rex, click the URL printed in the terminal. Alongside localhost, `mde` listens on one additional IPv4 address. It tries Tailscale first (`tailscale ip -4`), then the private SSH server address or the private address used by the default route. It skips opening a browser on the server.
+
+**Anyone who can reach the port can read and edit the document and upload files.** Set `lan = false` to disable LAN fallback. An explicit `--host` or configured `host` overrides automatic listening. Use `--host 127.0.0.1` for local access only.
+
 ## Neovim
 
 Press `<leader>M` to toggle the current document. The browser follows your Neovim cursor and stops scrolling while you type in the browser. Browser saves reload the buffer if it has no unsaved changes.
@@ -86,7 +90,9 @@ text_align = "justify"       # "left" (default) or "justify"
 assets_dir = ""
 
 # Behavior
-host = "127.0.0.1"
+# host = "127.0.0.1"        # set explicitly to override automatic remote listening
+tailscale = "auto"           # "auto" | "off" | "on" ("on" also tries Tailscale on desktop)
+lan = true                   # false disables the LAN fallback
 # port = 4101  # omit to auto-pick first available in 4101–4199 (0 for random)
 open = true
 rex = "auto"                 # "auto" | "on" | "off"
