@@ -39,7 +39,7 @@ html[data-theme='light'] {
   --banner-danger-btn-bg: #ffffff;
   --banner-danger-btn-hover: #fae6e6;
 
-  --source-gutter-bg: rgba(55, 53, 47, 0.035);
+  --source-gutter-bg: color-mix(in srgb, var(--bg-surface) 96.5%, #37352f);
   --source-active-line: rgba(55, 53, 47, 0.045);
   --source-selection-bg: rgba(37, 99, 235, 0.15);
 
@@ -145,7 +145,7 @@ html[data-theme='dark'] {
   --banner-danger-btn-bg: rgba(255, 255, 255, 0.06);
   --banner-danger-btn-hover: rgba(248, 113, 113, 0.16);
 
-  --source-gutter-bg: rgba(255, 255, 255, 0.025);
+  --source-gutter-bg: color-mix(in srgb, var(--bg-surface) 97.5%, #ffffff);
   --source-active-line: rgba(255, 255, 255, 0.045);
   --source-selection-bg: rgba(96, 165, 250, 0.22);
 
