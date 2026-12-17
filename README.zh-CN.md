@@ -24,20 +24,23 @@ mde README.md
 | [Typora](https://typora.io/) | 在独立桌面应用里边写边看排版 |
 | **mde** | **从终端启动，在浏览器里编辑渲染后的文档或 Markdown 源码** |
 
-## 启动有多快？
+## 敲完命令，多久能打字？
 
-本机实测，从启动 `mde` 到完整收到 **64 KiB** 文档，100 次的中位数为 **5.69 毫秒**，第 95 百分位为 **11.57 毫秒**。计时不含浏览器启动和页面渲染。
-
-再次打开时，`mde` 按固定顺序选择空闲端口，尽量沿用上次的地址，让浏览器复用缓存的脚本和样式。
+打开一份 64 KiB 的 Markdown 文档，从启动 `mde` 到确认第一个字符出现在正文里，浏览器已运行时首次打开用时 **779 毫秒**，再次打开 **775 毫秒**。连同浏览器一起启动用时 **844 毫秒**。
 
 <details>
-<summary>测试环境与复现方法</summary>
+<summary>测试方法与复现命令</summary>
 
-Linux x86_64，Intel Xeon Gold 6133，Rust 1.100.1。预热 5 次后，每次启动新进程，保留文件系统缓存。计时从创建进程前开始，到读完本地 `/api/file` 响应为止。
+Linux x86_64 · Intel Xeon Gold 6133 · Chromium 160（无头模式）。每种场景各测 20 次，取中位数。
+
+[测试脚本](scripts/bench.py) 每次启动新的 `mde --no-open --no-rex` 进程，由 Playwright 新建标签页，等正文可见后聚焦编辑区、按下 `x`，再检查正文是否以 `xNotes` 开头。计时包含页面加载、渲染和输入验证，跳过系统默认浏览器的唤起流程。
+
+首次打开使用空缓存，再次打开沿用同一浏览器上下文和地址。包含浏览器启动的测试每次新建 Chromium 进程。测试文档含 256 个标题及带粗体、行内代码的段落。
 
 ```bash
 cargo build --release --locked --target x86_64-unknown-linux-gnu
-python3 scripts/bench.py target/x86_64-unknown-linux-gnu/release/mde
+uvx --from playwright==1.66.0 playwright install chromium --only-shell
+uv run scripts/bench.py target/x86_64-unknown-linux-gnu/release/mde
 ```
 
 </details>

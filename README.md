@@ -24,20 +24,23 @@ You can also download a binary from [Releases](https://github.com/ivanusong/mark
 | [Typora](https://typora.io/) | Edit with live formatting in a dedicated desktop app. |
 | **mde** | **Launch from the terminal and edit either the rendered document or its source in your browser.** |
 
-## How fast does it start?
+## How soon can I type?
 
-From launching `mde` to receiving a complete **64 KiB** document, 100 local runs took **5.69 ms** at the median and **11.57 ms** at the 95th percentile. This excludes browser startup and rendering.
-
-On repeat launches, `mde` tries ports in a fixed order. Returning to the same address lets your browser reuse cached scripts and styles.
+For a 64 KiB Markdown file, the median time from launching `mde` to confirming the first keystroke in the document was **779 ms** on a first visit and **775 ms** on reopening with Chromium already running. Including Chromium startup took **844 ms**.
 
 <details>
-<summary>Benchmark environment and reproduction</summary>
+<summary>Method and reproduction</summary>
 
-Linux x86_64, Intel Xeon Gold 6133, Rust 1.100.1. After five warmups, each run starts a fresh process with a warm filesystem cache. Timing begins just before process creation and ends when the local `/api/file` response has been read in full.
+Linux x86_64 · Intel Xeon Gold 6133 · Headless Chromium 160. Each figure is the median of 20 runs.
+
+The [benchmark](scripts/bench.py) starts a fresh `mde --no-open --no-rex` process each time. Playwright opens a new tab, waits for visible content, focuses the editor, presses `x`, and checks that the document starts with `xNotes`. Timing includes page loading, rendering, and input verification. Playwright bypasses the system browser launcher.
+
+First visits use an empty cache. Repeat visits reuse the same browser context and address. The browser startup test launches a fresh Chromium process each time. The document contains 256 headings and paragraphs with bold text and inline code.
 
 ```bash
 cargo build --release --locked --target x86_64-unknown-linux-gnu
-python3 scripts/bench.py target/x86_64-unknown-linux-gnu/release/mde
+uvx --from playwright==1.66.0 playwright install chromium --only-shell
+uv run scripts/bench.py target/x86_64-unknown-linux-gnu/release/mde
 ```
 
 </details>

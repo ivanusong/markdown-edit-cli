@@ -1,49 +1,79 @@
-"""Run python3 scripts/bench.py path/to/release/mde on Linux or macOS."""
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["playwright==1.66.0"]
+# ///
+"""Measure CLI launch through the first confirmed edit in a new Chromium tab."""
 
-import json
 import os
 import select
 import subprocess
 import sys
-from http.client import HTTPConnection
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
-from time import perf_counter_ns
+from time import perf_counter
+
+from playwright.sync_api import sync_playwright
 
 binary = Path(sys.argv[1]).resolve(strict=True)
-content = "# Notes\n\n- item\n" * 4096  # 64 KiB
+block = "## Notes\n\n" + "A paragraph with **bold** text and `code`. " * 5
+content = (block.ljust(254, ".") + "\n\n") * 256  # 64 KiB
 
 
-def measure(document, env):
-    start = perf_counter_ns()
+def measure(document, context=None):
+    document.write_text(content)
+    env = dict(os.environ, XDG_CONFIG_HOME=str(document.parent))
+    start = perf_counter()
     with subprocess.Popen(
         [binary, "--no-open", "--no-rex", document], env=env, stdout=subprocess.PIPE
     ) as process:
+        cold_browser = None
         try:
             if not select.select([process.stdout], [], [], 5)[0]:
                 raise TimeoutError("No URL from mde")
             url = process.stdout.readline().decode().split()[-1]
-            connection = HTTPConnection(url.removeprefix("http://"), timeout=5)
-            try:
-                connection.request("GET", "/api/file")
-                response = connection.getresponse()
-                body = response.read()
-                elapsed = perf_counter_ns() - start
-            finally:
-                connection.close()
-            if response.status != 200 or json.loads(body)["content"] != content:
-                raise ValueError("Unexpected document response")
-            return elapsed / 1_000_000
+            if context is None:
+                cold_browser = pw.chromium.launch()
+                context = cold_browser.new_context()
+            page = context.new_page()
+            page.goto(url, wait_until="commit")
+            page.wait_for_function("""() => {
+                const el = document.querySelector('.ProseMirror[contenteditable=true]');
+                if (!el?.offsetWidth || !el.textContent.startsWith('Notes')) return false;
+                el.focus();
+                getSelection().collapse(el.firstElementChild, 0);
+                return document.activeElement === el;
+            }""", timeout=10000)
+            page.keyboard.press("x")
+            if not page.evaluate("""() =>
+                document.querySelector('.ProseMirror').textContent.startsWith('xNotes')
+            """):
+                raise RuntimeError("First keystroke missing")
+            elapsed = (perf_counter() - start) * 1000
+            page.close()
+            return elapsed, url
         finally:
             process.terminate()
+            if cold_browser:
+                cold_browser.close()
 
 
-with TemporaryDirectory() as directory:
+with TemporaryDirectory() as directory, sync_playwright() as pw:
     path = Path(directory) / "notes.md"
-    path.write_text(content)
-    env = dict(os.environ, XDG_CONFIG_HOME=directory, RUST_LOG="warn")
-    samples = [measure(path, env) for _ in range(105)][5:]
-    print(f"{binary.stat().st_size:,} bytes · {len(content):,} bytes of Markdown")
-    print(f"100 starts after 5 warmups · median {median(samples):.2f} ms · "
-          f"p95 {sorted(samples)[94]:.2f} ms")
+    cold = [measure(path)[0] for _ in range(20)]
+    print(f"Browser launch included: median {median(cold):.0f} ms (n={len(cold)})", flush=True)
+    browser = pw.chromium.launch()
+    print(f"Chromium {browser.version}, {len(content)} bytes")
+    first, repeat = [], []
+    for _ in range(20):
+        context = browser.new_context()
+        a, url = measure(path, context)
+        b, next_url = measure(path, context)
+        context.close()
+        if url != next_url:
+            raise RuntimeError("Origin changed between visits")
+        first.append(a)
+        repeat.append(b)
+    browser.close()
+    for label, values in [("Fresh cache", first), ("Reopen", repeat)]:
+        print(f"{label}: median {median(values):.0f} ms (n={len(values)})")
