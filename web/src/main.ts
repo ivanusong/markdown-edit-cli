@@ -76,9 +76,9 @@ function buildShell(root: HTMLElement) {
           >${MORE_ICON}</button>
           <div class="wedit-more-group" id="wedit-more-group">
             <span id="wedit-lang-slot" hidden></span>
-            <button type="button" class="wedit-btn wedit-btn-icon wedit-wrap-btn" id="wedit-wrap-btn" hidden
-              aria-label="${text.wrap}" aria-pressed="false" title="${text.wrap}"
-            >${WRAP_ICON}<span class="wedit-menu-label">${text.wrap}</span>${CHECK_ICON}</button>
+            <button type="button" class="wedit-btn wedit-wrap-btn" id="wedit-wrap-btn" hidden
+              role="checkbox" aria-checked="false" aria-label="${text.wrap}" title="${text.wrap}"
+            ><span class="wedit-wrap-checkbox" aria-hidden="true">${CHECK_ICON}</span><span class="wedit-wrap-icon" aria-hidden="true">${WRAP_ICON}</span><span class="wedit-wrap-label">${text.wrap}</span><span class="wedit-wrap-check" aria-hidden="true">${CHECK_ICON}</span></button>
             <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-mode-btn" hidden
               aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
             >${SOURCE_ICON}<span class="wedit-menu-label">${text.sourceShort}</span></button>
@@ -687,7 +687,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const renderWrapButton = (enabled: boolean) => {
-    ui.wrapBtn.setAttribute('aria-pressed', String(enabled));
+    ui.wrapBtn.setAttribute('aria-checked', String(enabled));
   };
   renderWrapButton(editor.isSourceLineWrapping());
   ui.wrapBtn.addEventListener('click', () => {

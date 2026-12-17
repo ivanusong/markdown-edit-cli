@@ -521,23 +521,62 @@ body {
 }
 
 .wedit-topbar .wedit-wrap-btn {
-  width: auto;
-  padding: 0 7px;
-  gap: 3px;
+  padding: 0 8px;
+  gap: 6px;
 }
 
-.wedit-wrap-btn[aria-pressed='true'] {
+.wedit-wrap-checkbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  border: 1.5px solid var(--border-strong);
   background: transparent;
-  color: var(--text-primary);
+  color: var(--bg-page);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
-.wedit-check-icon {
+.wedit-wrap-checkbox svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.6;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.wedit-wrap-btn[aria-checked='true'] .wedit-wrap-checkbox {
+  background: var(--text-primary);
+  border-color: var(--text-primary);
+}
+
+.wedit-wrap-btn[aria-checked='true'] .wedit-wrap-checkbox svg {
+  opacity: 1;
+}
+
+.wedit-wrap-icon {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.wedit-wrap-label {
+  white-space: nowrap;
+}
+
+.wedit-wrap-check {
+  display: none;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   opacity: 0;
   transition: opacity 140ms ease;
 }
 
-.wedit-wrap-btn[aria-pressed='true'] .wedit-check-icon {
+.wedit-wrap-btn[aria-checked='true'] .wedit-wrap-check {
   opacity: 1;
 }
 
@@ -1190,7 +1229,16 @@ body {
     gap: 10px;
   }
 
-  .wedit-more-group .wedit-check-icon {
+  .wedit-more-group .wedit-wrap-checkbox {
+    display: none;
+  }
+
+  .wedit-more-group .wedit-wrap-icon {
+    display: inline-flex;
+  }
+
+  .wedit-more-group .wedit-wrap-check {
+    display: inline-flex;
     margin-left: auto;
   }
 
