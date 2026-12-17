@@ -2,6 +2,7 @@ import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame.css';
 import './styles/theme.css';
 import { isChinese, text } from './i18n.ts';
+import { chevronsIcon } from './icons.ts';
 
 import {
   SessionMismatchError,
@@ -42,7 +43,6 @@ const AUTO_ICON = icon('M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5
 const SOURCE_ICON = icon('m7 7-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16');
 const WRAP_ICON = icon('M3 6h18 M3 12h15a3 3 0 1 1 0 6h-4 M16 16l-2 2 2 2 M3 18h7');
 const CHECK_ICON = '<svg class="wedit-check-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>';
-const CHEVRONS_ICON = '<svg class="wedit-menu-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>';
 const UNDO_ICON = icon('M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11');
 const REDO_ICON = icon('m15 14 5-5-5-5 M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13');
 const DISCONNECTED_ICON = icon('M19 5l3-3 M2 22l3-3 M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z M7.5 13.5 10 11 M10.5 16.5 13 14 M12 6l6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z');
@@ -234,47 +234,34 @@ async function bootstrap(): Promise<void> {
   });
 
   // Theme initialization & popover selector (light / dark / auto).
-  const THEME_OPTIONS: ThemePreference[] = ['light', 'dark', 'auto'];
-  const THEME_ICONS: Record<ThemePreference, string> = {
-    light: SUN_ICON,
-    dark: MOON_ICON,
-    auto: AUTO_ICON,
-  };
-  const THEME_SHORT_LABEL: Record<ThemePreference, string> = {
-    light: text.lightShort,
-    dark: text.darkShort,
-    auto: text.autoShort,
-  };
+  const themes = {
+    light: { icon: SUN_ICON, label: text.lightShort },
+    dark: { icon: MOON_ICON, label: text.darkShort },
+    auto: { icon: AUTO_ICON, label: text.autoShort },
+  } satisfies Record<ThemePreference, { icon: string; label: string }>;
   let themePreference: ThemePreference = getInitialPreference();
   ui.themeBtn.popoverTargetElement = ui.themeMenu;
 
-  const renderThemeMenu = () => {
-    ui.themeMenu.innerHTML = THEME_OPTIONS.map((opt) => {
+  const renderTheme = () => {
+    applyTheme(resolveTheme(themePreference));
+    const current = themes[themePreference];
+    ui.themeBtn.innerHTML = current.icon + `<span class="wedit-menu-label">${current.label}</span>${chevronsIcon('wedit-menu-caret')}`;
+    ui.themeBtn.title = `${text.theme} (${current.label})`;
+    ui.themeBtn.setAttribute('aria-label', ui.themeBtn.title);
+    ui.themeMenu.innerHTML = Object.entries(themes).map(([opt, { icon, label }]) => {
       const selected = opt === themePreference;
       return `<button type="button" class="wedit-fm-menu-item wedit-theme-option" role="menuitemradio" aria-checked="${selected}" data-theme-option="${opt}">
-        <span class="wedit-theme-option-icon" aria-hidden="true">${THEME_ICONS[opt]}</span>
-        <span class="wedit-theme-option-label">${THEME_SHORT_LABEL[opt]}</span>
+        <span class="wedit-theme-option-icon" aria-hidden="true">${icon}</span>
+        <span class="wedit-theme-option-label">${label}</span>
         <span class="wedit-theme-option-check" aria-hidden="true">${CHECK_ICON}</span>
       </button>`;
     }).join('');
   };
-
-  const renderTheme = () => {
-    applyTheme(resolveTheme(themePreference));
-    const shortLabel = THEME_SHORT_LABEL[themePreference];
-    ui.themeBtn.innerHTML = THEME_ICONS[themePreference] + `<span class="wedit-menu-label">${shortLabel}</span>${CHEVRONS_ICON}`;
-    ui.themeBtn.title = `${text.theme} (${shortLabel})`;
-    ui.themeBtn.setAttribute('aria-label', ui.themeBtn.title);
-    renderThemeMenu();
-  };
   renderTheme();
-  watchSystemTheme(() => {
-    renderTheme();
-  });
+  watchSystemTheme(renderTheme);
 
   ui.themeMenu.addEventListener('beforetoggle', (event) => {
     if ((event as ToggleEvent).newState !== 'open') return;
-    renderThemeMenu();
     const rect = ui.themeBtn.getBoundingClientRect();
     ui.themeMenu.style.top = `${rect.bottom + 4}px`;
     ui.themeMenu.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
@@ -439,8 +426,6 @@ async function bootstrap(): Promise<void> {
 
   const updateExitButton = () => {
     ui.exitBtn.disabled = stopped || exiting || saveStatus === 'saving';
-    ui.exitBtn.title = text.exit;
-    ui.exitBtn.setAttribute('aria-label', text.exit);
   };
 
   const setSaveStatus = (next: SaveStatus) => {
@@ -578,17 +563,13 @@ async function bootstrap(): Promise<void> {
       if (mode === 'save') {
         const ok = await saveNow(true);
         if (!ok || hasUnsavedChanges()) return;
-        void exitSession('saved').catch(() => {});
-        stopForDisconnect(true, 'exit-saved');
-        return;
-      }
-      if (mode === 'discard') {
+      } else if (mode === 'discard') {
         clearSaveTimer();
         isDirty = false;
         pendingExternal = null;
         saveStatus = 'saved';
       }
-      void exitSession('closed').catch(() => {});
+      void exitSession(mode === 'save' ? 'saved' : 'closed').catch(() => {});
       stopForDisconnect(true, 'exit-saved');
     } catch (err) {
       if (err instanceof SessionMismatchError) {

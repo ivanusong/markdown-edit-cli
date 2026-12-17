@@ -445,7 +445,6 @@ body {
   padding: 0 14px;
   border-radius: 8px;
   font-size: 13px;
-  font-weight: 500;
 }
 
 .wedit-btn.wedit-btn-primary {
@@ -1225,23 +1224,12 @@ body {
     flex-shrink: 0;
   }
 
-  .wedit-topbar .wedit-more-group .wedit-btn-icon {
-    width: 100%;
-    padding: 0 10px;
-  }
-
   .wedit-more-group .wedit-lang-icon {
     display: inline-block;
   }
 
   .wedit-more-group .wedit-lang-caret {
     margin-left: auto;
-  }
-
-  .wedit-more-group .wedit-wrap-btn {
-    width: 100%;
-    padding: 0 10px;
-    gap: 10px;
   }
 
   .wedit-more-group .wedit-wrap-checkbox {
@@ -1317,7 +1305,7 @@ body {
   .wedit-topbar .wedit-btn { height: 36px; }
   .wedit-topbar .wedit-btn-icon { width: 36px; }
   .wedit-topbar .wedit-status[data-state='disconnected'] { height: 28px; }
-  .wedit-dialog-actions .wedit-btn { height: 38px; padding: 0 14px; }
+  .wedit-dialog-actions .wedit-btn { height: 38px; }
 
   .wedit-banner {
     flex-wrap: wrap;
@@ -2800,8 +2788,6 @@ body {
 }
 
 .wedit-theme-option {
-  display: flex;
-  align-items: center;
   gap: 9px;
 }
 
