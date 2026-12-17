@@ -1,4 +1,4 @@
-# wed · 在本地浏览器里编辑远程文件
+# wedit · 在本地浏览器里编辑远程文件
 
 [English](README.md)
 
@@ -9,21 +9,21 @@
 curl -fsSL https://raw.githubusercontent.com/ivanusong/web-editor-cli/master/scripts/install.sh | sh
 
 # 或使用 Homebrew / mise
-brew install ivanusong/tap/wed
+brew install ivanusong/tap/wedit
 mise use -g github:ivanusong/web-editor-cli
 
-wed README.md
+wedit README.md
 ```
 
-在本地或 [Rex](https://www.superlogical.com/rex) 远程终端里运行同一条命令。关掉最后一个标签页，`wed` 自动退出并清理 Rex 端口转发。
+在本地或 [Rex](https://www.superlogical.com/rex) 远程终端里运行同一条命令。关掉最后一个标签页，`wedit` 自动退出并清理 Rex 端口转发。
 
-整个编辑器在 Linux 上只有一个静态链接可执行文件（x86_64 约 **4 MiB**）。安装脚本支持通过 `WED_INSTALL_DIR` 和 `WED_VERSION` 自定义安装目录与版本，也可直接从 [Releases](https://github.com/ivanusong/web-editor-cli/releases) 下载后放入 `PATH`。
+整个编辑器在 Linux 上只有一个静态链接可执行文件（x86_64 约 **4 MiB**）。安装脚本支持通过 `WEDIT_INSTALL_DIR` 和 `WEDIT_VERSION` 自定义安装目录与版本，也可直接从 [Releases](https://github.com/ivanusong/web-editor-cli/releases) 下载后放入 `PATH`。
 
-用 `wed compose.yaml` 或 `wed index.js` 打开 UTF-8 文本文件，直接进入源码模式。点击语言名称可搜索全部内置的 CodeMirror 语言，或选择纯文本。未识别的文件默认按纯文本打开。JSONC 借用 JSON 高亮，Fish 借用 Shell 高亮。
+用 `wedit compose.yaml` 或 `wedit index.js` 打开 UTF-8 文本文件，直接进入源码模式。点击语言名称可搜索全部内置的 CodeMirror 语言，或选择纯文本。未识别的文件默认按纯文本打开。JSONC 借用 JSON 高亮，Fish 借用 Shell 高亮。
 
 ## 弱网下，重开也快
 
-`wed` 按固定顺序选取空闲端口。浏览器地址保持不变时，重开就能复用缓存，省去约 **545 KB** 的脚本和样式下载。
+`wedit` 按固定顺序选取空闲端口。浏览器地址保持不变时，重开就能复用缓存，省去约 **545 KB** 的脚本和样式下载。
 
 打开 64 KiB 文档，从运行命令到输入第一个字，首次用时 **6.23 秒**，同一地址再次打开只需 **1.70 秒**。
 
@@ -36,15 +36,15 @@ wed README.md
 | [Glow](https://github.com/charmbracelet/glow) | 在终端里阅读排版后的 Markdown |
 | [markdown-preview.nvim](https://github.com/iamcco/markdown-preview.nvim) | 在 Vim 或 Neovim 里写源码，浏览器同步预览 |
 | [Typora](https://typora.io/) | 在独立桌面应用里边写边看排版 |
-| **wed** | **从终端启动，在浏览器里编辑渲染后的文档或代码源码** |
+| **wedit** | **从终端启动，在浏览器里编辑渲染后的文档或代码源码** |
 
 ## 日常编辑
 
 默认手动保存，点击「保存」或按 `Ctrl+S` / `⌘S` 写回原文件。启用自动保存后，停笔 800 毫秒即保存。输入法组词期间，保存和外部刷新都会等到选词结束。
 
 - **源码编辑。** 点击行号旁的箭头，可折叠或展开语言支持的代码块。
-- **结束编辑。** 关掉最后一个标签页后，网络越慢，`wed` 给页面刷新重连的时间就越长。在终端按 `Ctrl+C`，已保存的页面会尝试自动关闭，有未保存内容的页面会保留，方便复制。
-- **与其他编辑器同步。** 在其他编辑器里保存文件，浏览器自动更新。两边都改了，`wed` 会暂停保存，让你选择保留哪一版。
+- **结束编辑。** 关掉最后一个标签页后，网络越慢，`wedit` 给页面刷新重连的时间就越长。在终端按 `Ctrl+C`，已保存的页面会尝试自动关闭，有未保存内容的页面会保留，方便复制。
+- **与其他编辑器同步。** 在其他编辑器里保存文件，浏览器自动更新。两边都改了，`wedit` 会暂停保存，让你选择保留哪一版。
 - **写博客。** 展开文档属性就能改标签、日期等 YAML 字段，也可以直接编辑 YAML。只改正文时，原有 frontmatter 连同注释和字段顺序原样保留。
 - **贴图和附件。** 拖入文件或粘贴截图，自动插入相对路径。文件默认放在文档旁，重名时自动加序号。
 - **导出 PDF。** 直接用浏览器打印。即使正在看源码，打印的也是排版后的全文，打印结束后回到原来的位置。
@@ -52,14 +52,14 @@ wed README.md
 ## 常用命令
 
 ```bash
-wed post.md --assets-dir assets     # 附件放进文档旁的 assets 目录
-wed notes.md --port 8080 --no-open  # 指定端口，只打印地址
-wed draft.md --keep-alive           # 关闭标签页后继续运行
+wedit post.md --assets-dir assets     # 附件放进文档旁的 assets 目录
+wedit notes.md --port 8080 --no-open  # 指定端口，只打印地址
+wedit draft.md --keep-alive           # 关闭标签页后继续运行
 ```
 
-默认监听 `127.0.0.1`，从 `4101` 到 `4199` 顺序选择首个空闲端口。全部占用时，由系统分配空闲端口。用 `--port 0` 可直接让系统分配。查看全部选项用 `wed --help`。
+默认监听 `127.0.0.1`，从 `4101` 到 `4199` 顺序选择首个空闲端口。全部占用时，由系统分配空闲端口。用 `--port 0` 可直接让系统分配。查看全部选项用 `wedit --help`。
 
-在 Rex 以外的 SSH 或 Linux 无桌面会话中，点击终端里的链接即可编辑，`wed` 不会在服务器上启动浏览器。除了本机地址，`wed` 还会监听一个 IPv4 地址。优先使用 Tailscale（`tailscale ip -4`），其次使用 SSH 连接的服务端私网地址，最后尝试默认路由对应的私网地址。
+在 Rex 以外的 SSH 或 Linux 无桌面会话中，点击终端里的链接即可编辑，`wedit` 不会在服务器上启动浏览器。除了本机地址，`wedit` 还会监听一个 IPv4 地址。优先使用 Tailscale（`tailscale ip -4`），其次使用 SSH 连接的服务端私网地址，最后尝试默认路由对应的私网地址。
 
 **能访问该端口的人都可以读写文档、上传文件。** 设置 `lan = false` 可关闭局域网回退。显式指定 `--host` 或配置 `host` 会覆盖自动监听策略。仅限本机访问时使用 `--host 127.0.0.1`。
 
@@ -67,24 +67,24 @@ wed draft.md --keep-alive           # 关闭标签页后继续运行
 
 用 `<leader>M` 打开或关闭当前文档。浏览器会跟随 Neovim 光标滚动，在浏览器里输入时暂停跟随。只要缓冲区没有本地改动，浏览器保存时就会自动刷新它。
 
-确保 `wed` 在 `PATH` 中，再用 [lazy.nvim](https://github.com/folke/lazy.nvim) 加载插件。
+确保 `wedit` 在 `PATH` 中，再用 [lazy.nvim](https://github.com/folke/lazy.nvim) 加载插件。
 
 ```lua
 {
   "ivanusong/web-editor-cli",
-  cmd = { "WedOpen", "WedStop", "WedToggle" },
+  cmd = { "WeditOpen", "WeditStop", "WeditToggle" },
   keys = {
-    { "<leader>M", "<cmd>WedToggle<cr>", desc = "Web Live Edit (wed)" },
+    { "<leader>M", "<cmd>WeditToggle<cr>", desc = "Web Live Edit (wedit)" },
   },
   opts = {},
 }
 ```
 
-命令有 `:WedOpen [file]`、`:WedToggle` 和 `:WedStop`。用 `:WedStop!` 停止全部实例。
+命令有 `:WeditOpen [file]`、`:WeditToggle` 和 `:WeditStop`。用 `:WeditStop!` 停止全部实例。
 
 ## 配置文件
 
-默认读取 `~/.config/wed/config.toml`（或 `$XDG_CONFIG_HOME/wed/config.toml`），优先级：**CLI 参数 > 配置文件 > 默认值**。
+默认读取 `~/.config/wedit/config.toml`（或 `$XDG_CONFIG_HOME/wedit/config.toml`），优先级：**CLI 参数 > 配置文件 > 默认值**。
 
 ```toml
 # 编辑器字体与排版（示例）
@@ -94,7 +94,7 @@ line_height = 1.65
 content_width = 760
 text_align = "justify"       # "left"（默认）或 "justify"（两端对齐）
 # theme = "https://example.com/theme.css"  # CSS 主题：远程 URL（用 curl 下载并缓存）或本地 .css 路径
-# custom_css = "~/.config/wed/custom.css"
+# custom_css = "~/.config/wedit/custom.css"
 
 # 附件上传目录（空字符串表示文档同级目录，也可设为 "assets" 等相对子目录）
 assets_dir = ""
@@ -120,7 +120,7 @@ git clone https://github.com/ivanusong/web-editor-cli.git
 cd web-editor-cli
 cargo build --release
 mkdir -p ~/.local/bin
-cp target/release/wed ~/.local/bin/wed
+cp target/release/wedit ~/.local/bin/wedit
 ```
 
 ## License

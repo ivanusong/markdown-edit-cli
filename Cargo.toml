@@ -1,6 +1,6 @@
 [package]
 name = "web-editor-cli"
-# 占位值：真实版本号由 build.rs 从 git tag 推导并注入 WED_VERSION，发版时无需改这里。
+# 占位值：真实版本号由 build.rs 从 git tag 推导并注入 WEDIT_VERSION，发版时无需改这里。
 version = "0.0.0-dev"
 edition = "2021"
 description = "Single-binary live web editor CLI for Markdown, code, and config files"
@@ -8,7 +8,7 @@ license = "MIT"
 repository = "https://github.com/ivanusong/web-editor-cli"
 
 [[bin]]
-name = "wed"
+name = "wedit"
 path = "src/main.rs"
 
 [dependencies]

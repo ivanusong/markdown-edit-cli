@@ -91,12 +91,12 @@ pub fn default_config_path() -> Option<PathBuf> {
 
 pub fn default_config_path_with(xdg: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
     if let Some(dir) = xdg.filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(dir).join("wed").join("config.toml"));
+        return Some(PathBuf::from(dir).join("wedit").join("config.toml"));
     }
     home.filter(|v| !v.is_empty()).map(|dir| {
         PathBuf::from(dir)
             .join(".config")
-            .join("wed")
+            .join("wedit")
             .join("config.toml")
     })
 }
@@ -283,7 +283,7 @@ mod tests {
     impl TempDir {
         fn new(name: &str) -> Self {
             let unique = format!(
-                "wed-cfg-test-{}-{}-{}",
+                "wedit-cfg-test-{}-{}-{}",
                 name,
                 std::process::id(),
                 SystemTime::now()
@@ -307,15 +307,15 @@ mod tests {
     fn resolves_default_config_path_with_xdg_priority() {
         assert_eq!(
             default_config_path_with(Some(OsStr::new("/tmp/xdg")), Some(OsStr::new("/home/u"))),
-            Some(PathBuf::from("/tmp/xdg/wed/config.toml"))
+            Some(PathBuf::from("/tmp/xdg/wedit/config.toml"))
         );
         assert_eq!(
             default_config_path_with(Some(OsStr::new("")), Some(OsStr::new("/home/u"))),
-            Some(PathBuf::from("/home/u/.config/wed/config.toml"))
+            Some(PathBuf::from("/home/u/.config/wedit/config.toml"))
         );
         assert_eq!(
             default_config_path_with(None, Some(OsStr::new("/home/u"))),
-            Some(PathBuf::from("/home/u/.config/wed/config.toml"))
+            Some(PathBuf::from("/home/u/.config/wedit/config.toml"))
         );
         assert_eq!(default_config_path_with(None, None), None);
     }

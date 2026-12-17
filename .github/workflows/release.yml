@@ -70,21 +70,21 @@ jobs:
 
       - name: Build release binary
         env:
-          WED_SKIP_WEB_BUILD: "1"
+          WEDIT_SKIP_WEB_BUILD: "1"
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            export WED_VERSION="${GITHUB_REF_NAME#v}"
+            export WEDIT_VERSION="${GITHUB_REF_NAME#v}"
           fi
           cargo build --release --target ${{ matrix.target }}
 
       - name: Package archive
         run: |
-          tar -czf "wed-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" wed
+          tar -czf "wedit-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" wedit
 
       - uses: actions/upload-artifact@v4
         with:
-          name: wed-${{ matrix.target }}
-          path: wed-${{ matrix.target }}.tar.gz
+          name: wedit-${{ matrix.target }}
+          path: wedit-${{ matrix.target }}.tar.gz
 
   release:
     needs: build-bin
@@ -98,14 +98,14 @@ jobs:
 
       - name: Generate SHA256SUMS
         working-directory: dist
-        run: sha256sum wed-*.tar.gz > SHA256SUMS.txt
+        run: sha256sum wedit-*.tar.gz > SHA256SUMS.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            dist/wed-*.tar.gz
+            dist/wedit-*.tar.gz
             dist/SHA256SUMS.txt
 
   update-homebrew:
@@ -140,18 +140,18 @@ jobs:
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: homebrew-tap
 
-      - name: Update Formula/wed.rb and push
+      - name: Update Formula/wedit.rb and push
         if: steps.check.outputs.enabled == 'true'
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          SHA_DARWIN_ARM64=$(sha256sum dist/wed-aarch64-apple-darwin.tar.gz | awk '{print $1}')
-          SHA_DARWIN_X64=$(sha256sum dist/wed-x86_64-apple-darwin.tar.gz | awk '{print $1}')
-          SHA_LINUX_ARM64=$(sha256sum dist/wed-aarch64-unknown-linux-musl.tar.gz | awk '{print $1}')
-          SHA_LINUX_X64=$(sha256sum dist/wed-x86_64-unknown-linux-musl.tar.gz | awk '{print $1}')
+          SHA_DARWIN_ARM64=$(sha256sum dist/wedit-aarch64-apple-darwin.tar.gz | awk '{print $1}')
+          SHA_DARWIN_X64=$(sha256sum dist/wedit-x86_64-apple-darwin.tar.gz | awk '{print $1}')
+          SHA_LINUX_ARM64=$(sha256sum dist/wedit-aarch64-unknown-linux-musl.tar.gz | awk '{print $1}')
+          SHA_LINUX_X64=$(sha256sum dist/wedit-x86_64-unknown-linux-musl.tar.gz | awk '{print $1}')
 
           mkdir -p homebrew-tap/Formula
-          cat <<EOF > homebrew-tap/Formula/wed.rb
-          class Wed < Formula
+          cat <<EOF > homebrew-tap/Formula/wedit.rb
+          class Wedit < Formula
             desc "Single-binary live web editor CLI for Markdown, code, and config files"
             homepage "https://github.com/ivanusong/web-editor-cli"
             version "${VERSION}"
@@ -159,30 +159,30 @@ jobs:
 
             on_macos do
               if Hardware::CPU.arm?
-                url "https://github.com/ivanusong/web-editor-cli/releases/download/v#{version}/wed-aarch64-apple-darwin.tar.gz"
+                url "https://github.com/ivanusong/web-editor-cli/releases/download/v#{version}/wedit-aarch64-apple-darwin.tar.gz"
                 sha256 "${SHA_DARWIN_ARM64}"
               else
-                url "https://github.com/ivanusong/web-editor-cli/releases/download/v#{version}/wed-x86_64-apple-darwin.tar.gz"
+                url "https://github.com/ivanusong/web-editor-cli/releases/download/v#{version}/wedit-x86_64-apple-darwin.tar.gz"
                 sha256 "${SHA_DARWIN_X64}"
               end
             end
 
             on_linux do
               if Hardware::CPU.arm?
-                url "https://github.com/ivanusong/web-editor-cli/releases/download/v#{version}/wed-aarch64-unknown-linux-musl.tar.gz"
+                url "https://github.com/ivanusong/web-editor-cli/releases/download/v#{version}/wedit-aarch64-unknown-linux-musl.tar.gz"
                 sha256 "${SHA_LINUX_ARM64}"
               else
-                url "https://github.com/ivanusong/web-editor-cli/releases/download/v#{version}/wed-x86_64-unknown-linux-musl.tar.gz"
+                url "https://github.com/ivanusong/web-editor-cli/releases/download/v#{version}/wedit-x86_64-unknown-linux-musl.tar.gz"
                 sha256 "${SHA_LINUX_X64}"
               end
             end
 
             def install
-              bin.install "wed"
+              bin.install "wedit"
             end
 
             test do
-              assert_match version.to_s, shell_output("#{bin}/wed --version")
+              assert_match version.to_s, shell_output("#{bin}/wedit --version")
             end
           end
           EOF
@@ -190,10 +190,10 @@ jobs:
           cd homebrew-tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/wed.rb
+          git add Formula/wedit.rb
           if git diff --cached --quiet; then
-            echo "Formula/wed.rb is already up to date."
+            echo "Formula/wedit.rb is already up to date."
           else
-            git commit -m "chore: bump wed to v${VERSION}"
+            git commit -m "chore: bump wedit to v${VERSION}"
             git push
           fi

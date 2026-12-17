@@ -5,7 +5,7 @@ export function shouldAutoSave(mode: FileConfig['auto_save'], filename: string):
   return mode === 'all' || (mode === 'markdown' && isMarkdown(filename));
 }
 
-const WRAP_STORAGE_KEY = 'wed-source-wrap';
+const WRAP_STORAGE_KEY = 'wedit-source-wrap';
 
 export function isTouchDevice(): boolean {
   return window.matchMedia('(pointer: coarse), (hover: none)').matches;

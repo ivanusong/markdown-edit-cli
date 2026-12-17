@@ -6,13 +6,13 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" id="wed-theme-color" content="#ffffff" />
+    <meta name="theme-color" id="wedit-theme-color" content="#ffffff" />
     <meta name="color-scheme" content="light dark" />
-    <title>wed</title>
+    <title>wedit</title>
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
     <script>
       // Start the document request and live-update socket while the browser downloads the editor.
-      window.wedInitialFile = fetch('/api/file', { cache: 'no-store' }).catch(() => null);
+      window.weditInitialFile = fetch('/api/file', { cache: 'no-store' }).catch(() => null);
       (function () {
         var socket;
         try {
@@ -45,11 +45,11 @@
           socket.onmessage = socket.onclose = null;
           window.removeEventListener('pagehide', hide);
         };
-        window.wedInitialSocket = state;
+        window.weditInitialSocket = state;
       })();
       (function () {
         try {
-          var saved = localStorage.getItem('wed-theme');
+          var saved = localStorage.getItem('wedit-theme');
           var theme =
             saved === 'light' || saved === 'dark'
               ? saved
@@ -57,7 +57,7 @@
                 ? 'dark'
                 : 'light';
           document.documentElement.dataset.theme = theme;
-          var themeMeta = document.getElementById('wed-theme-color');
+          var themeMeta = document.getElementById('wedit-theme-color');
           if (themeMeta) {
             themeMeta.setAttribute('content', theme === 'dark' ? '#191919' : '#ffffff');
           }

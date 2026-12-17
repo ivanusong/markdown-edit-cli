@@ -77,17 +77,17 @@ html[data-theme='light'] {
   --editor-pad-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
   --editor-pad-left: 56px;
 
-  --wed-font-sans:
+  --wedit-font-sans:
     system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-  --font-sans: var(--wed-font-sans);
+  --font-sans: var(--wedit-font-sans);
   --font-mono:
     'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco,
     Consolas, monospace;
 
-  --wed-font-size: 16px;
-  --wed-line-height: 1.65;
-  --wed-text-align: left;
+  --wedit-font-size: 16px;
+  --wedit-line-height: 1.65;
+  --wedit-text-align: left;
   --header-height: 46px;
   --editor-max-width: 760px;
 }
@@ -166,13 +166,13 @@ html[data-theme='dark'] {
   --fm-glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
-/* Map Milkdown Crepe frame tokens to wed semantic tokens */
+/* Map Milkdown Crepe frame tokens to wedit semantic tokens */
 .milkdown,
 html[data-theme='light'] .milkdown,
 html[data-theme='dark'] .milkdown {
-  --crepe-base-font-size: var(--wed-font-size);
-  --crepe-font-title: var(--wed-font-sans);
-  --crepe-font-default: var(--wed-font-sans);
+  --crepe-base-font-size: var(--wedit-font-size);
+  --crepe-font-title: var(--wedit-font-sans);
+  --crepe-font-default: var(--wedit-font-sans);
   --crepe-font-code: var(--font-mono);
   --crepe-color-background: var(--bg-page);
   --crepe-color-on-background: var(--text-primary);
@@ -230,7 +230,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-.wed-shell {
+.wedit-shell {
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
@@ -239,7 +239,7 @@ body {
 }
 
 /* Sticky minimalist topbar */
-.wed-topbar {
+.wedit-topbar {
   position: sticky;
   top: 0;
   z-index: 30;
@@ -257,14 +257,14 @@ body {
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.wed-topbar-left {
+.wedit-topbar-left {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.wed-filename {
+.wedit-filename {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-primary);
@@ -275,14 +275,14 @@ body {
   cursor: default;
 }
 
-.wed-topbar-right {
+.wedit-topbar-right {
   display: flex;
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
 }
 
-.wed-btn {
+.wedit-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -309,61 +309,61 @@ body {
     border-color 0.14s ease;
 }
 
-.wed-btn:active:not(:disabled) {
+.wedit-btn:active:not(:disabled) {
   background: var(--bg-active);
   transform: scale(0.97);
 }
 
-.wed-btn:disabled {
+.wedit-btn:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-.wed-topbar .wed-btn {
+.wedit-topbar .wedit-btn {
   height: 32px;
   padding: 0 6px;
   border: 0;
   border-radius: 7px;
 }
 
-.wed-topbar .wed-btn[hidden] {
+.wedit-topbar .wedit-btn[hidden] {
   display: none;
 }
 
-.wed-topbar .wed-btn:focus-visible {
+.wedit-topbar .wedit-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.wed-topbar .wed-btn-icon {
+.wedit-topbar .wedit-btn-icon {
   width: 32px;
   padding: 0;
 }
 
-.wed-btn-icon[aria-pressed='true'] {
+.wedit-btn-icon[aria-pressed='true'] {
   background: var(--bg-active);
   color: var(--text-primary);
 }
 
-.wed-status {
+.wedit-status {
   flex-shrink: 0;
   white-space: nowrap;
 }
 
-.wed-status:disabled {
+.wedit-status:disabled {
   opacity: 1;
   color: var(--text-muted);
 }
 
-.wed-status[data-state='saved'] svg {
+.wedit-status[data-state='saved'] svg {
   color: var(--status-saved);
 }
 
-.wed-status[data-state='saving'] svg {
+.wedit-status[data-state='saving'] svg {
   color: var(--status-saving);
 }
 
-.wed-topbar .wed-status[data-state='error'] {
+.wedit-topbar .wedit-status[data-state='error'] {
   color: var(--status-error);
   white-space: normal;
   flex-shrink: 1;
@@ -371,17 +371,17 @@ body {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .wed-status[data-state='saving'] svg {
-    animation: wed-spin 0.9s linear infinite;
+  .wedit-status[data-state='saving'] svg {
+    animation: wedit-spin 0.9s linear infinite;
   }
 
-  @keyframes wed-spin {
+  @keyframes wedit-spin {
     to { transform: rotate(360deg); }
   }
 }
 
 /* External change banner */
-.wed-banner {
+.wedit-banner {
   position: sticky;
   top: calc(var(--header-height) + env(safe-area-inset-top, 0px));
   z-index: 25;
@@ -397,18 +397,18 @@ body {
   font-size: 12px;
 }
 
-.wed-banner[hidden] {
+.wedit-banner[hidden] {
   display: none;
 }
 
-.wed-banner-actions {
+.wedit-banner-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
 
-.wed-banner .wed-btn {
+.wedit-banner .wedit-btn {
   height: 24px;
   padding: 0 9px;
   border-color: var(--banner-border);
@@ -416,19 +416,19 @@ body {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .wed-btn:hover:not(:disabled) {
+  .wedit-btn:hover:not(:disabled) {
     background: var(--bg-hover);
     color: var(--text-primary);
     border-color: var(--border-strong);
   }
 
-  .wed-banner .wed-btn:hover {
+  .wedit-banner .wedit-btn:hover {
     background: rgba(128, 128, 128, 0.12);
   }
 }
 
 /* Main workspace */
-.wed-main {
+.wedit-main {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -437,19 +437,19 @@ body {
   overflow-anchor: none;
 }
 
-.wed-editor-host {
+.wedit-editor-host {
   flex: 1;
   width: 100%;
   max-width: var(--editor-max-width);
   margin: 0 auto;
 }
 
-.wed-editor-host[hidden],
-.wed-source-host[hidden] {
+.wedit-editor-host[hidden],
+.wedit-source-host[hidden] {
   display: none;
 }
 
-.wed-editor-host .milkdown {
+.wedit-editor-host .milkdown {
   min-height: calc(100vh - var(--header-height));
   min-height: calc(100dvh - var(--header-height) - env(safe-area-inset-top, 0px));
   background: transparent;
@@ -457,13 +457,13 @@ body {
 }
 
 /* Hide floating toolbar while dragging a selection to prevent layout/scroll jitter */
-.wed-editor-host.is-selecting .milkdown-toolbar {
+.wedit-editor-host.is-selecting .milkdown-toolbar {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
 }
 
-.wed-editor-host .milkdown .ProseMirror {
+.wedit-editor-host .milkdown .ProseMirror {
   min-height: calc(100vh - var(--header-height));
   min-height: calc(100dvh - var(--header-height) - env(safe-area-inset-top, 0px));
   padding:
@@ -471,14 +471,14 @@ body {
     var(--editor-pad-left);
   outline: none;
   color: var(--text-primary);
-  font-family: var(--wed-font-sans);
-  font-size: var(--wed-font-size);
-  line-height: var(--wed-line-height);
+  font-family: var(--wedit-font-sans);
+  font-size: var(--wedit-font-size);
+  line-height: var(--wedit-line-height);
   word-break: break-word;
 }
 
 /* Tighter top rhythm when the frontmatter panel sits above the document body. */
-.wed-editor-host.has-frontmatter .milkdown .ProseMirror {
+.wedit-editor-host.has-frontmatter .milkdown .ProseMirror {
   padding-top: 12px;
 }
 
@@ -488,31 +488,31 @@ body {
 /* Crepe ships prosemirror-tables' `table-layout: fixed; width: 100%`, which splits
    width equally across columns regardless of content. Its wrapper is `.table-wrapper`
    (kebab-case), so prosemirror-tables' `.tableWrapper { overflow-x: auto }` never matches. */
-.wed-editor-host .milkdown .milkdown-table-block table {
+.wedit-editor-host .milkdown .milkdown-table-block table {
   table-layout: auto;
 }
 
-.wed-editor-host .milkdown .milkdown-table-block .table-wrapper {
+.wedit-editor-host .milkdown .milkdown-table-block .table-wrapper {
   overflow-x: auto;
 }
 
-.wed-editor-host .milkdown .ProseMirror > p,
-.wed-editor-host .milkdown .ProseMirror > ul,
-.wed-editor-host .milkdown .ProseMirror > ol,
-.wed-editor-host .milkdown .ProseMirror > blockquote,
-.wed-editor-host .milkdown .ProseMirror > .milkdown-code-block,
-.wed-editor-host .milkdown .ProseMirror > .milkdown-table-block,
-.wed-editor-host .milkdown .ProseMirror > .milkdown-image-block {
+.wedit-editor-host .milkdown .ProseMirror > p,
+.wedit-editor-host .milkdown .ProseMirror > ul,
+.wedit-editor-host .milkdown .ProseMirror > ol,
+.wedit-editor-host .milkdown .ProseMirror > blockquote,
+.wedit-editor-host .milkdown .ProseMirror > .milkdown-code-block,
+.wedit-editor-host .milkdown .ProseMirror > .milkdown-table-block,
+.wedit-editor-host .milkdown .ProseMirror > .milkdown-image-block {
   margin-bottom: 0.65em;
 }
 
-.wed-editor-host .milkdown .ProseMirror h1,
-.wed-editor-host .milkdown .ProseMirror h2,
-.wed-editor-host .milkdown .ProseMirror h3,
-.wed-editor-host .milkdown .ProseMirror h4,
-.wed-editor-host .milkdown .ProseMirror h5,
-.wed-editor-host .milkdown .ProseMirror h6 {
-  font-family: var(--wed-font-sans);
+.wedit-editor-host .milkdown .ProseMirror h1,
+.wedit-editor-host .milkdown .ProseMirror h2,
+.wedit-editor-host .milkdown .ProseMirror h3,
+.wedit-editor-host .milkdown .ProseMirror h4,
+.wedit-editor-host .milkdown .ProseMirror h5,
+.wedit-editor-host .milkdown .ProseMirror h6 {
+  font-family: var(--wedit-font-sans);
   color: var(--text-primary);
   letter-spacing: -0.015em;
   line-height: 1.3;
@@ -520,62 +520,62 @@ body {
   margin-bottom: 0.25em;
 }
 
-.wed-editor-host .milkdown .ProseMirror h1 {
+.wedit-editor-host .milkdown .ProseMirror h1 {
   font-size: 1.875em;
   font-weight: 700;
   margin-top: 0.9em;
 }
 
-.wed-editor-host .milkdown .ProseMirror h2 {
+.wedit-editor-host .milkdown .ProseMirror h2 {
   font-size: 1.5em;
   font-weight: 600;
   margin-top: 1.1em;
 }
 
-.wed-editor-host .milkdown .ProseMirror h3 {
+.wedit-editor-host .milkdown .ProseMirror h3 {
   font-size: 1.25em;
   font-weight: 600;
   margin-top: 0.9em;
 }
 
-.wed-editor-host .milkdown .ProseMirror h4,
-.wed-editor-host .milkdown .ProseMirror h5,
-.wed-editor-host .milkdown .ProseMirror h6 {
+.wedit-editor-host .milkdown .ProseMirror h4,
+.wedit-editor-host .milkdown .ProseMirror h5,
+.wedit-editor-host .milkdown .ProseMirror h6 {
   font-size: 1.05em;
   font-weight: 600;
   margin-top: 0.75em;
 }
 
 /* Keep margin: 0 so Crepe's list-item bullet wrapper stays perfectly centered with line 1 */
-.wed-editor-host .milkdown .ProseMirror p {
+.wedit-editor-host .milkdown .ProseMirror p {
   font-size: 1em;
-  line-height: var(--wed-line-height);
-  text-align: var(--wed-text-align);
+  line-height: var(--wedit-line-height);
+  text-align: var(--wedit-text-align);
   margin: 0;
   padding: 3px 0;
 }
 
-.wed-editor-host .milkdown .milkdown-list-item-block li {
+.wedit-editor-host .milkdown .milkdown-list-item-block li {
   gap: 6px;
 }
 
-.wed-editor-host .milkdown .milkdown-list-item-block li .label-wrapper {
-  height: calc(var(--wed-font-size) * var(--wed-line-height) + 6px);
+.wedit-editor-host .milkdown .milkdown-list-item-block li .label-wrapper {
+  height: calc(var(--wedit-font-size) * var(--wedit-line-height) + 6px);
   width: 22px;
 }
 
-.wed-editor-host .milkdown .milkdown-list-item-block li .label-wrapper .label {
-  height: calc(var(--wed-font-size) * var(--wed-line-height) + 6px);
-  line-height: var(--wed-line-height);
+.wedit-editor-host .milkdown .milkdown-list-item-block li .label-wrapper .label {
+  height: calc(var(--wedit-font-size) * var(--wedit-line-height) + 6px);
+  line-height: var(--wedit-line-height);
   padding: 3px 0;
   width: 22px;
 }
 
-.wed-editor-host .milkdown .ProseMirror strong {
+.wedit-editor-host .milkdown .ProseMirror strong {
   font-weight: 600;
 }
 
-.wed-editor-host .milkdown .ProseMirror code:not(pre code) {
+.wedit-editor-host .milkdown .ProseMirror code:not(pre code) {
   display: inline;
   font-size: 0.8125em;
   line-height: inherit;
@@ -584,7 +584,7 @@ body {
 }
 
 /* WYSIWYG code block: single unified surface without nested CM background box */
-.wed-editor-host .milkdown .milkdown-code-block {
+.wedit-editor-host .milkdown .milkdown-code-block {
   background: var(--code-block-bg);
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
@@ -592,7 +592,7 @@ body {
 }
 
 /* Float language picker & copy buttons in top-right so they reserve zero vertical space */
-.wed-editor-host .milkdown .milkdown-code-block .tools {
+.wedit-editor-host .milkdown .milkdown-code-block .tools {
   position: absolute;
   top: 6px;
   right: 8px;
@@ -601,12 +601,12 @@ body {
   pointer-events: none;
 }
 
-.wed-editor-host .milkdown .milkdown-code-block .tools .language-button,
-.wed-editor-host .milkdown .milkdown-code-block .tools .tools-button-group {
+.wedit-editor-host .milkdown .milkdown-code-block .tools .language-button,
+.wedit-editor-host .milkdown .milkdown-code-block .tools .tools-button-group {
   pointer-events: auto;
 }
 
-.wed-editor-host .milkdown .milkdown-code-block .tools .tools-button-group button {
+.wedit-editor-host .milkdown .milkdown-code-block .tools .tools-button-group button {
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
@@ -614,81 +614,81 @@ body {
   transition: opacity 0.2s ease-in-out, transform 0.1s ease, background-color 0.14s ease, color 0.14s ease;
 }
 
-.wed-editor-host .milkdown .milkdown-code-block .tools .tools-button-group button:active {
+.wedit-editor-host .milkdown .milkdown-code-block .tools .tools-button-group button:active {
   transform: scale(0.96);
   background: var(--bg-active);
 }
 
-.wed-editor-host .milkdown .milkdown-code-block .tools .copy-button[data-copy-state='copied'] {
+.wedit-editor-host .milkdown .milkdown-code-block .tools .copy-button[data-copy-state='copied'] {
   color: var(--status-saved);
 }
 
-.wed-editor-host .milkdown .milkdown-code-block .tools .copy-button[data-copy-state='error'] {
+.wedit-editor-host .milkdown .milkdown-code-block .tools .copy-button[data-copy-state='error'] {
   color: var(--status-error);
 }
 
-.wed-editor-host .milkdown .milkdown-code-block .tools .copy-button[data-copy-state] svg {
+.wedit-editor-host .milkdown .milkdown-code-block .tools .copy-button[data-copy-state] svg {
   fill: currentColor;
 }
 
-.wed-editor-host .milkdown .milkdown-code-block .tools .language-button {
+.wedit-editor-host .milkdown .milkdown-code-block .tools .language-button {
   margin-bottom: 0;
 }
 
-.wed-editor-host .milkdown .milkdown-code-block .cm-editor,
-.wed-editor-host .milkdown .milkdown-code-block .cm-editor.cm-focused,
-.wed-editor-host .milkdown .milkdown-code-block .cm-scroller,
-.wed-editor-host .milkdown .milkdown-code-block .cm-content,
-.wed-editor-host .milkdown .milkdown-code-block .cm-gutters {
+.wedit-editor-host .milkdown .milkdown-code-block .cm-editor,
+.wedit-editor-host .milkdown .milkdown-code-block .cm-editor.cm-focused,
+.wedit-editor-host .milkdown .milkdown-code-block .cm-scroller,
+.wedit-editor-host .milkdown .milkdown-code-block .cm-content,
+.wedit-editor-host .milkdown .milkdown-code-block .cm-gutters {
   background: transparent !important;
   background-color: transparent !important;
 }
 
 /* Hide line numbers in WYSIWYG code blocks so code aligns cleanly to the left edge */
-.wed-editor-host .milkdown .milkdown-code-block .cm-gutters {
+.wedit-editor-host .milkdown .milkdown-code-block .cm-gutters {
   display: none !important;
 }
 
-.wed-editor-host .milkdown .milkdown-code-block .cm-content,
-.wed-editor-host .milkdown .milkdown-code-block .cm-line {
+.wedit-editor-host .milkdown .milkdown-code-block .cm-content,
+.wedit-editor-host .milkdown .milkdown-code-block .cm-line {
   padding-left: 0;
   padding-right: 0;
 }
 
-.wed-editor-host .milkdown .milkdown-code-block .cm-activeLine,
-.wed-editor-host .milkdown .milkdown-code-block .cm-activeLineGutter {
+.wedit-editor-host .milkdown .milkdown-code-block .cm-activeLine,
+.wedit-editor-host .milkdown .milkdown-code-block .cm-activeLineGutter {
   background: transparent !important;
   background-color: transparent !important;
 }
 
-.wed-editor-host .milkdown .milkdown-code-block .cm-editor,
-.wed-editor-host .milkdown .milkdown-code-block .cm-scroller,
-.wed-editor-host .milkdown .milkdown-code-block .cm-content,
-.wed-editor-host .milkdown .milkdown-code-block .cm-line,
-.wed-editor-host .milkdown .milkdown-code-block pre,
-.wed-editor-host .milkdown .milkdown-code-block code {
+.wedit-editor-host .milkdown .milkdown-code-block .cm-editor,
+.wedit-editor-host .milkdown .milkdown-code-block .cm-scroller,
+.wedit-editor-host .milkdown .milkdown-code-block .cm-content,
+.wedit-editor-host .milkdown .milkdown-code-block .cm-line,
+.wedit-editor-host .milkdown .milkdown-code-block pre,
+.wedit-editor-host .milkdown .milkdown-code-block code {
   font-family: var(--font-mono);
-  font-size: calc(var(--wed-font-size) * 0.8125);
+  font-size: calc(var(--wedit-font-size) * 0.8125);
   line-height: 1.55;
 }
 
 /* WYSIWYG blockquote refinement */
-.wed-editor-host .milkdown .ProseMirror blockquote {
+.wedit-editor-host .milkdown .ProseMirror blockquote {
   padding-left: 16px;
   color: var(--text-muted);
 }
 
-.wed-editor-host .milkdown .ProseMirror blockquote p,
-.wed-editor-host .milkdown .ProseMirror blockquote li {
+.wedit-editor-host .milkdown .ProseMirror blockquote p,
+.wedit-editor-host .milkdown .ProseMirror blockquote li {
   color: var(--text-muted);
 }
 
-.wed-editor-host .milkdown .ProseMirror blockquote::before {
+.wedit-editor-host .milkdown .ProseMirror blockquote::before {
   width: 3px;
   background: var(--border-strong);
 }
 
-.wed-source-host {
+.wedit-source-host {
   flex: 1;
   width: 100%;
   margin: 0;
@@ -697,7 +697,7 @@ body {
   flex-direction: column;
 }
 
-.wed-source-card {
+.wedit-source-card {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -709,26 +709,26 @@ body {
   overflow: hidden;
 }
 
-.wed-source-editor .cm-foldGutter .cm-gutterElement {
+.wedit-source-editor .cm-foldGutter .cm-gutterElement {
   min-width: 18px;
   padding: 0 2px;
 }
 
-.wed-source-editor .cm-editor .cm-foldPlaceholder {
+.wedit-source-editor .cm-editor .cm-foldPlaceholder {
   background: var(--bg-page);
   color: var(--text-primary);
   border-color: var(--border-subtle);
   font: 13px var(--font-sans);
 }
 
-.wed-lang-btn {
+.wedit-lang-btn {
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.wed-source-wrap-toggle {
+.wedit-source-wrap-toggle {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -744,17 +744,17 @@ body {
   -webkit-touch-callout: none;
 }
 
-.wed-source-wrap-toggle[hidden] {
+.wedit-source-wrap-toggle[hidden] {
   display: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .wed-source-wrap-toggle:hover {
+  .wedit-source-wrap-toggle:hover {
     color: var(--text-primary);
   }
 }
 
-.wed-source-wrap-toggle input[type='checkbox'] {
+.wedit-source-wrap-toggle input[type='checkbox'] {
   width: 14px;
   height: 14px;
   margin: 0;
@@ -762,20 +762,20 @@ body {
   cursor: pointer;
 }
 
-.wed-source-editor {
+.wedit-source-editor {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-.wed-source-editor .cm-editor {
+.wedit-source-editor .cm-editor {
   flex: 1;
   min-height: 100%;
 }
 
 /* Initial load / fatal error state */
-.wed-message-state {
+.wedit-message-state {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -788,7 +788,7 @@ body {
   font-size: 13px;
 }
 
-.wed-message-state[hidden] {
+.wedit-message-state[hidden] {
   display: none;
 }
 
@@ -800,32 +800,32 @@ body {
     --editor-pad-left: max(48px, env(safe-area-inset-left, 0px));
   }
 
-  .wed-topbar {
+  .wedit-topbar {
     gap: 8px;
     padding-left: max(12px, env(safe-area-inset-left, 0px));
     padding-right: max(12px, env(safe-area-inset-right, 0px));
   }
 
-  .wed-filename {
+  .wedit-filename {
     max-width: 34vw;
   }
 
-  .wed-editor-host .milkdown .ProseMirror {
+  .wedit-editor-host .milkdown .ProseMirror {
     overflow-wrap: anywhere;
   }
 
-  .wed-source-host {
+  .wedit-source-host {
     padding: 0;
   }
 
-  .wed-source-card {
+  .wedit-source-card {
     min-height: calc(100vh - var(--header-height));
     min-height: calc(100dvh - var(--header-height) - env(safe-area-inset-top, 0px));
   }
 }
 
 @media (max-width: 720px), (pointer: coarse), (hover: none) {
-  .wed-source-editor .cm-content {
+  .wedit-source-editor .cm-content {
     padding:
       12px
       max(12px, env(safe-area-inset-right, 0px))
@@ -833,7 +833,7 @@ body {
       max(8px, env(safe-area-inset-left, 0px));
   }
 
-  .wed-editor-host .milkdown .milkdown-image-block > .image-wrapper {
+  .wedit-editor-host .milkdown .milkdown-image-block > .image-wrapper {
     max-width: 100%;
   }
 }
@@ -846,19 +846,19 @@ body {
     --editor-pad-left: max(18px, env(safe-area-inset-left, 0px));
   }
 
-  .wed-topbar .wed-btn { height: 40px; }
-  .wed-topbar .wed-btn-icon { width: 40px; }
+  .wedit-topbar .wedit-btn { height: 40px; }
+  .wedit-topbar .wedit-btn-icon { width: 40px; }
 
-  .wed-banner .wed-btn {
+  .wedit-banner .wedit-btn {
     height: 32px;
   }
 
-  .wed-source-wrap-toggle {
+  .wedit-source-wrap-toggle {
     gap: 8px;
     min-height: 36px;
   }
 
-  .wed-source-wrap-toggle input[type='checkbox'] {
+  .wedit-source-wrap-toggle input[type='checkbox'] {
     width: 18px;
     height: 18px;
   }
@@ -871,21 +871,21 @@ body {
   input,
   textarea,
   select,
-  .wed-source-editor .cm-editor,
-  .wed-source-editor .cm-content,
-  .wed-editor-host .milkdown .milkdown-code-block .cm-editor,
-  .wed-editor-host .milkdown .milkdown-code-block .cm-content {
+  .wedit-source-editor .cm-editor,
+  .wedit-source-editor .cm-content,
+  .wedit-editor-host .milkdown .milkdown-code-block .cm-editor,
+  .wedit-editor-host .milkdown .milkdown-code-block .cm-content {
     font-size: 16px !important;
   }
 
   /* Touch devices pin body typography to 17px: font_size config is desktop-only,
      and >= 16px prevents iOS Safari from auto-zooming focused editors. */
   :root {
-    --wed-font-size: 17px !important;
+    --wedit-font-size: 17px !important;
   }
 
-  .wed-editor-host .milkdown .ProseMirror {
-    font-size: var(--wed-font-size) !important;
+  .wedit-editor-host .milkdown .ProseMirror {
+    font-size: var(--wedit-font-size) !important;
     overflow-wrap: anywhere;
     touch-action: manipulation;
     -webkit-user-select: text;
@@ -893,33 +893,33 @@ body {
   }
 
   /* Keep pinch zoom and native selection; manipulation only drops double-tap zoom. */
-  .wed-source-editor .cm-scroller,
-  .wed-editor-host .milkdown .milkdown-code-block .cm-scroller {
+  .wedit-source-editor .cm-scroller,
+  .wedit-editor-host .milkdown .milkdown-code-block .cm-scroller {
     touch-action: manipulation;
     overscroll-behavior-x: contain;
   }
 
   /* Floating formatting toolbar can be wider than narrow screens; scroll it instead of clipping. */
-  .wed-editor-host .milkdown .milkdown-toolbar {
+  .wedit-editor-host .milkdown .milkdown-toolbar {
     max-width: calc(100vw - 16px);
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
   }
 
-  .wed-editor-host .milkdown .milkdown-toolbar::-webkit-scrollbar {
+  .wedit-editor-host .milkdown .milkdown-toolbar::-webkit-scrollbar {
     display: none;
   }
 
   /* Reserve space so touch controls never cover the first line of code. */
-  .wed-editor-host .milkdown .milkdown-code-block .tools {
+  .wedit-editor-host .milkdown .milkdown-code-block .tools {
     position: static;
     flex-wrap: wrap;
     margin-bottom: 6px;
   }
 
-  .wed-editor-host .milkdown .milkdown-code-block .tools .language-button,
-  .wed-editor-host .milkdown .milkdown-code-block .tools .tools-button-group button {
+  .wedit-editor-host .milkdown .milkdown-code-block .tools .language-button,
+  .wedit-editor-host .milkdown .milkdown-code-block .tools .tools-button-group button {
     opacity: 1;
     min-height: 36px;
     padding: 6px 12px;
@@ -929,26 +929,26 @@ body {
 /* ------------------------------------------------------------------ */
 /* Frontmatter properties panel (Notion-clean + Morandi soft pills)     */
 /* ------------------------------------------------------------------ */
-.wed-frontmatter-host {
+.wedit-frontmatter-host {
   padding: 14px var(--editor-pad-right) 0 var(--editor-pad-left);
 }
 
-.wed-frontmatter-host[hidden] {
+.wedit-frontmatter-host[hidden] {
   display: none;
 }
 
-.wed-fm {
+.wedit-fm {
   margin: 0;
   padding: 0 0 6px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-primary);
 }
 
-.wed-fm [hidden] {
+.wedit-fm [hidden] {
   display: none !important;
 }
 
-.wed-fm-header {
+.wedit-fm-header {
   position: relative;
   display: flex;
   align-items: center;
@@ -957,7 +957,7 @@ body {
   transition: background-color 140ms ease;
 }
 
-.wed-fm-toggle {
+.wedit-fm-toggle {
   flex: 1;
   min-width: 0;
   height: 32px;
@@ -981,25 +981,25 @@ body {
   -webkit-touch-callout: none;
 }
 
-.wed-fm[data-expanded='true'] .wed-fm-toggle {
+.wedit-fm[data-expanded='true'] .wedit-fm-toggle {
   padding-right: 58px;
 }
 
-.wed-fm-toggle:focus-visible,
-.wed-fm-yaml-btn:focus-visible,
-.wed-fm-type-btn:focus-visible,
-.wed-fm-delete-btn:focus-visible,
-.wed-fm-add:focus-visible,
-.wed-fm-switch:focus-visible,
-.wed-fm-complex-btn:focus-visible,
-.wed-fm-pill-remove:focus-visible,
-.wed-fm-menu-item:focus-visible,
-.wed-fm-toast-undo:focus-visible {
+.wedit-fm-toggle:focus-visible,
+.wedit-fm-yaml-btn:focus-visible,
+.wedit-fm-type-btn:focus-visible,
+.wedit-fm-delete-btn:focus-visible,
+.wedit-fm-add:focus-visible,
+.wedit-fm-switch:focus-visible,
+.wedit-fm-complex-btn:focus-visible,
+.wedit-fm-pill-remove:focus-visible,
+.wedit-fm-menu-item:focus-visible,
+.wedit-fm-toast-undo:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.wed-fm-chevron {
+.wedit-fm-chevron {
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
@@ -1010,23 +1010,23 @@ body {
   transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.wed-fm-chevron svg {
+.wedit-fm-chevron svg {
   width: 14px;
   height: 14px;
   display: block;
 }
 
-.wed-fm[data-expanded='true'] .wed-fm-chevron {
+.wedit-fm[data-expanded='true'] .wedit-fm-chevron {
   transform: rotate(90deg);
 }
 
-.wed-fm-title {
+.wedit-fm-title {
   color: var(--text-secondary);
   white-space: nowrap;
   flex: 0 0 auto;
 }
 
-.wed-fm-count {
+.wedit-fm-count {
   min-width: 17px;
   height: 17px;
   padding: 0 5px;
@@ -1043,11 +1043,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.wed-fm-count[data-invalid] {
+.wedit-fm-count[data-invalid] {
   color: var(--fm-danger);
 }
 
-.wed-fm-summary {
+.wedit-fm-summary {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -1058,12 +1058,12 @@ body {
   white-space: nowrap;
 }
 
-.wed-fm-summary[hidden],
-.wed-fm[data-expanded='true'] .wed-fm-summary {
+.wedit-fm-summary[hidden],
+.wedit-fm[data-expanded='true'] .wedit-fm-summary {
   display: none !important;
 }
 
-.wed-fm-summary-date {
+.wedit-fm-summary-date {
   flex: 0 0 auto;
   margin-right: 2px;
   font-family: var(--font-mono);
@@ -1073,7 +1073,7 @@ body {
   white-space: nowrap;
 }
 
-.wed-fm-summary-pill {
+.wedit-fm-summary-pill {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 88px;
@@ -1086,7 +1086,7 @@ body {
   text-overflow: ellipsis;
 }
 
-.wed-fm-yaml-btn {
+.wedit-fm-yaml-btn {
   position: absolute;
   right: 8px;
   top: 50%;
@@ -1113,18 +1113,18 @@ body {
   -webkit-user-select: none;
 }
 
-.wed-fm-yaml-btn[aria-pressed='true'] {
+.wedit-fm-yaml-btn[aria-pressed='true'] {
   color: var(--text-primary);
   background: var(--bg-hover);
   opacity: 0.9;
 }
 
-.wed-fm-yaml-btn:disabled {
+.wedit-fm-yaml-btn:disabled {
   cursor: default;
   opacity: 0.4 !important;
 }
 
-.wed-fm-collapse {
+.wedit-fm-collapse {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
@@ -1133,12 +1133,12 @@ body {
     opacity 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.wed-fm[data-expanded='true'] .wed-fm-collapse {
+.wedit-fm[data-expanded='true'] .wedit-fm-collapse {
   grid-template-rows: 1fr;
   opacity: 1;
 }
 
-.wed-fm-collapse-inner {
+.wedit-fm-collapse-inner {
   min-height: 0;
   overflow: hidden;
   margin-inline: -12px;
@@ -1147,20 +1147,20 @@ body {
   transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.wed-fm[data-expanded='true'] .wed-fm-collapse-inner {
+.wedit-fm[data-expanded='true'] .wedit-fm-collapse-inner {
   transform: translateY(0);
 }
 
-.wed-fm-visual {
+.wedit-fm-visual {
   padding-top: 3px;
 }
 
-.wed-fm-fields {
+.wedit-fm-fields {
   display: flex;
   flex-direction: column;
 }
 
-.wed-fm-row-shell {
+.wedit-fm-row-shell {
   display: grid;
   grid-template-rows: 1fr;
   margin: 0 -10px;
@@ -1171,18 +1171,18 @@ body {
     opacity 180ms ease;
 }
 
-.wed-fm-row-shell.is-leaving {
+.wedit-fm-row-shell.is-leaving {
   grid-template-rows: 0fr;
   opacity: 0;
   pointer-events: none;
 }
 
-.wed-fm-row-shell.is-entering .wed-fm-row {
+.wedit-fm-row-shell.is-entering .wedit-fm-row {
   transform-origin: left center;
-  animation: wed-fm-row-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: wedit-fm-row-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
-.wed-fm-row {
+.wedit-fm-row {
   min-height: 0;
   overflow: hidden;
   display: grid;
@@ -1193,11 +1193,11 @@ body {
   border-radius: 8px;
 }
 
-.wed-fm-row:focus-within {
+.wedit-fm-row:focus-within {
   background: var(--bg-hover);
 }
 
-.wed-fm-type-btn {
+.wedit-fm-type-btn {
   width: 24px;
   height: 24px;
   margin: 0;
@@ -1218,17 +1218,17 @@ body {
   touch-action: manipulation;
 }
 
-.wed-fm-type-btn svg {
+.wedit-fm-type-btn svg {
   width: 16px;
   height: 16px;
   display: block;
 }
 
-.wed-fm-row:focus-within .wed-fm-type-btn {
+.wedit-fm-row:focus-within .wedit-fm-type-btn {
   opacity: 0.9;
 }
 
-.wed-fm-key-input {
+.wedit-fm-key-input {
   width: 100%;
   min-width: 0;
   height: 26px;
@@ -1246,33 +1246,33 @@ body {
   text-overflow: ellipsis;
 }
 
-.wed-fm-key-input::placeholder,
-.wed-fm-value-input::placeholder,
-.wed-fm-tags-input::placeholder {
+.wedit-fm-key-input::placeholder,
+.wedit-fm-value-input::placeholder,
+.wedit-fm-tags-input::placeholder {
   color: var(--text-muted);
   opacity: 0.75;
 }
 
-.wed-fm-key-input:focus,
-.wed-fm-value-input:focus,
-.wed-fm-tags-input:focus,
-.wed-fm-complex-btn:focus {
+.wedit-fm-key-input:focus,
+.wedit-fm-value-input:focus,
+.wedit-fm-tags-input:focus,
+.wedit-fm-complex-btn:focus {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
 
-.wed-fm-key-input.is-invalid {
+.wedit-fm-key-input.is-invalid {
   color: var(--fm-danger);
 }
 
-.wed-fm-value {
+.wedit-fm-value {
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.wed-fm-value-input {
+.wedit-fm-value-input {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
@@ -1289,14 +1289,14 @@ body {
   outline: none;
 }
 
-.wed-fm-date-input {
+.wedit-fm-date-input {
   font-family: var(--font-mono);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
 
-.wed-fm-tags {
+.wedit-fm-tags {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -1307,11 +1307,11 @@ body {
   border-radius: 6px;
 }
 
-.wed-fm-tags:focus-within {
+.wedit-fm-tags:focus-within {
   background: var(--bg-hover);
 }
 
-.wed-fm-pill {
+.wedit-fm-pill {
   display: inline-flex;
   align-items: center;
   gap: 1px;
@@ -1324,53 +1324,53 @@ body {
   transform-origin: left center;
 }
 
-.wed-fm-pill.is-entering {
-  animation: wed-fm-pill-in 180ms cubic-bezier(0.23, 1, 0.32, 1) both;
+.wedit-fm-pill.is-entering {
+  animation: wedit-fm-pill-in 180ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
-.wed-fm-pill[data-color='0'],
-.wed-fm-summary-pill[data-color='0'] {
+.wedit-fm-pill[data-color='0'],
+.wedit-fm-summary-pill[data-color='0'] {
   background: var(--fm-pill-0-bg);
   color: var(--fm-pill-0-fg);
 }
 
-.wed-fm-pill[data-color='1'],
-.wed-fm-summary-pill[data-color='1'] {
+.wedit-fm-pill[data-color='1'],
+.wedit-fm-summary-pill[data-color='1'] {
   background: var(--fm-pill-1-bg);
   color: var(--fm-pill-1-fg);
 }
 
-.wed-fm-pill[data-color='2'],
-.wed-fm-summary-pill[data-color='2'] {
+.wedit-fm-pill[data-color='2'],
+.wedit-fm-summary-pill[data-color='2'] {
   background: var(--fm-pill-2-bg);
   color: var(--fm-pill-2-fg);
 }
 
-.wed-fm-pill[data-color='3'],
-.wed-fm-summary-pill[data-color='3'] {
+.wedit-fm-pill[data-color='3'],
+.wedit-fm-summary-pill[data-color='3'] {
   background: var(--fm-pill-3-bg);
   color: var(--fm-pill-3-fg);
 }
 
-.wed-fm-pill[data-color='4'],
-.wed-fm-summary-pill[data-color='4'] {
+.wedit-fm-pill[data-color='4'],
+.wedit-fm-summary-pill[data-color='4'] {
   background: var(--fm-pill-4-bg);
   color: var(--fm-pill-4-fg);
 }
 
-.wed-fm-pill[data-color='5'],
-.wed-fm-summary-pill[data-color='5'] {
+.wedit-fm-pill[data-color='5'],
+.wedit-fm-summary-pill[data-color='5'] {
   background: var(--fm-pill-5-bg);
   color: var(--fm-pill-5-fg);
 }
 
-.wed-fm-pill-text {
+.wedit-fm-pill-text {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 190px;
 }
 
-.wed-fm-pill-remove {
+.wedit-fm-pill-remove {
   width: 14px;
   height: 14px;
   margin: 0;
@@ -1393,11 +1393,11 @@ body {
   touch-action: manipulation;
 }
 
-.wed-fm-pill:focus-within .wed-fm-pill-remove {
+.wedit-fm-pill:focus-within .wedit-fm-pill-remove {
   opacity: 0.6;
 }
 
-.wed-fm-tags-input {
+.wedit-fm-tags-input {
   flex: 1 1 64px;
   min-width: 64px;
   height: 24px;
@@ -1413,7 +1413,7 @@ body {
   outline: none;
 }
 
-.wed-fm-switch {
+.wedit-fm-switch {
   position: relative;
   flex: 0 0 auto;
   width: 36px;
@@ -1428,11 +1428,11 @@ body {
   touch-action: manipulation;
 }
 
-.wed-fm-switch[aria-checked='true'] {
+.wedit-fm-switch[aria-checked='true'] {
   background: var(--fm-switch-on);
 }
 
-.wed-fm-switch-thumb {
+.wedit-fm-switch-thumb {
   position: absolute;
   top: 2px;
   left: 2px;
@@ -1449,19 +1449,19 @@ body {
     width 140ms ease;
 }
 
-.wed-fm-switch[aria-checked='true'] .wed-fm-switch-thumb {
+.wedit-fm-switch[aria-checked='true'] .wedit-fm-switch-thumb {
   transform: translateX(16px);
 }
 
-.wed-fm-switch:active .wed-fm-switch-thumb {
+.wedit-fm-switch:active .wedit-fm-switch-thumb {
   width: 18px;
 }
 
-.wed-fm-switch[aria-checked='true']:active .wed-fm-switch-thumb {
+.wedit-fm-switch[aria-checked='true']:active .wedit-fm-switch-thumb {
   transform: translateX(14px);
 }
 
-.wed-fm-bool-label {
+.wedit-fm-bool-label {
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text-muted);
@@ -1469,7 +1469,7 @@ body {
   -webkit-user-select: none;
 }
 
-.wed-fm-complex-btn {
+.wedit-fm-complex-btn {
   min-width: 0;
   max-width: 100%;
   height: 26px;
@@ -1492,7 +1492,7 @@ body {
   touch-action: manipulation;
 }
 
-.wed-fm-complex-badge {
+.wedit-fm-complex-badge {
   flex: 0 0 auto;
   padding: 1px 5px;
   border-radius: 4px;
@@ -1502,7 +1502,7 @@ body {
   line-height: 1.35;
 }
 
-.wed-fm-complex-summary {
+.wedit-fm-complex-summary {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1510,7 +1510,7 @@ body {
   opacity: 0.82;
 }
 
-.wed-fm-delete-btn {
+.wedit-fm-delete-btn {
   width: 24px;
   height: 24px;
   margin: 0;
@@ -1531,17 +1531,17 @@ body {
   touch-action: manipulation;
 }
 
-.wed-fm-delete-btn svg {
+.wedit-fm-delete-btn svg {
   width: 15px;
   height: 15px;
   display: block;
 }
 
-.wed-fm-row:focus-within .wed-fm-delete-btn {
+.wedit-fm-row:focus-within .wedit-fm-delete-btn {
   opacity: 0.55;
 }
 
-.wed-fm-add {
+.wedit-fm-add {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1565,7 +1565,7 @@ body {
   touch-action: manipulation;
 }
 
-.wed-fm-add-icon {
+.wedit-fm-add-icon {
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
@@ -1574,31 +1574,31 @@ body {
   justify-content: center;
 }
 
-.wed-fm-add-icon svg {
+.wedit-fm-add-icon svg {
   width: 15px;
   height: 15px;
   display: block;
 }
 
-.wed-fm:focus-within .wed-fm-add {
+.wedit-fm:focus-within .wedit-fm-add {
   opacity: 0.85;
 }
 
-.wed-fm:focus-within .wed-fm-yaml-btn {
+.wedit-fm:focus-within .wedit-fm-yaml-btn {
   opacity: 0.95;
 }
 
-.wed-fm-yaml-view {
+.wedit-fm-yaml-view {
   padding-top: 4px;
 }
 
-.wed-fm-yaml-shell {
+.wedit-fm-yaml-shell {
   position: relative;
   margin: 0 -10px;
 }
 
-.wed-fm-yaml-pre,
-.wed-fm-yaml-input {
+.wedit-fm-yaml-pre,
+.wedit-fm-yaml-input {
   box-sizing: border-box;
   width: 100%;
   margin: 0;
@@ -1614,7 +1614,7 @@ body {
   word-break: break-word;
 }
 
-.wed-fm-yaml-pre {
+.wedit-fm-yaml-pre {
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -1622,7 +1622,7 @@ body {
   color: var(--text-primary);
 }
 
-.wed-fm-yaml-pre code {
+.wedit-fm-yaml-pre code {
   font: inherit;
   letter-spacing: inherit;
   tab-size: inherit;
@@ -1631,7 +1631,7 @@ body {
   word-break: inherit;
 }
 
-.wed-fm-yaml-input {
+.wedit-fm-yaml-input {
   position: relative;
   display: block;
   min-height: 72px;
@@ -1644,44 +1644,44 @@ body {
   -webkit-text-fill-color: transparent;
 }
 
-.wed-fm-yaml-input::selection {
+.wedit-fm-yaml-input::selection {
   background: var(--source-selection-bg);
   color: transparent;
 }
 
-.wed-fm-yaml-key {
+.wedit-fm-yaml-key {
   color: var(--cm-yaml-key);
 }
 
-.wed-fm-yaml-str {
+.wedit-fm-yaml-str {
   color: var(--cm-yaml-string);
 }
 
-.wed-fm-yaml-num {
+.wedit-fm-yaml-num {
   color: var(--cm-yaml-number);
 }
 
-.wed-fm-yaml-bool {
+.wedit-fm-yaml-bool {
   color: var(--cm-yaml-bool);
 }
 
-.wed-fm-yaml-null {
+.wedit-fm-yaml-null {
   color: var(--cm-yaml-null);
 }
 
-.wed-fm-yaml-comment {
+.wedit-fm-yaml-comment {
   color: var(--cm-yaml-comment);
 }
 
-.wed-fm-yaml-anchor {
+.wedit-fm-yaml-anchor {
   color: var(--cm-yaml-anchor);
 }
 
-.wed-fm-yaml-punct {
+.wedit-fm-yaml-punct {
   color: var(--cm-md-marker);
 }
 
-.wed-fm-yaml-hint {
+.wedit-fm-yaml-hint {
   margin: 2px -10px 0;
   padding: 4px 10px;
   border-radius: 6px;
@@ -1691,17 +1691,17 @@ body {
   color: var(--text-muted);
 }
 
-.wed-fm-yaml-hint[data-tone='error'] {
+.wedit-fm-yaml-hint[data-tone='error'] {
   color: var(--fm-danger);
   background: color-mix(in srgb, var(--fm-danger) 8%, transparent);
 }
 
-.wed-fm-yaml-hint[data-tone='info'] {
+.wedit-fm-yaml-hint[data-tone='info'] {
   color: var(--text-secondary);
   background: var(--bg-hover);
 }
 
-.wed-fm-menu {
+.wedit-fm-menu {
   position: fixed;
   z-index: 80;
   min-width: 168px;
@@ -1713,10 +1713,10 @@ body {
   backdrop-filter: blur(18px) saturate(170%);
   -webkit-backdrop-filter: blur(18px) saturate(170%);
   transform-origin: top left;
-  animation: wed-fm-menu-in 160ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: wedit-fm-menu-in 160ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
-.wed-fm-menu-item {
+.wedit-fm-menu-item {
   width: 100%;
   height: 30px;
   padding: 0 8px;
@@ -1734,7 +1734,7 @@ body {
   touch-action: manipulation;
 }
 
-.wed-fm-menu-icon {
+.wedit-fm-menu-icon {
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
@@ -1744,18 +1744,18 @@ body {
   color: var(--text-muted);
 }
 
-.wed-fm-menu-icon svg {
+.wedit-fm-menu-icon svg {
   width: 15px;
   height: 15px;
   display: block;
 }
 
-.wed-fm-menu-item-label {
+.wedit-fm-menu-item-label {
   flex: 1;
   white-space: nowrap;
 }
 
-.wed-fm-menu-check {
+.wedit-fm-menu-check {
   width: 14px;
   height: 14px;
   flex: 0 0 14px;
@@ -1765,27 +1765,27 @@ body {
   color: var(--accent);
 }
 
-.wed-fm-menu-check svg {
+.wedit-fm-menu-check svg {
   width: 14px;
   height: 14px;
   display: block;
 }
 
-.wed-fm-menu-item[data-danger='true'] {
+.wedit-fm-menu-item[data-danger='true'] {
   color: var(--fm-danger);
 }
 
-.wed-fm-menu-item[data-danger='true'] .wed-fm-menu-icon {
+.wedit-fm-menu-item[data-danger='true'] .wedit-fm-menu-icon {
   color: inherit;
 }
 
-.wed-fm-menu-sep {
+.wedit-fm-menu-sep {
   height: 1px;
   margin: 4px;
   background: var(--border-subtle);
 }
 
-.wed-fm-toast {
+.wedit-fm-toast {
   position: fixed;
   left: 50%;
   bottom: calc(22px + env(safe-area-inset-bottom, 0px));
@@ -1806,25 +1806,25 @@ body {
   font-family: var(--font-sans);
   font-size: 12.5px;
   line-height: 1.3;
-  animation: wed-fm-toast-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: wedit-fm-toast-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
-.wed-fm-toast.is-leaving {
-  animation: wed-fm-toast-out 170ms cubic-bezier(0.23, 1, 0.32, 1) both;
+.wedit-fm-toast.is-leaving {
+  animation: wedit-fm-toast-out 170ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
-.wed-fm-toast-text {
+.wedit-fm-toast-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.wed-fm-toast-sep {
+.wedit-fm-toast-sep {
   color: var(--text-muted);
 }
 
-.wed-fm-toast-undo {
+.wedit-fm-toast-undo {
   margin: -2px -4px -2px 0;
   padding: 2px 5px;
   border: 0;
@@ -1839,7 +1839,7 @@ body {
   touch-action: manipulation;
 }
 
-@keyframes wed-fm-row-in {
+@keyframes wedit-fm-row-in {
   from {
     opacity: 0;
     transform: scale(0.93);
@@ -1850,7 +1850,7 @@ body {
   }
 }
 
-@keyframes wed-fm-pill-in {
+@keyframes wedit-fm-pill-in {
   from {
     opacity: 0;
     transform: scale(0.93);
@@ -1861,7 +1861,7 @@ body {
   }
 }
 
-@keyframes wed-fm-menu-in {
+@keyframes wedit-fm-menu-in {
   from {
     opacity: 0;
     transform: scale(0.95);
@@ -1872,7 +1872,7 @@ body {
   }
 }
 
-@keyframes wed-fm-toast-in {
+@keyframes wedit-fm-toast-in {
   from {
     opacity: 0;
     transform: translateX(-50%) scale(0.93);
@@ -1883,7 +1883,7 @@ body {
   }
 }
 
-@keyframes wed-fm-toast-out {
+@keyframes wedit-fm-toast-out {
   from {
     opacity: 1;
     transform: translateX(-50%) scale(1);
@@ -1895,219 +1895,219 @@ body {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .wed-fm-header:hover {
+  .wedit-fm-header:hover {
     background: var(--bg-hover);
   }
 
-  .wed-fm:hover .wed-fm-add {
+  .wedit-fm:hover .wedit-fm-add {
     opacity: 0.85;
   }
 
-  .wed-fm:hover .wed-fm-yaml-btn {
+  .wedit-fm:hover .wedit-fm-yaml-btn {
     opacity: 0.95;
   }
 
-  .wed-fm-row:hover {
+  .wedit-fm-row:hover {
     background: var(--bg-hover);
   }
 
-  .wed-fm-row:hover .wed-fm-type-btn {
+  .wedit-fm-row:hover .wedit-fm-type-btn {
     opacity: 0.9;
   }
 
-  .wed-fm-row:hover .wed-fm-delete-btn {
+  .wedit-fm-row:hover .wedit-fm-delete-btn {
     opacity: 0.55;
   }
 
-  .wed-fm-row:hover .wed-fm-pill-remove {
+  .wedit-fm-row:hover .wedit-fm-pill-remove {
     opacity: 0.55;
   }
 
-  .wed-fm-type-btn:hover,
-  .wed-fm-delete-btn:hover,
-  .wed-fm-pill-remove:hover {
+  .wedit-fm-type-btn:hover,
+  .wedit-fm-delete-btn:hover,
+  .wedit-fm-pill-remove:hover {
     background: var(--bg-active);
     opacity: 1;
   }
 
-  .wed-fm-type-btn:hover {
+  .wedit-fm-type-btn:hover {
     color: var(--text-primary);
   }
 
-  .wed-fm-delete-btn:hover {
+  .wedit-fm-delete-btn:hover {
     color: var(--fm-danger);
   }
 
-  .wed-fm-pill-remove:hover {
+  .wedit-fm-pill-remove:hover {
     color: inherit;
   }
 
-  .wed-fm-add:hover {
+  .wedit-fm-add:hover {
     background: var(--bg-hover);
     color: var(--text-primary);
     opacity: 1;
   }
 
-  .wed-fm-yaml-btn:hover {
+  .wedit-fm-yaml-btn:hover {
     background: var(--bg-hover);
     color: var(--text-primary);
     opacity: 1;
   }
 
-  .wed-fm-complex-btn:hover {
+  .wedit-fm-complex-btn:hover {
     background: var(--bg-hover);
     color: var(--text-secondary);
   }
 
-  .wed-fm-switch:hover {
+  .wedit-fm-switch:hover {
     filter: brightness(0.97);
   }
 
-  .wed-fm-pill:hover .wed-fm-pill-remove {
+  .wedit-fm-pill:hover .wedit-fm-pill-remove {
     opacity: 0.6;
   }
 
-  .wed-fm-menu-item:hover {
+  .wedit-fm-menu-item:hover {
     background: var(--bg-hover);
     color: var(--text-primary);
   }
 
-  .wed-fm-menu-item[data-danger='true']:hover {
+  .wedit-fm-menu-item[data-danger='true']:hover {
     color: var(--fm-danger);
   }
 
-  .wed-fm-toast-undo:hover {
+  .wedit-fm-toast-undo:hover {
     background: var(--bg-hover);
   }
 }
 
 /* Collapsed header exposes no right-side controls; the whole row is the hot zone. */
-.wed-fm[data-expanded='false'] .wed-fm-yaml-btn {
+.wedit-fm[data-expanded='false'] .wedit-fm-yaml-btn {
   visibility: hidden;
   opacity: 0 !important;
   pointer-events: none;
 }
 
 @media (pointer: coarse), (hover: none) {
-  .wed-frontmatter-host {
+  .wedit-frontmatter-host {
     padding-top: 10px;
   }
 
-  .wed-fm-toggle {
+  .wedit-fm-toggle {
     height: 40px;
   }
 
-  .wed-fm-yaml-btn {
+  .wedit-fm-yaml-btn {
     height: 32px;
     padding: 0 10px;
     opacity: 0.9;
   }
 
-  .wed-fm-type-btn,
-  .wed-fm-delete-btn {
+  .wedit-fm-type-btn,
+  .wedit-fm-delete-btn {
     width: 28px;
     height: 30px;
     opacity: 0.85;
   }
 
-  .wed-fm-row {
+  .wedit-fm-row {
     grid-template-columns: 26px minmax(72px, 120px) minmax(0, 1fr) 30px;
     padding: 4px 10px;
   }
 
-  .wed-fm-key-input,
-  .wed-fm-value-input,
-  .wed-fm-tags-input {
+  .wedit-fm-key-input,
+  .wedit-fm-value-input,
+  .wedit-fm-tags-input {
     height: 32px;
   }
 
-  .wed-fm-tags {
+  .wedit-fm-tags {
     min-height: 32px;
     padding: 1px 2px;
   }
 
-  .wed-fm-pill {
+  .wedit-fm-pill {
     padding: 4px 5px 4px 9px;
     font-size: 12px;
   }
 
-  .wed-fm-pill-remove {
+  .wedit-fm-pill-remove {
     width: 18px;
     height: 18px;
     font-size: 14px;
     opacity: 0.7;
   }
 
-  .wed-fm-switch {
+  .wedit-fm-switch {
     width: 44px;
     height: 26px;
   }
 
-  .wed-fm-switch-thumb {
+  .wedit-fm-switch-thumb {
     top: 3px;
     left: 3px;
     width: 20px;
     height: 20px;
   }
 
-  .wed-fm-switch[aria-checked='true'] .wed-fm-switch-thumb {
+  .wedit-fm-switch[aria-checked='true'] .wedit-fm-switch-thumb {
     transform: translateX(18px);
   }
 
-  .wed-fm-switch:active .wed-fm-switch-thumb {
+  .wedit-fm-switch:active .wedit-fm-switch-thumb {
     width: 22px;
   }
 
-  .wed-fm-switch[aria-checked='true']:active .wed-fm-switch-thumb {
+  .wedit-fm-switch[aria-checked='true']:active .wedit-fm-switch-thumb {
     transform: translateX(16px);
   }
 
-  .wed-fm-complex-btn {
+  .wedit-fm-complex-btn {
     height: 32px;
   }
 
-  .wed-fm-add {
+  .wedit-fm-add {
     height: 38px;
     opacity: 0.85;
   }
 
-  .wed-fm-menu-item {
+  .wedit-fm-menu-item {
     height: 40px;
     font-size: 14px;
   }
 
-  .wed-fm-toast-undo {
+  .wedit-fm-toast-undo {
     min-height: 32px;
     padding: 4px 8px;
   }
 
-  .wed-fm-yaml-pre,
-  .wed-fm-yaml-input {
+  .wedit-fm-yaml-pre,
+  .wedit-fm-yaml-input {
     font-size: 16px !important;
   }
 
-  .wed-fm-yaml-hint {
+  .wedit-fm-yaml-hint {
     font-size: 12.5px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wed-fm-chevron,
-  .wed-fm-collapse,
-  .wed-fm-collapse-inner,
-  .wed-fm-row-shell,
-  .wed-fm-row,
-  .wed-fm-pill,
-  .wed-fm-switch,
-  .wed-fm-switch-thumb,
-  .wed-fm-menu,
-  .wed-fm-toast,
-  .wed-fm-yaml-btn,
-  .wed-fm-add,
-  .wed-fm-type-btn,
-  .wed-fm-delete-btn,
-  .wed-fm-pill-remove,
-  .wed-fm-header {
+  .wedit-fm-chevron,
+  .wedit-fm-collapse,
+  .wedit-fm-collapse-inner,
+  .wedit-fm-row-shell,
+  .wedit-fm-row,
+  .wedit-fm-pill,
+  .wedit-fm-switch,
+  .wedit-fm-switch-thumb,
+  .wedit-fm-menu,
+  .wedit-fm-toast,
+  .wedit-fm-yaml-btn,
+  .wedit-fm-add,
+  .wedit-fm-type-btn,
+  .wedit-fm-delete-btn,
+  .wedit-fm-pill-remove,
+  .wedit-fm-header {
     transition: none !important;
     animation: none !important;
   }
@@ -2147,10 +2147,10 @@ body {
     print-color-adjust: exact;
   }
 
-  .wed-shell,
-  .wed-main,
-  .wed-editor-host,
-  .wed-editor-host .milkdown {
+  .wedit-shell,
+  .wedit-main,
+  .wedit-editor-host,
+  .wedit-editor-host .milkdown {
     display: block !important;
     height: auto !important;
     min-height: 0 !important;
@@ -2161,13 +2161,13 @@ body {
     background: transparent !important;
   }
 
-  .wed-topbar,
-  .wed-banner,
-  .wed-message-state,
-  .wed-source-host,
-  .wed-frontmatter-host,
-  .wed-fm-menu,
-  .wed-fm-toast,
+  .wedit-topbar,
+  .wedit-banner,
+  .wedit-message-state,
+  .wedit-source-host,
+  .wedit-frontmatter-host,
+  .wedit-fm-menu,
+  .wedit-fm-toast,
   .milkdown-toolbar,
   .milkdown-block-handle,
   .milkdown-slash-menu,
@@ -2206,69 +2206,69 @@ body {
     --crepe-shadow-2: none;
   }
 
-  .wed-editor-host .milkdown .ProseMirror {
+  .wedit-editor-host .milkdown .ProseMirror {
     min-height: 0 !important;
     padding: 0 !important;
     color: #111111 !important;
     text-align: left !important;
   }
 
-  .wed-editor-host .milkdown .ProseMirror h1,
-  .wed-editor-host .milkdown .ProseMirror h2,
-  .wed-editor-host .milkdown .ProseMirror h3,
-  .wed-editor-host .milkdown .ProseMirror h4,
-  .wed-editor-host .milkdown .ProseMirror h5,
-  .wed-editor-host .milkdown .ProseMirror h6 {
+  .wedit-editor-host .milkdown .ProseMirror h1,
+  .wedit-editor-host .milkdown .ProseMirror h2,
+  .wedit-editor-host .milkdown .ProseMirror h3,
+  .wedit-editor-host .milkdown .ProseMirror h4,
+  .wedit-editor-host .milkdown .ProseMirror h5,
+  .wedit-editor-host .milkdown .ProseMirror h6 {
     color: #111111 !important;
     break-after: avoid;
     page-break-after: avoid;
   }
 
-  .wed-editor-host .milkdown .ProseMirror p,
-  .wed-editor-host .milkdown .ProseMirror li {
+  .wedit-editor-host .milkdown .ProseMirror p,
+  .wedit-editor-host .milkdown .ProseMirror li {
     orphans: 3;
     widows: 3;
   }
 
-  .wed-editor-host .milkdown .milkdown-code-block,
-  .wed-editor-host .milkdown .milkdown-image-block,
-  .wed-editor-host .milkdown .ProseMirror blockquote,
-  .wed-editor-host .milkdown .ProseMirror pre {
+  .wedit-editor-host .milkdown .milkdown-code-block,
+  .wedit-editor-host .milkdown .milkdown-image-block,
+  .wedit-editor-host .milkdown .ProseMirror blockquote,
+  .wedit-editor-host .milkdown .ProseMirror pre {
     break-inside: avoid;
     page-break-inside: avoid;
   }
 
-  .wed-editor-host .milkdown .milkdown-table-block tr {
+  .wedit-editor-host .milkdown .milkdown-table-block tr {
     break-inside: avoid;
     page-break-inside: avoid;
   }
 
-  .wed-editor-host .milkdown .milkdown-code-block {
+  .wedit-editor-host .milkdown .milkdown-code-block {
     background: #f7f7f7 !important;
     border-color: #dddddd !important;
   }
 
-  .wed-editor-host .milkdown .ProseMirror img {
+  .wedit-editor-host .milkdown .ProseMirror img {
     max-width: 100% !important;
     height: auto !important;
   }
 
-  .wed-editor-host .milkdown .milkdown-code-block .cm-editor,
-  .wed-editor-host .milkdown .milkdown-code-block .cm-scroller,
-  .wed-editor-host .milkdown .milkdown-code-block .cm-content {
+  .wedit-editor-host .milkdown .milkdown-code-block .cm-editor,
+  .wedit-editor-host .milkdown .milkdown-code-block .cm-scroller,
+  .wedit-editor-host .milkdown .milkdown-code-block .cm-content {
     background: transparent !important;
     color: #111111 !important;
     overflow: visible !important;
   }
 
-  .wed-editor-host .milkdown .ProseMirror blockquote,
-  .wed-editor-host .milkdown .ProseMirror blockquote p,
-  .wed-editor-host .milkdown .ProseMirror blockquote li {
+  .wedit-editor-host .milkdown .ProseMirror blockquote,
+  .wedit-editor-host .milkdown .ProseMirror blockquote p,
+  .wedit-editor-host .milkdown .ProseMirror blockquote li {
     color: #444444 !important;
   }
 }
 
-.wed-languages {
+.wedit-languages {
   inset: auto 12px auto auto;
   margin: 0;
   width: min(240px, calc(100vw - 24px));
@@ -2276,7 +2276,7 @@ body {
   overflow: auto;
 }
 
-.wed-languages input {
+.wedit-languages input {
   position: sticky;
   top: 0;
   width: 100%;

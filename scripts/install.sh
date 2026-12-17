@@ -1,20 +1,20 @@
 #!/bin/sh
-# Install wed from GitHub Releases (Linux musl static binary & macOS).
+# Install wedit from GitHub Releases (Linux musl static binary & macOS).
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/ivanusong/web-editor-cli/master/scripts/install.sh | sh
 #
 # Environment variables:
-#   WED_INSTALL_DIR  Destination directory (default: ~/.local/bin)
-#   WED_VERSION      Specific version tag, e.g. v0.5.0 or 0.5.0 (default: latest)
-#   WED_BASE_URL     Override release base URL (default: https://github.com/ivanusong/web-editor-cli/releases)
+#   WEDIT_INSTALL_DIR  Destination directory (default: ~/.local/bin)
+#   WEDIT_VERSION      Specific version tag, e.g. v0.5.0 or 0.5.0 (default: latest)
+#   WEDIT_BASE_URL     Override release base URL (default: https://github.com/ivanusong/web-editor-cli/releases)
 
 set -eu
 
 REPO="ivanusong/web-editor-cli"
-BIN_NAME="wed"
-INSTALL_DIR="${WED_INSTALL_DIR:-${HOME}/.local/bin}"
-BASE_URL="${WED_BASE_URL:-https://github.com/${REPO}/releases}"
+BIN_NAME="wedit"
+INSTALL_DIR="${WEDIT_INSTALL_DIR:-${HOME}/.local/bin}"
+BASE_URL="${WEDIT_BASE_URL:-https://github.com/${REPO}/releases}"
 
 say() {
   printf '%s\n' "$*"
@@ -78,10 +78,10 @@ main() {
   target="$(detect_target)"
   archive="${BIN_NAME}-${target}.tar.gz"
 
-  if [ -n "${WED_VERSION:-}" ]; then
-    case "$WED_VERSION" in
-      v*) tag="$WED_VERSION" ;;
-      *) tag="v${WED_VERSION}" ;;
+  if [ -n "${WEDIT_VERSION:-}" ]; then
+    case "$WEDIT_VERSION" in
+      v*) tag="$WEDIT_VERSION" ;;
+      *) tag="v${WEDIT_VERSION}" ;;
     esac
     download_prefix="${BASE_URL}/download/${tag}"
   else

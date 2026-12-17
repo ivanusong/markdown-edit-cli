@@ -1,4 +1,4 @@
-# wed · Edit remote files in your local browser
+# wedit · Edit remote files in your local browser
 
 [简体中文](README.zh-CN.md)
 
@@ -9,21 +9,21 @@
 curl -fsSL https://raw.githubusercontent.com/ivanusong/web-editor-cli/master/scripts/install.sh | sh
 
 # Or with Homebrew / mise
-brew install ivanusong/tap/wed
+brew install ivanusong/tap/wedit
 mise use -g github:ivanusong/web-editor-cli
 
-wed README.md
+wedit README.md
 ```
 
-Run the same command locally or in a remote [Rex](https://www.superlogical.com/rex) terminal. Close the last tab and `wed` exits and cleans up the Rex port forward.
+Run the same command locally or in a remote [Rex](https://www.superlogical.com/rex) terminal. Close the last tab and `wedit` exits and cleans up the Rex port forward.
 
-The editor ships as one static binary on Linux (about **4 MiB** on x86_64). Set `WED_INSTALL_DIR` or `WED_VERSION` to customize the install script, or download archives directly from [Releases](https://github.com/ivanusong/web-editor-cli/releases) and put `wed` on your `PATH`.
+The editor ships as one static binary on Linux (about **4 MiB** on x86_64). Set `WEDIT_INSTALL_DIR` or `WEDIT_VERSION` to customize the install script, or download archives directly from [Releases](https://github.com/ivanusong/web-editor-cli/releases) and put `wedit` on your `PATH`.
 
-Open a UTF-8 text file such as `wed compose.yaml` or `wed index.js` to edit source directly. Click the language name to search all bundled CodeMirror languages or choose plain text. Unknown files open as plain text. JSONC uses JSON highlighting and Fish uses Shell highlighting.
+Open a UTF-8 text file such as `wedit compose.yaml` or `wedit index.js` to edit source directly. Click the language name to search all bundled CodeMirror languages or choose plain text. Unknown files open as plain text. JSONC uses JSON highlighting and Fish uses Shell highlighting.
 
 ## Reopening on a slow connection
 
-`wed` tries ports in a fixed order. When the browser address stays the same, cached scripts and styles save about **545 KB** on the next visit.
+`wedit` tries ports in a fixed order. When the browser address stays the same, cached scripts and styles save about **545 KB** on the next visit.
 
 With Chromium simulating 1 Mbps and 300 ms latency, a 64 KiB document took **6.23 s** to open and **1.70 s** to reopen at the same address. Times run from command launch to the first successful keystroke (median of three runs each).
 
@@ -34,7 +34,7 @@ With Chromium simulating 1 Mbps and 300 ms latency, a 64 KiB document took **6.2
 | [Glow](https://github.com/charmbracelet/glow) | Read formatted Markdown in the terminal. |
 | [markdown-preview.nvim](https://github.com/iamcco/markdown-preview.nvim) | Write in Vim or Neovim and follow along in a browser preview. |
 | [Typora](https://typora.io/) | Edit with live formatting in a dedicated desktop app. |
-| **wed** | **Launch from the terminal and edit either the rendered document or source code in your browser.** |
+| **wedit** | **Launch from the terminal and edit either the rendered document or source code in your browser.** |
 
 ## Working with your files
 
@@ -50,14 +50,14 @@ Saving is manual by default. Click Save or press `Ctrl+S` / `⌘S`. With autosav
 ## Common commands
 
 ```bash
-wed post.md --assets-dir assets     # Save attachments in a sibling assets directory
-wed notes.md --port 8080 --no-open  # Print the URL without opening a browser
-wed draft.md --keep-alive           # Keep running after the last tab closes
+wedit post.md --assets-dir assets     # Save attachments in a sibling assets directory
+wedit notes.md --port 8080 --no-open  # Print the URL without opening a browser
+wedit draft.md --keep-alive           # Keep running after the last tab closes
 ```
 
-By default, `wed` listens on `127.0.0.1` using the first free port from `4101` through `4199`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `wed --help` for all options.
+By default, `wedit` listens on `127.0.0.1` using the first free port from `4101` through `4199`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `wedit --help` for all options.
 
-In SSH and headless Linux sessions outside Rex, click the URL printed in the terminal. Alongside localhost, `wed` listens on one additional IPv4 address. It tries Tailscale first (`tailscale ip -4`), then the private SSH server address or the private address used by the default route. It skips opening a browser on the server.
+In SSH and headless Linux sessions outside Rex, click the URL printed in the terminal. Alongside localhost, `wedit` listens on one additional IPv4 address. It tries Tailscale first (`tailscale ip -4`), then the private SSH server address or the private address used by the default route. It skips opening a browser on the server.
 
 **Anyone who can reach the port can read and edit the document and upload files.** Set `lan = false` to disable LAN fallback. An explicit `--host` or configured `host` overrides automatic listening. Use `--host 127.0.0.1` for local access only.
 
@@ -65,24 +65,24 @@ In SSH and headless Linux sessions outside Rex, click the URL printed in the ter
 
 Press `<leader>M` to toggle the current document. The browser follows your Neovim cursor and stops scrolling while you type in the browser. Browser saves reload the buffer if it has no unsaved changes.
 
-With `wed` on your `PATH`, load the plugin with [lazy.nvim](https://github.com/folke/lazy.nvim).
+With `wedit` on your `PATH`, load the plugin with [lazy.nvim](https://github.com/folke/lazy.nvim).
 
 ```lua
 {
   "ivanusong/web-editor-cli",
-  cmd = { "WedOpen", "WedStop", "WedToggle" },
+  cmd = { "WeditOpen", "WeditStop", "WeditToggle" },
   keys = {
-    { "<leader>M", "<cmd>WedToggle<cr>", desc = "Web Live Edit (wed)" },
+    { "<leader>M", "<cmd>WeditToggle<cr>", desc = "Web Live Edit (wedit)" },
   },
   opts = {},
 }
 ```
 
-Use `:WedOpen [file]`, `:WedToggle`, or `:WedStop`. Run `:WedStop!` to stop all plugin sessions.
+Use `:WeditOpen [file]`, `:WeditToggle`, or `:WeditStop`. Run `:WeditStop!` to stop all plugin sessions.
 
 ## Configuration
 
-`wed` automatically loads `~/.config/wed/config.toml` (or `$XDG_CONFIG_HOME/wed/config.toml`) if present. CLI flags override the config file, which overrides the defaults.
+`wedit` automatically loads `~/.config/wedit/config.toml` (or `$XDG_CONFIG_HOME/wedit/config.toml`) if present. CLI flags override the config file, which overrides the defaults.
 
 ```toml
 # Typography & layout
@@ -92,7 +92,7 @@ line_height = 1.65
 content_width = 760
 text_align = "justify"       # "left" (default) or "justify"
 # theme = "https://example.com/theme.css"  # CSS theme: remote URL (fetched with curl and cached) or local .css path
-# custom_css = "~/.config/wed/custom.css"
+# custom_css = "~/.config/wedit/custom.css"
 
 # File & image uploads (empty = same directory as the Markdown file)
 assets_dir = ""
@@ -118,7 +118,7 @@ git clone https://github.com/ivanusong/web-editor-cli.git
 cd web-editor-cli
 cargo build --release
 mkdir -p ~/.local/bin
-cp target/release/wed ~/.local/bin/wed
+cp target/release/wedit ~/.local/bin/wedit
 ```
 
 ## License

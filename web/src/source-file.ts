@@ -14,7 +14,7 @@ export function mountSourceFile(
   let lastEdit = 0;
   let wrap = loadWrapPreference();
   const source = new SourceEditorController({
-    parent: host.querySelector<HTMLElement>('.wed-source-editor')!,
+    parent: host.querySelector<HTMLElement>('.wedit-source-editor')!,
     initialValue,
     language,
     lineWrapping: wrap,
@@ -26,11 +26,11 @@ export function mountSourceFile(
 
   const trigger = document.createElement('button');
   trigger.type = 'button';
-  trigger.className = 'wed-btn wed-lang-btn';
+  trigger.className = 'wedit-btn wedit-lang-btn';
   trigger.title = text.findLanguage;
   trigger.textContent = (language?.name ?? text.plainText) + ' ▾';
   const menu = document.createElement('div');
-  menu.className = 'wed-fm-menu wed-languages';
+  menu.className = 'wedit-fm-menu wedit-languages';
   menu.popover = 'auto';
   trigger.popoverTargetElement = menu;
   const search = document.createElement('input');
@@ -50,7 +50,7 @@ export function mountSourceFile(
       const terms = [name, ...(lang?.alias ?? []), ...(lang?.extensions ?? [])];
       if (!terms.some(term => term.toLowerCase().includes(query))) continue;
       const item = document.createElement('button');
-      item.className = 'wed-fm-menu-item';
+      item.className = 'wedit-fm-menu-item';
       item.textContent = name;
       item.onclick = () => {
         trigger.textContent = name + ' ▾';

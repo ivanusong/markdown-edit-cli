@@ -28,10 +28,10 @@ jobs:
 
       - name: Run tests
         env:
-          WED_SKIP_WEB_BUILD: "1"
+          WEDIT_SKIP_WEB_BUILD: "1"
         run: cargo test
 
       - name: Check build
         env:
-          WED_SKIP_WEB_BUILD: "1"
+          WEDIT_SKIP_WEB_BUILD: "1"
         run: cargo check --all-targets

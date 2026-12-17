@@ -1,6 +1,6 @@
 export type ThemeMode = 'light' | 'dark';
 
-const STORAGE_KEY = 'wed-theme';
+const STORAGE_KEY = 'wedit-theme';
 
 const THEME_COLORS: Record<ThemeMode, string> = {
   light: '#ffffff',
@@ -26,7 +26,7 @@ export function getInitialTheme(): ThemeMode {
 
 export function applyTheme(theme: ThemeMode): void {
   document.documentElement.dataset.theme = theme;
-  const themeColorMeta = document.getElementById('wed-theme-color');
+  const themeColorMeta = document.getElementById('wedit-theme-color');
   if (themeColorMeta) {
     themeColorMeta.setAttribute('content', THEME_COLORS[theme]);
   }

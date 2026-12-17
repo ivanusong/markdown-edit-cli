@@ -3,7 +3,7 @@ local M = {}
 local uv = vim.uv or vim.loop
 
 local config = {
-  cmd = "wed",
+  cmd = "wedit",
   args = {},
   auto_reload = true,
   sync_cursor = true,
@@ -27,7 +27,7 @@ local sessions = {}
 local augroup = vim.api.nvim_create_augroup("WedNvim", { clear = true })
 
 local function notify(msg, level)
-  vim.notify("[wed] " .. msg, level or vim.log.levels.INFO)
+  vim.notify("[wedit] " .. msg, level or vim.log.levels.INFO)
 end
 
 local function close_handle(handle)
@@ -124,7 +124,7 @@ local function schedule_cursor_sync(bufnr)
 end
 
 local function terminate_job(job_id)
-  -- Prefer SIGTERM so `wed` runs graceful shutdown (including `rex fwd close`).
+  -- Prefer SIGTERM so `wedit` runs graceful shutdown (including `rex fwd close`).
   local ok, pid = pcall(vim.fn.jobpid, job_id)
   if ok and type(pid) == "number" and pid > 0 then
     pcall(uv.kill, pid, "sigterm")
@@ -195,7 +195,7 @@ end
 function M.open(file)
   if vim.fn.executable(config.cmd) ~= 1 then
     notify(
-      ("`%s` not found on PATH. Install via: brew install ivanusong/tap/wed"):format(config.cmd),
+      ("`%s` not found on PATH. Install via: brew install ivanusong/tap/wedit"):format(config.cmd),
       vim.log.levels.ERROR
     )
     return
@@ -276,7 +276,7 @@ function M.open(file)
       end
       if is_current and not was_stopping and code ~= 0 then
         local detail = #err_lines > 0 and table.concat(err_lines, " | ") or ("exit code " .. code)
-        notify("wed exited unexpectedly: " .. detail, vim.log.levels.ERROR)
+        notify("wedit exited unexpectedly: " .. detail, vim.log.levels.ERROR)
       end
     end,
   })

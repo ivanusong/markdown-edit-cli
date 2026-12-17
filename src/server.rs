@@ -19,7 +19,7 @@ use tokio::sync::{broadcast, watch, Notify, RwLock};
 use tracing::{debug, error, info, warn};
 
 const MAX_BODY_BYTES: usize = 100 * 1024 * 1024;
-const SESSION_HEADER: &str = "x-wed-session";
+const SESSION_HEADER: &str = "x-wedit-session";
 const UNEXPECTED_DISCONNECT_GRACE_MS: u64 = 15_000;
 const WS_CLOSE_SESSION_MISMATCH: u16 = 4001;
 const WS_PING_INTERVAL: Duration = Duration::from_secs(2);
@@ -1243,7 +1243,7 @@ pub(crate) mod tests {
     ) -> (u16, String, Vec<u8>) {
         let req = match body {
             Some(b) => format!(
-                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wed-Session: test-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Session: test-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
                 b.len()
             ),
             None => format!(
@@ -1263,7 +1263,7 @@ pub(crate) mod tests {
             .map(|ct| format!("Content-Type: {ct}\r\n"))
             .unwrap_or_default();
         let head = format!(
-            "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wed-Session: test-session\r\n{ct_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Session: test-session\r\n{ct_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         );
         let mut req = head.into_bytes();
@@ -1918,7 +1918,7 @@ pub(crate) mod tests {
         assert_eq!(parsed["session_id"], "test-session");
 
         // Stale session header on GET /api/file returns 410 Gone
-        let stale_get = "GET /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wed-Session: old-session\r\nConnection: close\r\n\r\n";
+        let stale_get = "GET /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Session: old-session\r\nConnection: close\r\n\r\n";
         let (status, _, _) = http_raw(addr, stale_get.as_bytes()).await;
         assert_eq!(status, 410);
 
@@ -1926,7 +1926,7 @@ pub(crate) mod tests {
         let payload =
             serde_json::json!({ "base_version": "missing", "content": "from a.md" }).to_string();
         let stale_put = format!(
-            "PUT /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wed-Session: old-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            "PUT /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Session: old-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
             payload.len()
         );
         let (status, _, _) = http_raw(addr, stale_put.as_bytes()).await;
@@ -1942,7 +1942,7 @@ pub(crate) mod tests {
         assert!(!file_b.exists());
 
         // Stale session header on POST /api/upload returns 410 Gone
-        let stale_upload = "POST /api/upload?filename=a.png HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wed-Session: old-session\r\nContent-Type: image/png\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx";
+        let stale_upload = "POST /api/upload?filename=a.png HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Session: old-session\r\nContent-Type: image/png\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx";
         let (status, _, _) = http_raw(addr, stale_upload.as_bytes()).await;
         assert_eq!(status, 410);
     }

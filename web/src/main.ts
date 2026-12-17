@@ -42,43 +42,43 @@ const SAVE_ICONS = {
 
 function buildShell(root: HTMLElement) {
   root.innerHTML = `
-    <div class="wed-shell">
-      <header class="wed-topbar">
-        <div class="wed-topbar-left">
-          <span class="wed-filename" id="wed-filename">${text.loading}</span>
-          <button type="button" class="wed-btn wed-status" id="wed-save-btn"
+    <div class="wedit-shell">
+      <header class="wedit-topbar">
+        <div class="wedit-topbar-left">
+          <span class="wedit-filename" id="wedit-filename">${text.loading}</span>
+          <button type="button" class="wedit-btn wedit-status" id="wedit-save-btn"
             aria-live="polite" aria-keyshortcuts="Control+s Meta+s" disabled hidden></button>
         </div>
-        <div class="wed-topbar-right">
-          <span id="wed-lang-slot" hidden></span>
-          <label class="wed-source-wrap-toggle" id="wed-source-wrap-toggle" hidden>
-            <input type="checkbox" id="wed-source-wrap-checkbox" />
+        <div class="wedit-topbar-right">
+          <span id="wedit-lang-slot" hidden></span>
+          <label class="wedit-source-wrap-toggle" id="wedit-source-wrap-toggle" hidden>
+            <input type="checkbox" id="wedit-source-wrap-checkbox" />
             <span>${text.wrap}</span>
           </label>
-          <button type="button" class="wed-btn wed-btn-icon" id="wed-mode-btn" hidden
+          <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-mode-btn" hidden
             aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
           >${SOURCE_ICON}</button>
-          <button type="button" class="wed-btn wed-btn-icon" id="wed-theme-btn"></button>
+          <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-theme-btn"></button>
         </div>
       </header>
 
-      <div class="wed-banner" id="wed-conflict-banner" hidden>
+      <div class="wedit-banner" id="wedit-conflict-banner" hidden>
         <span>${text.conflict}</span>
-        <div class="wed-banner-actions">
-          <button type="button" class="wed-btn" id="wed-reload-btn">${text.reload}</button>
-          <button type="button" class="wed-btn" id="wed-ignore-btn">${text.ignore}</button>
+        <div class="wedit-banner-actions">
+          <button type="button" class="wedit-btn" id="wedit-reload-btn">${text.reload}</button>
+          <button type="button" class="wedit-btn" id="wedit-ignore-btn">${text.ignore}</button>
         </div>
       </div>
 
-      <main class="wed-main">
-        <div class="wed-message-state" id="wed-loading-state">${text.loadingFile}</div>
-        <div class="wed-editor-host" id="wed-wysiwyg-host" hidden>
-          <div class="wed-frontmatter-host" id="wed-frontmatter-host" hidden></div>
-          <div class="wed-crepe-root" id="wed-crepe-root"></div>
+      <main class="wedit-main">
+        <div class="wedit-message-state" id="wedit-loading-state">${text.loadingFile}</div>
+        <div class="wedit-editor-host" id="wedit-wysiwyg-host" hidden>
+          <div class="wedit-frontmatter-host" id="wedit-frontmatter-host" hidden></div>
+          <div class="wedit-crepe-root" id="wedit-crepe-root"></div>
         </div>
-        <div class="wed-source-host" id="wed-source-host" hidden>
-          <div class="wed-source-card">
-            <div class="wed-source-editor" id="wed-source-editor"></div>
+        <div class="wedit-source-host" id="wedit-source-host" hidden>
+          <div class="wedit-source-card">
+            <div class="wedit-source-editor" id="wedit-source-editor"></div>
           </div>
         </div>
       </main>
@@ -86,22 +86,22 @@ function buildShell(root: HTMLElement) {
   `;
 
   return {
-    filenameEl: root.querySelector<HTMLSpanElement>('#wed-filename')!,
-    modeBtn: root.querySelector<HTMLButtonElement>('#wed-mode-btn')!,
-    themeBtn: root.querySelector<HTMLButtonElement>('#wed-theme-btn')!,
-    saveBtn: root.querySelector<HTMLButtonElement>('#wed-save-btn')!,
-    bannerEl: root.querySelector<HTMLDivElement>('#wed-conflict-banner')!,
-    reloadBtn: root.querySelector<HTMLButtonElement>('#wed-reload-btn')!,
-    ignoreBtn: root.querySelector<HTMLButtonElement>('#wed-ignore-btn')!,
-    loadingEl: root.querySelector<HTMLDivElement>('#wed-loading-state')!,
-    wysiwygHost: root.querySelector<HTMLDivElement>('#wed-wysiwyg-host')!,
-    frontmatterHost: root.querySelector<HTMLDivElement>('#wed-frontmatter-host')!,
-    crepeRoot: root.querySelector<HTMLDivElement>('#wed-crepe-root')!,
-    sourceHost: root.querySelector<HTMLDivElement>('#wed-source-host')!,
-    sourceEditorHost: root.querySelector<HTMLDivElement>('#wed-source-editor')!,
-    langSlot: root.querySelector<HTMLSpanElement>('#wed-lang-slot')!,
-    sourceWrapToggle: root.querySelector<HTMLLabelElement>('#wed-source-wrap-toggle')!,
-    sourceWrapCheckbox: root.querySelector<HTMLInputElement>('#wed-source-wrap-checkbox')!,
+    filenameEl: root.querySelector<HTMLSpanElement>('#wedit-filename')!,
+    modeBtn: root.querySelector<HTMLButtonElement>('#wedit-mode-btn')!,
+    themeBtn: root.querySelector<HTMLButtonElement>('#wedit-theme-btn')!,
+    saveBtn: root.querySelector<HTMLButtonElement>('#wedit-save-btn')!,
+    bannerEl: root.querySelector<HTMLDivElement>('#wedit-conflict-banner')!,
+    reloadBtn: root.querySelector<HTMLButtonElement>('#wedit-reload-btn')!,
+    ignoreBtn: root.querySelector<HTMLButtonElement>('#wedit-ignore-btn')!,
+    loadingEl: root.querySelector<HTMLDivElement>('#wedit-loading-state')!,
+    wysiwygHost: root.querySelector<HTMLDivElement>('#wedit-wysiwyg-host')!,
+    frontmatterHost: root.querySelector<HTMLDivElement>('#wedit-frontmatter-host')!,
+    crepeRoot: root.querySelector<HTMLDivElement>('#wedit-crepe-root')!,
+    sourceHost: root.querySelector<HTMLDivElement>('#wedit-source-host')!,
+    sourceEditorHost: root.querySelector<HTMLDivElement>('#wedit-source-editor')!,
+    langSlot: root.querySelector<HTMLSpanElement>('#wedit-lang-slot')!,
+    sourceWrapToggle: root.querySelector<HTMLLabelElement>('#wedit-source-wrap-toggle')!,
+    sourceWrapCheckbox: root.querySelector<HTMLInputElement>('#wedit-source-wrap-checkbox')!,
   };
 }
 
@@ -170,17 +170,17 @@ async function bootstrap(): Promise<void> {
 
   const customFontFamily = initialFile.config?.font_family?.trim();
   if (customFontFamily) {
-    document.documentElement.style.setProperty('--wed-font-sans', customFontFamily);
+    document.documentElement.style.setProperty('--wedit-font-sans', customFontFamily);
   }
   if (initialFile.config?.font_size && initialFile.config.font_size > 0) {
     document.documentElement.style.setProperty(
-      '--wed-font-size',
+      '--wedit-font-size',
       `${initialFile.config.font_size}px`,
     );
   }
   if (initialFile.config?.line_height && initialFile.config.line_height > 0) {
     document.documentElement.style.setProperty(
-      '--wed-line-height',
+      '--wedit-line-height',
       String(initialFile.config.line_height),
     );
   }
@@ -192,7 +192,7 @@ async function bootstrap(): Promise<void> {
   }
   if (initialFile.config?.text_align === 'justify' || initialFile.config?.text_align === 'left') {
     document.documentElement.style.setProperty(
-      '--wed-text-align',
+      '--wedit-text-align',
       initialFile.config.text_align,
     );
   }
@@ -207,7 +207,7 @@ async function bootstrap(): Promise<void> {
 
   ui.filenameEl.textContent = initialFile.filename;
   ui.filenameEl.title = initialFile.path;
-  document.title = `${initialFile.filename} - wed`;
+  document.title = `${initialFile.filename} - wedit`;
 
   // State machine
   let lastSavedContent = initialFile.content;
@@ -236,7 +236,7 @@ async function bootstrap(): Promise<void> {
     clearSaveTimer();
     disconnectSocket?.();
     disconnectSocket = null;
-    document.title = `[${text.stopped}] ${initialFile.filename} - wed`;
+    document.title = `[${text.stopped}] ${initialFile.filename} - wedit`;
     ui.saveBtn.textContent = text.disconnected;
     ui.saveBtn.title = text.disconnected;
     ui.saveBtn.dataset.state = 'error';

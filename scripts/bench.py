@@ -30,7 +30,7 @@ def measure(document, context=None):
         cold_browser = None
         try:
             if not select.select([process.stdout], [], [], 5)[0]:
-                raise TimeoutError("No URL from wed")
+                raise TimeoutError("No URL from wedit")
             url = process.stdout.readline().decode().split()[-1]
             if context is None:
                 cold_browser = pw.chromium.launch()

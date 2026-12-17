@@ -100,5 +100,5 @@ test('rejects an early socket from a different session', () => {
 test('cleans up preconnection on init failure', () => {
   abortFileSocket();
   expect(actions).toEqual(['init-failed']);
-  expect(window.wedInitialSocket).toBeUndefined();
+  expect(window.weditInitialSocket).toBeUndefined();
 });

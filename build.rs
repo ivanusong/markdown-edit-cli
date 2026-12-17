@@ -12,7 +12,7 @@ fn main() {
 
     println!("cargo:rerun-if-changed=web/dist");
     println!("cargo:rerun-if-changed=web/dist/assets");
-    println!("cargo:rerun-if-env-changed=WED_SKIP_WEB_BUILD");
+    println!("cargo:rerun-if-env-changed=WEDIT_SKIP_WEB_BUILD");
 
     let dist_dir = Path::new("web/dist");
     ensure_web_dist(dist_dir);
@@ -29,7 +29,7 @@ fn ensure_web_dist(dist_dir: &Path) {
         return;
     }
 
-    if env::var("WED_SKIP_WEB_BUILD").as_deref() == Ok("1") {
+    if env::var("WEDIT_SKIP_WEB_BUILD").as_deref() == Ok("1") {
         // include_dir! requires the target directory to exist at compile time.
         let _ = fs::create_dir_all(dist_dir);
         return;
@@ -121,23 +121,23 @@ fn copy_and_compress_dir(src_root: &Path, current: &Path, dst_root: &Path) {
 /// 注入二进制版本号，唯一事实源是 git tag，仓库里的 `Cargo.toml` version 只是占位值。
 ///
 /// 优先级：
-/// 1. `WED_VERSION` —— CI 在 tag 构建时注入（release.yml），避免回写 Cargo.toml。
+/// 1. `WEDIT_VERSION` —— CI 在 tag 构建时注入（release.yml），避免回写 Cargo.toml。
 /// 2. `git describe --tags` —— 本地 `cargo build` / `build.sh` 用，带 `-dirty` 后缀。
 /// 3. `CARGO_PKG_VERSION` —— 没有 git 的环境（源码 tarball），此时只有占位值 0.0.0-dev。
 fn emit_version() {
-    println!("cargo:rerun-if-env-changed=WED_VERSION");
+    println!("cargo:rerun-if-env-changed=WEDIT_VERSION");
     // 切分支/切到 tag 时让版本号跟着变；worktree 里 .git 是文件，没有 HEAD 可跟踪。
     if Path::new(".git/HEAD").exists() {
         println!("cargo:rerun-if-changed=.git/HEAD");
     }
 
-    let version = env::var("WED_VERSION")
+    let version = env::var("WEDIT_VERSION")
         .ok()
         .filter(|v| !v.trim().is_empty())
         .or_else(git_describe)
         .unwrap_or_else(|| env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION is set"));
 
-    println!("cargo:rustc-env=WED_VERSION={version}");
+    println!("cargo:rustc-env=WEDIT_VERSION={version}");
 }
 
 fn git_describe() -> Option<String> {
