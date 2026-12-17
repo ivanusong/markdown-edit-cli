@@ -1,19 +1,25 @@
-# mde · 从终端打开的 Markdown 编辑器
+# mde · 在本地浏览器里编辑远程 Markdown
 
 [English](README.md)
 
-**习惯用终端写 Markdown？改表格、贴截图，交给你已有的浏览器。**
-
-`mde` 把整个编辑器装进了一个 **4.01 MiB** 的可执行文件（Linux x86_64），无需另装桌面应用。
+**文件留在服务器上，打字和排版都在本地完成。** 改表格、贴截图、切换源码，无需另装桌面应用。
 
 ```bash
 brew install ivanusong/tap/mde
 mde README.md
 ```
 
-在浏览器里直接编辑排版后的 README，随时切换到 Markdown 源码。改动自动写回原文件，关掉最后一个标签页，`mde` 就退出。
+在本地或 [Rex](https://www.superlogical.com/rex) 远程终端里运行同一条命令。改动自动写回原文件。关掉最后一个标签页，`mde` 自动退出并清理 Rex 端口转发。
 
-也可以从 [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) 下载对应平台的压缩包，解压后将 `mde` 放入 `PATH`。
+整个编辑器只有一个可执行文件（Linux x86_64 约 **4 MiB**），也可从 [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) 下载后放入 `PATH`。
+
+## 弱网下，重开也快
+
+`mde` 按固定顺序选取空闲端口。浏览器地址保持不变时，重开就能复用缓存，省去约 **545 KB** 的脚本和样式下载。
+
+打开 64 KiB 文档，从运行命令到输入第一个字，首次用时 **6.23 秒**，同一地址再次打开只需 **1.70 秒**。
+
+*Chromium 模拟 1 Mbps 带宽、300 毫秒延迟，各测 3 次取中位数。*
 
 ## 同一份 README，怎么读、怎么改？
 
@@ -24,27 +30,6 @@ mde README.md
 | [Typora](https://typora.io/) | 在独立桌面应用里边写边看排版 |
 | **mde** | **从终端启动，在浏览器里编辑渲染后的文档或 Markdown 源码** |
 
-## 敲完命令，多久能打字？
-
-打开一份 64 KiB 的 Markdown 文档，从启动 `mde` 到确认第一个字符出现在正文里，浏览器已运行时首次打开用时 **779 毫秒**，再次打开 **775 毫秒**。连同浏览器一起启动用时 **844 毫秒**。
-
-<details>
-<summary>测试方法与复现命令</summary>
-
-Linux x86_64 · Intel Xeon Gold 6133 · Chromium 160（无头模式）。每种场景各测 20 次，取中位数。
-
-[测试脚本](scripts/bench.py) 每次启动新的 `mde --no-open --no-rex` 进程，由 Playwright 新建标签页，等正文可见后聚焦编辑区、按下 `x`，再检查正文是否以 `xNotes` 开头。计时包含页面加载、渲染和输入验证，跳过系统默认浏览器的唤起流程。
-
-首次打开使用空缓存，再次打开沿用同一浏览器上下文和地址。包含浏览器启动的测试每次新建 Chromium 进程。测试文档含 256 个标题及带粗体、行内代码的段落。
-
-```bash
-cargo build --release --locked --target x86_64-unknown-linux-gnu
-uvx --from playwright==1.66.0 playwright install chromium --only-shell
-uv run scripts/bench.py target/x86_64-unknown-linux-gnu/release/mde
-```
-
-</details>
-
 ## 日常编辑
 
 停笔 800 毫秒后自动保存，按 `Ctrl+S` 或 `⌘S` 可立即保存。输入法组词期间，保存和外部刷新都会等到选词结束。
@@ -52,7 +37,6 @@ uv run scripts/bench.py target/x86_64-unknown-linux-gnu/release/mde
 - **与其他编辑器同步。** 在其他编辑器里保存文件，浏览器自动更新。两边都改了，`mde` 会暂停保存，让你选择保留哪一版。
 - **写博客。** 展开文档属性就能改标签、日期等 YAML 字段，也可以直接编辑 YAML。只改正文时，原有 frontmatter 连同注释和字段顺序原样保留。
 - **贴图和附件。** 拖入文件或粘贴截图，自动插入相对路径。文件默认放在文档旁，重名时自动加序号。
-- **远程编辑。** 在 [Rex](https://www.superlogical.com/rex) 终端运行同一条命令，本地浏览器打开远端文件。退出时自动清理端口转发。
 - **导出 PDF。** 直接用浏览器打印。即使正在看源码，打印的也是排版后的全文，打印结束后回到原来的位置。
 
 ## 常用命令

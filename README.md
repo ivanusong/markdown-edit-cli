@@ -1,19 +1,23 @@
-# mde · Browser-based Markdown editing from your terminal
+# mde · Edit remote Markdown in your local browser
 
 [简体中文](README.zh-CN.md)
 
-**Live in the terminal but want to edit a table or paste a screenshot? Use the browser you already have.**
-
-The entire editor fits in a single **4.01 MiB** binary on Linux x86_64. No separate desktop app required.
+**Your file stays on the server. Typing and formatting happen locally.** Edit tables, paste screenshots, or switch to Markdown source without installing a desktop app.
 
 ```bash
 brew install ivanusong/tap/mde
 mde README.md
 ```
 
-Edit the rendered README in your browser or switch to Markdown source. Changes autosave to the original file. Close the last tab and `mde` exits.
+Run the same command locally or in a remote [Rex](https://www.superlogical.com/rex) terminal. Changes autosave to the original file. Close the last tab and `mde` exits and cleans up the Rex port forward.
 
-You can also download a binary from [Releases](https://github.com/ivanusong/markdown-edit-cli/releases), extract it, and put `mde` on your `PATH`.
+The editor ships as one binary (about **4 MiB** on Linux x86_64). You can also download it from [Releases](https://github.com/ivanusong/markdown-edit-cli/releases) and put it on your `PATH`.
+
+## Reopening on a slow connection
+
+`mde` tries ports in a fixed order. When the browser address stays the same, cached scripts and styles save about **545 KB** on the next visit.
+
+With Chromium simulating 1 Mbps and 300 ms latency, a 64 KiB document took **6.23 s** to open and **1.70 s** to reopen at the same address. Times run from command launch to the first successful keystroke (median of three runs each).
 
 ## One README, four workflows
 
@@ -24,27 +28,6 @@ You can also download a binary from [Releases](https://github.com/ivanusong/mark
 | [Typora](https://typora.io/) | Edit with live formatting in a dedicated desktop app. |
 | **mde** | **Launch from the terminal and edit either the rendered document or its source in your browser.** |
 
-## How soon can I type?
-
-For a 64 KiB Markdown file, the median time from launching `mde` to confirming the first keystroke in the document was **779 ms** on a first visit and **775 ms** on reopening with Chromium already running. Including Chromium startup took **844 ms**.
-
-<details>
-<summary>Method and reproduction</summary>
-
-Linux x86_64 · Intel Xeon Gold 6133 · Headless Chromium 160. Each figure is the median of 20 runs.
-
-The [benchmark](scripts/bench.py) starts a fresh `mde --no-open --no-rex` process each time. Playwright opens a new tab, waits for visible content, focuses the editor, presses `x`, and checks that the document starts with `xNotes`. Timing includes page loading, rendering, and input verification. Playwright bypasses the system browser launcher.
-
-First visits use an empty cache. Repeat visits reuse the same browser context and address. The browser startup test launches a fresh Chromium process each time. The document contains 256 headings and paragraphs with bold text and inline code.
-
-```bash
-cargo build --release --locked --target x86_64-unknown-linux-gnu
-uvx --from playwright==1.66.0 playwright install chromium --only-shell
-uv run scripts/bench.py target/x86_64-unknown-linux-gnu/release/mde
-```
-
-</details>
-
 ## Working with your files
 
 Pause for 800 ms to autosave or press `Ctrl+S` or `⌘S` to save immediately. Saves and external updates wait until IME composition ends.
@@ -52,7 +35,6 @@ Pause for 800 ms to autosave or press `Ctrl+S` or `⌘S` to save immediately. Sa
 - **Other editors.** Save in your terminal editor and the browser updates automatically. If both sides have changes, saving pauses until you choose which version to keep.
 - **Blog posts.** Edit tags, dates, and other frontmatter fields in the properties panel or switch to raw YAML. Edit only the body and the original frontmatter stays byte-for-byte intact, including comments and field order.
 - **Images and attachments.** Paste a screenshot or drop a file to insert a relative link. Files land beside the document by default. Name collisions get a numeric suffix.
-- **Remote files.** Run the same command in a [Rex](https://www.superlogical.com/rex) terminal to edit a remote file in your local browser. On exit, `mde` cleans up the port forward.
 - **PDF export.** Print from either mode to get the full rendered document. Print from source mode and your selection and scroll position are restored afterward.
 
 ## Common commands
