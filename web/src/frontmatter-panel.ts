@@ -304,6 +304,7 @@ export class FrontmatterPanel {
   private readonly summaryEl: HTMLSpanElement;
   private readonly yamlBtn: HTMLButtonElement;
   private readonly collapseEl: HTMLDivElement;
+  private readonly dividerEl: HTMLDivElement;
   private readonly visualEl: HTMLDivElement;
   private readonly fieldsEl: HTMLDivElement;
   private readonly addBtn: HTMLButtonElement;
@@ -396,7 +397,9 @@ export class FrontmatterPanel {
 
     collapseInner.append(this.visualEl, this.yamlViewEl);
     this.collapseEl.append(collapseInner);
-    this.root.append(this.headerEl, this.collapseEl);
+    this.dividerEl = make('div', 'wedit-fm-divider');
+    this.dividerEl.setAttribute('aria-hidden', 'true');
+    this.root.append(this.headerEl, this.collapseEl, this.dividerEl);
     this.host.append(this.root);
 
     this.toggleBtn.addEventListener('click', () => {
@@ -494,8 +497,12 @@ export class FrontmatterPanel {
     if (this.expanded === next) return;
     this.expanded = next;
     this.setExpandedDom(next);
-    if (!next) this.closeMenu();
-    else if (this.currentView === 'yaml') this.autoGrowYaml();
+    if (!next) {
+      this.finishFlip();
+      this.closeMenu();
+    } else if (this.currentView === 'yaml') {
+      this.autoGrowYaml();
+    }
   }
 
   private renderAll(): void {
@@ -1123,16 +1130,34 @@ export class FrontmatterPanel {
   }
 
   /**
-   * FLIP exit: the leaving row fades out as an absolute overlay while the rows below
-   * and the add button slide up via transform. Nothing animates layout, so the editor
-   * below reflows once instead of repainting every frame — height animations jank on
-   * weak GPUs and browsers where will-change compositing is unreliable.
+   * FLIP exit: the leaving row fades out as an absolute overlay while the rows below,
+   * the add button, the panel divider, and the editor body below all slide up together
+   * via transform. Layout runs once; every animation frame is compositor-only, and
+   * measuring visual tops before/after keeps rapid consecutive deletes seamless.
    */
   private animateRowExit(shell: HTMLElement, movers: HTMLElement[]): void {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      this.finishFlip();
+      shell.remove();
+      return;
+    }
+
+    const body =
+      this.host.nextElementSibling instanceof HTMLElement ? this.host.nextElementSibling : null;
+    const targets = body ? [...movers, this.dividerEl, body] : [...movers, this.dividerEl];
+
+    // Capture current visual positions (including any in-flight transform) before resetting.
+    const fieldsTop = this.fieldsEl.getBoundingClientRect().top;
+    const shellTop = shell.getBoundingClientRect().top - fieldsTop;
+    const beforeTops = new Map<HTMLElement, number>();
+    for (const el of targets) {
+      beforeTops.set(el, el.getBoundingClientRect().top);
+    }
+
     this.finishFlip();
-    const height = shell.offsetHeight;
+    this.root.classList.add('is-row-exiting');
     shell.style.position = 'absolute';
-    shell.style.top = `${shell.offsetTop}px`;
+    shell.style.top = `${shellTop}px`;
     shell.style.left = '0';
     shell.style.right = '0';
     shell.classList.add('is-leaving');
@@ -1142,22 +1167,28 @@ export class FrontmatterPanel {
     }, 180);
     this.leaveTimers.add(removeTimer);
 
-    for (const mover of movers) {
-      mover.style.transition = 'none';
-      mover.style.willChange = 'transform';
-      mover.style.transform = `translateY(${height}px)`;
+    const deltas: Array<[HTMLElement, number]> = [];
+    for (const el of targets) {
+      const before = beforeTops.get(el);
+      if (before === undefined) continue;
+      const delta = before - el.getBoundingClientRect().top;
+      if (Math.abs(delta) > 0.5) deltas.push([el, delta]);
+    }
+    for (const [el, delta] of deltas) {
+      el.style.transition = 'none';
+      el.style.transform = `translateY(${delta}px)`;
     }
     // Commit the inverted positions before playing, or both writes batch into one frame.
     void this.fieldsEl.offsetHeight;
-    for (const mover of movers) {
-      mover.style.transition = 'transform 200ms cubic-bezier(0.23, 1, 0.32, 1)';
-      mover.style.transform = '';
+    for (const [el] of deltas) {
+      el.style.transition = 'transform 200ms cubic-bezier(0.23, 1, 0.32, 1)';
+      el.style.transform = '';
     }
     const settle = () => {
-      for (const mover of movers) {
-        mover.style.transition = '';
-        mover.style.transform = '';
-        mover.style.willChange = '';
+      this.root.classList.remove('is-row-exiting');
+      for (const [el] of deltas) {
+        el.style.transition = '';
+        el.style.transform = '';
       }
     };
     const flipTimer = window.setTimeout(() => {

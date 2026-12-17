@@ -941,9 +941,13 @@ body {
 
 .wedit-fm {
   margin: 0;
-  padding: 0 0 6px;
-  border-bottom: 1px solid var(--border-subtle);
   color: var(--text-primary);
+}
+
+.wedit-fm-divider {
+  height: 1px;
+  margin-top: 6px;
+  background: var(--border-subtle);
 }
 
 .wedit-fm [hidden] {
@@ -1153,6 +1157,12 @@ body {
 
 .wedit-fm[data-expanded='true'] .wedit-fm-collapse-inner {
   transform: translateY(0);
+}
+
+/* Allow inverted FLIP movers (.wedit-fm-add) and fading last rows to stay visible
+   below the shrunk box while sliding up. */
+.wedit-fm.is-row-exiting .wedit-fm-collapse-inner {
+  overflow: visible;
 }
 
 .wedit-fm-visual {
