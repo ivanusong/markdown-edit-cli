@@ -236,6 +236,10 @@ async fn finish_shutdown(
         *slot = reason;
     }
 
+    if reason == "signal" {
+        state.auto_exit_triggered.store(false, Ordering::SeqCst);
+    }
+
     // Broadcast shutdown to all websocket clients and wait for their plain-text
     // shutdown_ack (or disconnect) while the Rex lookup runs concurrently.
     state.shutdown_tx.send_replace(true);
@@ -344,6 +348,9 @@ async fn main() {
         clients_changed: Arc::new(Notify::new()),
         shutdown_tx,
         exit_generation: Arc::new(AtomicU64::new(0)),
+        exit_pending: Arc::new(AtomicBool::new(false)),
+        auto_exit_triggered: Arc::new(AtomicBool::new(false)),
+        pending_nav_at: Arc::new(Mutex::new(None)),
         auto_exit_on_close: !cfg.keep_alive,
         auto_save: cfg.auto_save,
         close_grace_ms: cfg.close_grace_ms,

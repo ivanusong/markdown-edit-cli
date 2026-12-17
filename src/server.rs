@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -21,6 +21,8 @@ use tracing::{debug, error, info, warn};
 const MAX_BODY_BYTES: usize = 100 * 1024 * 1024;
 const SESSION_HEADER: &str = "x-wedit-session";
 const UNEXPECTED_DISCONNECT_GRACE_MS: u64 = 15_000;
+const RELOAD_GRACE_MS: u64 = 3_000;
+const PENDING_NAV_TTL: Duration = Duration::from_secs(5);
 const WS_CLOSE_SESSION_MISMATCH: u16 = 4001;
 const WS_PING_INTERVAL: Duration = Duration::from_secs(2);
 const MIN_PAGEHIDE_GRACE_MS: u64 = 150;
@@ -81,6 +83,9 @@ pub struct AppState {
     pub clients_changed: Arc<Notify>,
     pub shutdown_tx: watch::Sender<bool>,
     pub exit_generation: Arc<AtomicU64>,
+    pub exit_pending: Arc<AtomicBool>,
+    pub auto_exit_triggered: Arc<AtomicBool>,
+    pub pending_nav_at: Arc<Mutex<Option<Instant>>>,
     pub auto_exit_on_close: bool,
     pub auto_save: crate::config::AutoSaveMode,
     pub close_grace_ms: Option<u64>,
@@ -856,13 +861,100 @@ impl RttStats {
 fn disconnect_grace_ms(
     explicit_grace_ms: Option<u64>,
     graceful_pagehide: bool,
+    reload_in_flight: bool,
     rtt: &RttStats,
 ) -> u64 {
     let base = explicit_grace_ms.unwrap_or_else(|| rtt.adaptive_pagehide_grace_ms());
-    if graceful_pagehide || explicit_grace_ms == Some(0) {
-        base
-    } else {
+    if explicit_grace_ms == Some(0) {
+        0
+    } else if !graceful_pagehide {
         base.max(UNEXPECTED_DISCONNECT_GRACE_MS)
+    } else if reload_in_flight {
+        base.max(RELOAD_GRACE_MS)
+    } else {
+        base
+    }
+}
+
+fn is_prefetch_request(headers: &HeaderMap) -> bool {
+    for name in ["sec-purpose", "purpose"] {
+        if let Some(val) = headers.get(name).and_then(|v| v.to_str().ok()) {
+            let lower = val.to_ascii_lowercase();
+            if lower.contains("prefetch") || lower.contains("prerender") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn has_fresh_pending_nav(state: &AppState) -> bool {
+    let Ok(mut slot) = state.pending_nav_at.lock() else {
+        return false;
+    };
+    match *slot {
+        Some(at) if at.elapsed() <= PENDING_NAV_TTL => true,
+        Some(_) => {
+            *slot = None;
+            false
+        }
+        None => false,
+    }
+}
+
+fn schedule_auto_exit(
+    state: &AppState,
+    grace_ms: u64,
+    graceful_pagehide: bool,
+    reload_in_flight: bool,
+) {
+    let generation = state.exit_generation.fetch_add(1, Ordering::SeqCst) + 1;
+    state.exit_pending.store(true, Ordering::SeqCst);
+    let clients = state.active_ws_clients.clone();
+    let shutdown_tx = state.shutdown_tx.clone();
+    let exit_generation = state.exit_generation.clone();
+    let exit_pending = state.exit_pending.clone();
+    let auto_exit_triggered = state.auto_exit_triggered.clone();
+    tokio::spawn(async move {
+        if grace_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(grace_ms)).await;
+        }
+        if clients.load(Ordering::SeqCst) == 0
+            && exit_generation.load(Ordering::SeqCst) == generation
+        {
+            exit_pending.store(false, Ordering::SeqCst);
+            auto_exit_triggered.store(true, Ordering::SeqCst);
+            debug!(
+                grace_ms,
+                graceful_pagehide,
+                reload_in_flight,
+                "all browser tabs closed; triggering graceful shutdown"
+            );
+            shutdown_tx.send_replace(true);
+        }
+    });
+}
+
+fn record_document_navigation(state: &AppState, method: &Method, headers: &HeaderMap) {
+    if *method != Method::GET || is_prefetch_request(headers) {
+        return;
+    }
+    if let Ok(mut slot) = state.pending_nav_at.lock() {
+        *slot = Some(Instant::now());
+    }
+    // Bidirectional safeguard: if the previous WS already closed and armed an auto-exit
+    // timer (rapid reload or close-before-GET race), extend it to at least RELOAD_GRACE_MS.
+    if state.auto_exit_on_close
+        && state.close_grace_ms != Some(0)
+        && state.exit_pending.load(Ordering::SeqCst)
+        && state.active_ws_clients.load(Ordering::SeqCst) == 0
+        && !*state.shutdown_tx.borrow()
+    {
+        let grace_ms = state
+            .close_grace_ms
+            .unwrap_or(RELOAD_GRACE_MS)
+            .max(RELOAD_GRACE_MS);
+        schedule_auto_exit(state, grace_ms, true, true);
     }
 }
 
@@ -911,6 +1003,10 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
     let count = state.active_ws_clients.fetch_add(1, Ordering::SeqCst) + 1;
     // Any reconnect bumps the generation so a pending auto-exit timer from an older tab is ignored.
     state.exit_generation.fetch_add(1, Ordering::SeqCst);
+    state.exit_pending.store(false, Ordering::SeqCst);
+    if let Ok(mut slot) = state.pending_nav_at.lock() {
+        *slot = None;
+    }
     debug!(active_clients = count, "websocket client connected");
 
     if !*shutdown_rx.borrow() {
@@ -930,11 +1026,17 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
 
     loop {
         if *shutdown_rx.borrow() {
-            let _ = socket.send(Message::Text(SHUTDOWN_MESSAGE.into())).await;
-            let acknowledged =
-                wait_for_shutdown_ack(&mut socket, Duration::from_millis(SHUTDOWN_ACK_TIMEOUT_MS))
-                    .await;
-            debug!(acknowledged, "websocket shutdown handshake finished");
+            if !state.auto_exit_triggered.load(Ordering::SeqCst) {
+                let _ = socket.send(Message::Text(SHUTDOWN_MESSAGE.into())).await;
+                let acknowledged = wait_for_shutdown_ack(
+                    &mut socket,
+                    Duration::from_millis(SHUTDOWN_ACK_TIMEOUT_MS),
+                )
+                .await;
+                debug!(acknowledged, "websocket shutdown handshake finished");
+            } else {
+                let _ = socket.send(Message::Close(None)).await;
+            }
             break;
         }
         tokio::select! {
@@ -1000,48 +1102,51 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
     debug!(active_clients = remaining, "websocket client disconnected");
 
     // Auto-exit after a grace period when the last browser tab closes.
-    // Normal pagehide uses measured ping/pong RTT (or explicit close_grace_ms), while
-    // unexpected drops keep at least 15s so the browser can reconnect.
+    // Normal pagehide uses measured ping/pong RTT (or explicit close_grace_ms), reloads
+    // detected via a fresh `GET /` navigation keep at least 3s, and unexpected drops keep
+    // at least 15s so the browser can reconnect.
     if remaining == 0 && state.auto_exit_on_close && !*state.shutdown_tx.borrow() {
-        let generation = state.exit_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let clients = state.active_ws_clients.clone();
-        let shutdown_tx = state.shutdown_tx.clone();
-        let exit_generation = state.exit_generation.clone();
+        let reload_in_flight = has_fresh_pending_nav(&state);
         // An outstanding ping gives a lower bound on RTT even during the first reload.
-        let mut grace_ms = disconnect_grace_ms(state.close_grace_ms, graceful_pagehide, &rtt);
+        let mut grace_ms = disconnect_grace_ms(
+            state.close_grace_ms,
+            graceful_pagehide,
+            reload_in_flight,
+            &rtt,
+        );
         if let (None, Some((_, sent))) = (state.close_grace_ms, pending_ping) {
             let mut pending = RttStats::default();
             pending.record(sent.elapsed());
             grace_ms = grace_ms.max(pending.adaptive_pagehide_grace_ms());
         }
-        tokio::spawn(async move {
-            if grace_ms > 0 {
-                tokio::time::sleep(Duration::from_millis(grace_ms)).await;
-            }
-            if clients.load(Ordering::SeqCst) == 0
-                && exit_generation.load(Ordering::SeqCst) == generation
-            {
-                debug!(
-                    grace_ms,
-                    graceful_pagehide, "all browser tabs closed; triggering graceful shutdown"
-                );
-                shutdown_tx.send_replace(true);
-            }
-        });
+        schedule_auto_exit(&state, grace_ms, graceful_pagehide, reload_in_flight);
     }
 }
 
-async fn serve_index(headers: HeaderMap) -> Response {
+async fn serve_index(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response {
+    record_document_navigation(&state, &method, &headers);
     serve_embedded("index.html", &headers)
 }
 
-async fn serve_static(headers: HeaderMap, AxumPath(path): AxumPath<String>) -> Response {
+async fn serve_static(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    AxumPath(path): AxumPath<String>,
+) -> Response {
     let trimmed = path.trim_start_matches('/');
     let target = if trimmed.is_empty() {
         "index.html"
     } else {
         trimmed
     };
+    if target == "index.html" {
+        record_document_navigation(&state, &method, &headers);
+    }
     serve_embedded(target, &headers)
 }
 
@@ -1189,6 +1294,9 @@ pub(crate) mod tests {
             clients_changed: Arc::new(Notify::new()),
             shutdown_tx,
             exit_generation: Arc::new(AtomicU64::new(0)),
+            exit_pending: Arc::new(AtomicBool::new(false)),
+            auto_exit_triggered: Arc::new(AtomicBool::new(false)),
+            pending_nav_at: Arc::new(Mutex::new(None)),
             auto_exit_on_close,
             auto_save,
             close_grace_ms,
@@ -1760,26 +1868,40 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn disconnect_grace_distinguishes_pagehide_from_unexpected_drop() {
+    fn disconnect_grace_distinguishes_pagehide_reload_and_unexpected_drop() {
         let mut rtt = RttStats::default();
         rtt.record(Duration::from_millis(100)); // adaptive = 6 * 100ms
 
-        assert_eq!(disconnect_grace_ms(Some(500), true, &rtt), 500);
+        assert_eq!(disconnect_grace_ms(Some(500), true, false, &rtt), 500);
         assert_eq!(
-            disconnect_grace_ms(Some(500), false, &rtt),
+            disconnect_grace_ms(Some(500), true, true, &rtt),
+            RELOAD_GRACE_MS
+        );
+        assert_eq!(disconnect_grace_ms(Some(5_000), true, true, &rtt), 5_000);
+        assert_eq!(
+            disconnect_grace_ms(Some(500), false, false, &rtt),
             UNEXPECTED_DISCONNECT_GRACE_MS
         );
-        assert_eq!(disconnect_grace_ms(Some(20_000), false, &rtt), 20_000);
-        assert_eq!(disconnect_grace_ms(Some(0), true, &rtt), 0);
-        assert_eq!(disconnect_grace_ms(Some(0), false, &rtt), 0);
-        assert_eq!(disconnect_grace_ms(None, true, &rtt), 600);
+        assert_eq!(disconnect_grace_ms(Some(20_000), false, false, &rtt), 20_000);
+        assert_eq!(disconnect_grace_ms(Some(0), true, false, &rtt), 0);
+        assert_eq!(disconnect_grace_ms(Some(0), true, true, &rtt), 0);
+        assert_eq!(disconnect_grace_ms(Some(0), false, false, &rtt), 0);
+        assert_eq!(disconnect_grace_ms(None, true, false, &rtt), 600);
+        assert_eq!(
+            disconnect_grace_ms(None, true, true, &rtt),
+            RELOAD_GRACE_MS
+        );
         let no_samples = RttStats::default();
         assert_eq!(
-            disconnect_grace_ms(None, true, &no_samples),
+            disconnect_grace_ms(None, true, false, &no_samples),
             crate::config::DEFAULT_CLOSE_GRACE_MS
         );
         assert_eq!(
-            disconnect_grace_ms(None, false, &no_samples),
+            disconnect_grace_ms(None, true, true, &no_samples),
+            RELOAD_GRACE_MS
+        );
+        assert_eq!(
+            disconnect_grace_ms(None, false, false, &no_samples),
             UNEXPECTED_DISCONNECT_GRACE_MS
         );
     }
@@ -1945,5 +2067,155 @@ pub(crate) mod tests {
         let stale_upload = "POST /api/upload?filename=a.png HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Session: old-session\r\nContent-Type: image/png\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx";
         let (status, _, _) = http_raw(addr, stale_upload.as_bytes()).await;
         assert_eq!(status, 410);
+    }
+
+    #[tokio::test]
+    async fn reload_navigation_extends_pagehide_grace_while_tab_close_stays_fast() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, state) = spawn_test_server_with_options(
+            tmp.path().join("note.md"),
+            String::new(),
+            None,
+            true,
+            Some(150),
+            crate::config::AutoSaveMode::Off,
+        )
+        .await;
+
+        let close = tokio_tungstenite::tungstenite::protocol::CloseFrame {
+            code: 1000.into(),
+            reason: "pagehide-saved".into(),
+        };
+
+        // Reload: browser fetches GET / before the old document fires pagehide.
+        let mut first = connect_ws(addr).await;
+        let (status, _, _) = http_request(addr, "GET", "/", None).await;
+        assert_eq!(status, 200);
+        first.close(Some(close.clone())).await.unwrap();
+        wait_for_active_clients(&state, 0).await;
+
+        let mut shutdown = state.shutdown_tx.subscribe();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(350), shutdown.changed())
+                .await
+                .is_err(),
+            "in-flight reload must not trigger the short 150ms tab-close exit"
+        );
+
+        // New tab connects and claims the pending navigation; a real tab close afterwards
+        // has no pending GET / and still exits quickly (~150ms).
+        let mut reloaded = connect_ws(addr).await;
+        reloaded.close(Some(close)).await.unwrap();
+        tokio::time::timeout(Duration::from_millis(500), shutdown.changed())
+            .await
+            .expect("real tab close should stay fast")
+            .unwrap();
+        assert!(state.auto_exit_triggered.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn late_and_repeated_get_requests_extend_armed_auto_exit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, state) = spawn_test_server_with_options(
+            tmp.path().join("note.md"),
+            String::new(),
+            None,
+            true,
+            Some(150),
+            crate::config::AutoSaveMode::Off,
+        )
+        .await;
+
+        let close = tokio_tungstenite::tungstenite::protocol::CloseFrame {
+            code: 1000.into(),
+            reason: "pagehide-saved".into(),
+        };
+
+        // Simulate close-before-GET race: old WS closes first, arming the 150ms timer,
+        // then rapid GET / requests arrive before it fires.
+        let mut ws = connect_ws(addr).await;
+        ws.close(Some(close)).await.unwrap();
+        wait_for_active_clients(&state, 0).await;
+        tokio::time::sleep(Duration::from_millis(40)).await;
+
+        for _ in 0..3 {
+            let (status, _, _) = http_request(addr, "GET", "/", None).await;
+            assert_eq!(status, 200);
+            tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+
+        let mut shutdown = state.shutdown_tx.subscribe();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), shutdown.changed())
+                .await
+                .is_err(),
+            "repeated GET / should keep extending the armed auto-exit timer"
+        );
+        assert!(!*state.shutdown_tx.borrow());
+
+        // Reconnecting cancels the pending auto-exit cleanly.
+        let _reconnected = connect_ws(addr).await;
+        assert!(!state.exit_pending.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn prefetch_head_and_expired_navigation_do_not_delay_tab_close() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, state) = spawn_test_server_with_options(
+            tmp.path().join("note.md"),
+            String::new(),
+            None,
+            true,
+            Some(150),
+            crate::config::AutoSaveMode::Off,
+        )
+        .await;
+
+        // Expired navigation timestamp must be ignored and cleared.
+        *state.pending_nav_at.lock().unwrap() =
+            Some(Instant::now() - PENDING_NAV_TTL - Duration::from_secs(1));
+        assert!(!has_fresh_pending_nav(&state));
+        assert!(state.pending_nav_at.lock().unwrap().is_none());
+
+        let mut ws = connect_ws(addr).await;
+        let prefetch_req =
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Purpose: prefetch\r\nConnection: close\r\n\r\n";
+        let (status, _, _) = http_raw(addr, prefetch_req.as_bytes()).await;
+        assert_eq!(status, 200);
+        let head_req = "HEAD / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        let (status, _, _) = http_raw(addr, head_req.as_bytes()).await;
+        assert_eq!(status, 200);
+
+        let close = tokio_tungstenite::tungstenite::protocol::CloseFrame {
+            code: 1000.into(),
+            reason: "pagehide-saved".into(),
+        };
+        let mut shutdown = state.shutdown_tx.subscribe();
+        ws.close(Some(close)).await.unwrap();
+        tokio::time::timeout(Duration::from_millis(500), shutdown.changed())
+            .await
+            .expect("prefetch and HEAD must not delay tab close")
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn auto_exit_shutdown_does_not_send_window_close_message() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, state) = spawn_test_server(tmp.path().join("note.md")).await;
+
+        state.auto_exit_triggered.store(true, Ordering::SeqCst);
+        state.shutdown_tx.send_replace(true);
+
+        let stream = TcpStream::connect(addr).await.unwrap();
+        let (mut ws, _) = client_async(format!("ws://{addr}/ws"), stream)
+            .await
+            .unwrap();
+        let next = tokio::time::timeout(Duration::from_secs(1), ws.next())
+            .await
+            .unwrap();
+        match next {
+            None | Some(Ok(Frame::Close(_))) => {}
+            other => panic!("auto-exit must not send shutdown message to close tab, got {other:?}"),
+        }
     }
 }
