@@ -28,7 +28,6 @@ html[data-theme='light'] {
   --banner-border: #fde68a;
   --banner-text: #92400e;
 
-  --source-toolbar-bg: rgba(55, 53, 47, 0.03);
   --source-gutter-bg: rgba(55, 53, 47, 0.035);
   --source-active-line: rgba(55, 53, 47, 0.045);
   --source-selection-bg: rgba(37, 99, 235, 0.15);
@@ -122,7 +121,6 @@ html[data-theme='dark'] {
   --banner-border: #5c4417;
   --banner-text: #fcd34d;
 
-  --source-toolbar-bg: rgba(255, 255, 255, 0.025);
   --source-gutter-bg: rgba(255, 255, 255, 0.025);
   --source-active-line: rgba(255, 255, 255, 0.045);
   --source-selection-bg: rgba(96, 165, 250, 0.22);
@@ -711,35 +709,11 @@ body {
   overflow: hidden;
 }
 
-.mde-source-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 14px;
-  background: var(--source-toolbar-bg);
-  border-bottom: 1px solid var(--border-subtle);
-  font-size: 12px;
-  user-select: none;
-}
-
-.mde-source-actions {
-  display: flex;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.mde-source-actions .mde-btn {
-  width: 30px;
-  padding: 0;
-}
-
 .mde-source-editor .cm-foldGutter .cm-gutterElement {
   min-width: 18px;
   padding: 0 2px;
 }
 
-.mde-source-editor .cm-editor .cm-panels,
 .mde-source-editor .cm-editor .cm-foldPlaceholder {
   background: var(--bg-page);
   color: var(--text-primary);
@@ -747,37 +721,11 @@ body {
   font: 13px var(--font-sans);
 }
 
-.mde-source-editor .cm-panel.cm-search,
-.mde-source-editor .cm-panel.cm-goto-line {
-  padding: 6px 24px 6px 12px;
-}
-
-.mde-source-editor .cm-panels .cm-button,
-.mde-source-editor .cm-panels .cm-textfield {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  border: 1px solid var(--border-strong);
-  border-radius: 5px;
-  padding: 4px 7px;
-  max-width: 100%;
-}
-
-.mde-source-editor .cm-panels button {
-  color: inherit;
-  cursor: pointer;
-}
-
-.mde-source-editor .cm-panels .cm-button:hover {
-  background: var(--bg-hover);
-}
-
-.mde-source-title {
-  min-width: 0;
+.mde-lang-btn {
+  max-width: 150px;
   overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
-  color: var(--text-secondary);
-  letter-spacing: 0.01em;
 }
 
 .mde-source-wrap-toggle {
@@ -785,12 +733,19 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+.mde-source-wrap-toggle[hidden] {
+  display: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -896,13 +851,6 @@ body {
 
   .mde-banner .mde-btn {
     height: 32px;
-  }
-
-  .mde-source-toolbar {
-    padding-top: 4px;
-    padding-bottom: 4px;
-    padding-left: max(14px, env(safe-area-inset-left, 0px));
-    padding-right: max(14px, env(safe-area-inset-right, 0px));
   }
 
   .mde-source-wrap-toggle {
@@ -2321,9 +2269,9 @@ body {
 }
 
 .mde-languages {
-  inset: auto auto auto 12px;
+  inset: auto 12px auto auto;
   margin: 0;
-  width: min(240px, 92vw);
+  width: min(240px, calc(100vw - 24px));
   max-height: 50dvh;
   overflow: auto;
 }

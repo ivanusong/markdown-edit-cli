@@ -9,7 +9,6 @@ import {
   syntaxHighlighting,
   type LanguageDescription,
 } from '@codemirror/language';
-import { gotoLine, openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, Transaction, type Extension } from '@codemirror/state';
 import {
   EditorView,
@@ -143,23 +142,6 @@ const sourceHighlightStyle = HighlightStyle.define([
 ]);
 
 const chinesePhrases: Record<string, string> = {
-  Find: '查找',
-  Replace: '替换',
-  next: '下一个',
-  previous: '上一个',
-  all: '全部',
-  'match case': '区分大小写',
-  regexp: '正则表达式',
-  'by word': '全词匹配',
-  replace: '替换',
-  'replace all': '全部替换',
-  close: '关闭',
-  'Go to line': '跳转行号',
-  go: '跳转',
-  'current match': '当前匹配',
-  'on line': '所在行',
-  'replaced match on line $': '已替换第 $ 行的匹配',
-  'replaced $ matches': '已替换 $ 处匹配',
   'Fold line': '折叠',
   'Unfold line': '展开',
   'folded code': '已折叠代码',
@@ -261,16 +243,7 @@ export class SourceEditorController {
         highlightActiveLine(),
         highlightActiveLineGutter(),
         history(),
-        search({ top: true }),
-        keymap.of([
-          { key: 'Mod-f', run: openSearchPanel, scope: 'editor search-panel' },
-          { key: 'Mod-g', run: gotoLine, scope: 'editor search-panel' },
-          indentWithTab,
-          ...defaultKeymap,
-          ...historyKeymap,
-          ...searchKeymap,
-          ...foldKeymap,
-        ]),
+        keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap, ...foldKeymap]),
         this.languageCompartment.of(useMarkdown
           ? yamlFrontmatter({ content: markdown({ base: markdownLanguage }) })
           : []),
@@ -361,16 +334,6 @@ export class SourceEditorController {
   focus(): void {
     this.view.requestMeasure();
     this.view.focus();
-  }
-
-  openSearch(): void {
-    this.view.focus();
-    openSearchPanel(this.view);
-  }
-
-  goToLine(): void {
-    this.view.focus();
-    gotoLine(this.view);
   }
 
   scrollToLine(line: number): void {

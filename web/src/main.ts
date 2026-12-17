@@ -50,6 +50,11 @@ function buildShell(root: HTMLElement) {
             aria-live="polite" aria-keyshortcuts="Control+s Meta+s" disabled hidden></button>
         </div>
         <div class="mde-topbar-right">
+          <span id="mde-lang-slot" hidden></span>
+          <label class="mde-source-wrap-toggle" id="mde-source-wrap-toggle" hidden>
+            <input type="checkbox" id="mde-source-wrap-checkbox" />
+            <span>${text.wrap}</span>
+          </label>
           <button type="button" class="mde-btn mde-btn-icon" id="mde-mode-btn" hidden
             aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
           >${SOURCE_ICON}</button>
@@ -73,19 +78,6 @@ function buildShell(root: HTMLElement) {
         </div>
         <div class="mde-source-host" id="mde-source-host" hidden>
           <div class="mde-source-card">
-            <div class="mde-source-toolbar">
-              <span class="mde-source-title">${text.sourceTitle}</span>
-              <div class="mde-source-actions">
-                <button type="button" class="mde-btn" id="mde-search" aria-label="${text.findReplace}"
-                  title="${text.findReplace} (Ctrl+F / ⌘F)">${icon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6')}</button>
-                <button type="button" class="mde-btn" id="mde-goto" aria-label="${text.goToLine}"
-                  title="${text.goToLine} (Ctrl+G / ⌘G)">${icon('M4 5h16 M4 19h16 M3 12h9 M9 9l3 3-3 3 M16 12h4')}</button>
-              </div>
-              <label class="mde-source-wrap-toggle">
-                <input type="checkbox" id="mde-source-wrap-checkbox" />
-                <span>${text.wrap}</span>
-              </label>
-            </div>
             <div class="mde-source-editor" id="mde-source-editor"></div>
           </div>
         </div>
@@ -107,6 +99,8 @@ function buildShell(root: HTMLElement) {
     crepeRoot: root.querySelector<HTMLDivElement>('#mde-crepe-root')!,
     sourceHost: root.querySelector<HTMLDivElement>('#mde-source-host')!,
     sourceEditorHost: root.querySelector<HTMLDivElement>('#mde-source-editor')!,
+    langSlot: root.querySelector<HTMLSpanElement>('#mde-lang-slot')!,
+    sourceWrapToggle: root.querySelector<HTMLLabelElement>('#mde-source-wrap-toggle')!,
     sourceWrapCheckbox: root.querySelector<HTMLInputElement>('#mde-source-wrap-checkbox')!,
   };
 }
@@ -229,7 +223,7 @@ async function bootstrap(): Promise<void> {
   let saveTimer: number | null = null;
   let pendingExternal: FilePayload | null = null;
   let editor: Pick<MarkdownEditorController,
-    'getSourceEditor' | 'getContent' | 'applyExternalContent' | 'scrollToCursor' | 'prepareForPrint' |
+    'getContent' | 'applyExternalContent' | 'scrollToCursor' | 'prepareForPrint' |
     'isSourceLineWrapping' | 'setSourceLineWrapping'> | null = null;
   let disconnectSocket: (() => void) | null = null;
 
@@ -394,6 +388,7 @@ async function bootstrap(): Promise<void> {
     const renderModeButton = (mode: EditorMode) => {
       ui.modeBtn.setAttribute('aria-pressed', String(mode === 'source'));
       ui.modeBtn.title = mode === 'wysiwyg' ? text.source : text.visual;
+      ui.sourceWrapToggle.hidden = mode !== 'source';
     };
     renderModeButton('wysiwyg');
 
@@ -417,11 +412,10 @@ async function bootstrap(): Promise<void> {
   } else {
     const { mountSourceFile } = await import('./source-file.ts');
     ui.sourceHost.hidden = false;
-    editor = mountSourceFile(ui.sourceHost, initialFile.filename, initialFile.content, handleUserChange);
+    ui.sourceWrapToggle.hidden = false;
+    editor = mountSourceFile(ui.sourceHost, ui.langSlot, initialFile.filename, initialFile.content, handleUserChange);
   }
 
-  ui.sourceHost.querySelector('#mde-search')!.addEventListener('click', () => editor?.getSourceEditor()?.openSearch());
-  ui.sourceHost.querySelector('#mde-goto')!.addEventListener('click', () => editor?.getSourceEditor()?.goToLine());
   ui.sourceWrapCheckbox.checked = editor.isSourceLineWrapping();
   ui.sourceWrapCheckbox.addEventListener('change', () => {
     editor?.setSourceLineWrapping(ui.sourceWrapCheckbox.checked);

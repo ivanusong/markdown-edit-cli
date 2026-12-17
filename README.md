@@ -40,7 +40,7 @@ With Chromium simulating 1 Mbps and 300 ms latency, a 64 KiB document took **6.2
 
 Saving is manual by default. Click Save or press `Ctrl+S` / `⌘S`. With autosave enabled, changes are saved after 800 ms of inactivity. Saves and external updates wait until IME composition ends.
 
-- **Source editing.** Use the toolbar or press `Ctrl+F` / `⌘F` to find and replace, or `Ctrl+G` / `⌘G` to jump to a line. Click the arrows beside line numbers to fold and unfold supported regions.
+- **Source editing.** Click the arrows beside line numbers to fold and unfold supported regions.
 - **Closing a session.** After the last tab closes, slower connections get more time to reconnect during a reload. Pressing `Ctrl+C` in the terminal asks saved tabs to close. Tabs with unsaved changes stay open so you can copy your work.
 - **Other editors.** Save in your terminal editor and the browser updates automatically. If both sides have changes, saving pauses until you choose which version to keep.
 - **Blog posts.** Edit tags, dates, and other frontmatter fields in the properties panel or switch to raw YAML. Edit only the body and the original frontmatter stays byte-for-byte intact, including comments and field order.

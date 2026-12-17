@@ -261,10 +261,6 @@ export class MarkdownEditorController {
     return this.mode;
   }
 
-  getSourceEditor() {
-    return this.sourceEditor;
-  }
-
   isSourceLineWrapping(): boolean {
     return this.sourceLineWrapping;
   }

@@ -3,7 +3,13 @@ import { detectLanguage, languages } from './languages.ts';
 import { loadWrapPreference, saveWrapPreference } from './editor-preferences.ts';
 import { SourceEditorController } from './source-editor.ts';
 
-export function mountSourceFile(host: HTMLElement, filename: string, initialValue: string, onChange: () => void) {
+export function mountSourceFile(
+  host: HTMLElement,
+  langSlot: HTMLElement,
+  filename: string,
+  initialValue: string,
+  onChange: () => void,
+) {
   const language = detectLanguage(filename);
   let lastEdit = 0;
   let wrap = loadWrapPreference();
@@ -19,7 +25,8 @@ export function mountSourceFile(host: HTMLElement, filename: string, initialValu
   });
 
   const trigger = document.createElement('button');
-  trigger.className = 'mde-btn mde-source-title';
+  trigger.type = 'button';
+  trigger.className = 'mde-btn mde-lang-btn';
   trigger.title = text.findLanguage;
   trigger.textContent = (language?.name ?? text.plainText) + ' ▾';
   const menu = document.createElement('div');
@@ -32,7 +39,7 @@ export function mountSourceFile(host: HTMLElement, filename: string, initialValu
   search.autofocus = true;
   const list = document.createElement('div');
   menu.append(search, list);
-  host.querySelector('.mde-source-title')!.replaceWith(trigger, menu);
+  langSlot.replaceWith(trigger, menu);
   const choices = [null, ...languages.slice().sort((a, b) => a.name.localeCompare(b.name))];
   function filter() {
     const query = search.value.trim().toLowerCase().replace(/^\./, '');
@@ -57,7 +64,9 @@ export function mountSourceFile(host: HTMLElement, filename: string, initialValu
   }
   menu.onbeforetoggle = event => {
     if (event.newState !== 'open') return;
-    menu.style.top = trigger.getBoundingClientRect().bottom + 4 + 'px';
+    const rect = trigger.getBoundingClientRect();
+    menu.style.top = rect.bottom + 4 + 'px';
+    menu.style.right = Math.max(12, window.innerWidth - rect.right) + 'px';
     search.value = '';
     filter();
   };
@@ -67,7 +76,6 @@ export function mountSourceFile(host: HTMLElement, filename: string, initialValu
   };
 
   return {
-    getSourceEditor: () => source,
     getContent: () => source.getValue(),
     applyExternalContent: (content: string) => source.setValue(content),
     isSourceLineWrapping: () => wrap,
