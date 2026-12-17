@@ -5,6 +5,7 @@ import { isChinese, text } from './i18n.ts';
 
 import {
   SessionMismatchError,
+  abortFileSocket,
   connectFileSocket,
   fetchFile,
   saveFile,
@@ -106,7 +107,10 @@ function buildShell(root: HTMLElement) {
 async function bootstrap(): Promise<void> {
   document.documentElement.lang = isChinese ? 'zh-CN' : 'en';
   const appRoot = document.getElementById('app');
-  if (!appRoot) return;
+  if (!appRoot) {
+    abortFileSocket();
+    return;
+  }
 
   const ui = buildShell(appRoot);
 
@@ -156,6 +160,7 @@ async function bootstrap(): Promise<void> {
   try {
     initialFile = await fetchFile();
   } catch (err) {
+    abortFileSocket();
     const msg = err instanceof Error ? err.message : String(err);
     ui.loadingEl.textContent = `${text.loadFailed}${msg}`;
     return;
@@ -526,6 +531,13 @@ async function bootstrap(): Promise<void> {
     },
     onFileChanged: refreshFile,
   });
+  if (stopped) {
+    disconnectSocket();
+    disconnectSocket = null;
+  }
 }
 
-void bootstrap();
+void bootstrap().catch((err) => {
+  abortFileSocket();
+  console.error('Failed to initialize editor:', err);
+});

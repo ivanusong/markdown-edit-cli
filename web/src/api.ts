@@ -50,10 +50,32 @@ export interface SaveResult {
   bytes: number;
 }
 
+interface PrefetchedSocketState {
+  socket: WebSocket;
+  messages: Map<string, string>;
+  sessionId?: string;
+  closeCode?: number;
+  stopped?: boolean;
+  pageHidden?: boolean;
+  detach: () => void;
+}
+
 declare global {
   interface Window {
     mdeInitialFile?: Promise<Response | null>;
+    mdeInitialSocket?: PrefetchedSocketState;
   }
+}
+
+function takePrefetchedSocket() {
+  const initial = window.mdeInitialSocket;
+  delete window.mdeInitialSocket;
+  initial?.detach();
+  return initial;
+}
+
+export function abortFileSocket(): void {
+  takePrefetchedSocket()?.socket.close(1000, 'init-failed');
 }
 
 export async function fetchFile(): Promise<FilePayload> {
@@ -174,98 +196,80 @@ export interface SocketHandlers {
 export function connectFileSocket(handlers: SocketHandlers): () => void {
   let closed = false;
   let socket: WebSocket | null = null;
-  let reconnectTimer: number | null = null;
+  let reconnectTimer: number | undefined;
   let attempt = 0;
 
-  const connect = () => {
+  const stop = (reason?: string) => {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener('pagehide', handlePageHide);
+    window.clearTimeout(reconnectTimer);
+    if (reason) socket?.close(1000, reason);
+    else socket?.close();
+  };
+
+  const shutdown = () => {
+    handlers.onShutdown?.();
+    stop();
+  };
+
+  const handleMessage = (data: unknown) => {
+    if (closed || typeof data !== 'string') return;
+    let msg;
+    try { msg = JSON.parse(data); } catch { return; }
+    if (!msg) return;
+    if (msg.type === 'shutdown' && socket?.readyState === WebSocket.OPEN) {
+      socket.send('shutdown_ack');
+    }
+    if (msg.type === 'shutdown' || msg.type === 'session_mismatch' ||
+        (msg.session_id && activeSessionId && msg.session_id !== activeSessionId)) {
+      shutdown();
+      return;
+    }
+    if (
+      msg.type === 'cursor' &&
+      typeof msg.line === 'number' &&
+      typeof msg.total_lines === 'number'
+    ) {
+      handlers.onCursor?.({
+        type: 'cursor',
+        line: msg.line,
+        total_lines: msg.total_lines,
+        text: typeof msg.text === 'string' ? msg.text : undefined,
+      });
+      return;
+    }
+    if (msg.type === 'file_changed') {
+      handlers.onFileChanged(typeof msg.version === 'string' ? msg.version : undefined);
+    }
+  };
+
+  const disconnected = (code: number) => {
+    socket = null;
+    if (closed) return;
+    if (code === 4001) return shutdown();
+    const delay = Math.min(200 * Math.pow(1.5, attempt++), 10_000);
+    reconnectTimer = window.setTimeout(() => connect(), delay);
+  };
+
+  const connect = (initial?: PrefetchedSocketState) => {
     if (closed) return;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const sessionQuery = activeSessionId ? `?session=${encodeURIComponent(activeSessionId)}` : '';
-    const wsUrl = `${protocol}//${window.location.host}/ws${sessionQuery}`;
-    socket = new WebSocket(wsUrl);
-
-    socket.addEventListener('open', () => {
-      attempt = 0;
-    });
-
-    socket.addEventListener('message', (event) => {
-      if (typeof event.data !== 'string') return;
-      try {
-        const msg = JSON.parse(event.data) as {
-          type?: string;
-          version?: unknown;
-          line?: unknown;
-          total_lines?: unknown;
-          text?: unknown;
-        };
-        if (msg.type === 'shutdown' || msg.type === 'session_mismatch') {
-          closed = true;
-          handlers.onShutdown?.();
-          return;
-        }
-        if (
-          msg.type === 'cursor' &&
-          typeof msg.line === 'number' &&
-          typeof msg.total_lines === 'number'
-        ) {
-          handlers.onCursor?.({
-            type: 'cursor',
-            line: msg.line,
-            total_lines: msg.total_lines,
-            text: typeof msg.text === 'string' ? msg.text : undefined,
-          });
-          return;
-        }
-        if (msg.type === 'file_changed') {
-          handlers.onFileChanged(typeof msg.version === 'string' ? msg.version : undefined);
-        }
-      } catch {
-        // Ignore malformed messages
-      }
-    });
-
-    socket.addEventListener('close', (event) => {
-      socket = null;
-      if (closed) return;
-      if (event.code === 4001) {
-        closed = true;
-        handlers.onShutdown?.();
-        return;
-      }
-      const delay = Math.min(200 * Math.pow(1.5, attempt), 10_000);
-      attempt += 1;
-      reconnectTimer = window.setTimeout(connect, delay);
-    });
-
-    socket.addEventListener('error', () => {
-      // Close event handles reconnect
-    });
+    const query = activeSessionId ? `?session=${encodeURIComponent(activeSessionId)}` : '';
+    socket = initial?.socket ?? new WebSocket(`${protocol}//${window.location.host}/ws${query}`);
+    if (initial?.pageHidden) return stop();
+    if (initial?.stopped || (initial?.sessionId && activeSessionId && initial.sessionId !== activeSessionId)) {
+      return shutdown();
+    }
+    socket.addEventListener('open', () => { attempt = 0; });
+    socket.addEventListener('message', event => handleMessage(event.data));
+    socket.addEventListener('close', event => disconnected(event.code));
+    initial?.messages.forEach(handleMessage);
+    if (initial?.closeCode !== undefined) disconnected(initial.closeCode);
   };
 
-  const handlePageHide = () => {
-    closed = true;
-    if (reconnectTimer !== null) {
-      window.clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
-    if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.close(1000, handlers.hasUnsavedChanges() ? 'pagehide-dirty' : 'pagehide-saved');
-    }
-  };
+  const handlePageHide = () => stop(handlers.hasUnsavedChanges() ? 'pagehide-dirty' : 'pagehide-saved');
   window.addEventListener('pagehide', handlePageHide);
-
-  connect();
-
-  return () => {
-    window.removeEventListener('pagehide', handlePageHide);
-    closed = true;
-    if (reconnectTimer !== null) {
-      window.clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
-    if (socket) {
-      socket.close();
-      socket = null;
-    }
-  };
+  connect(takePrefetchedSocket());
+  return () => stop();
 }

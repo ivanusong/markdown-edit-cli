@@ -162,7 +162,7 @@ pub fn find_matching_rex_block_ids(json_str: &str, port: u16) -> Vec<String> {
         .collect()
 }
 
-pub async fn cleanup_rex_forwards(port: u16) {
+pub async fn find_rex_forwards(port: u16) -> Vec<String> {
     // Discard stderr because `rex fwd ls --json` prints "No forwards." to stderr when empty.
     let output = match Command::new("rex")
         .args(["fwd", "ls", "--json"])
@@ -174,16 +174,19 @@ pub async fn cleanup_rex_forwards(port: u16) {
         Ok(out) => out,
         Err(err) => {
             warn!(port, error = %err, "failed to run `rex fwd ls --json`");
-            return;
+            return Vec::new();
         }
     };
 
     if !output.status.success() || output.stdout.is_empty() {
-        return;
+        return Vec::new();
     }
 
     let raw = String::from_utf8_lossy(&output.stdout);
-    let ids = find_matching_rex_block_ids(&raw, port);
+    find_matching_rex_block_ids(&raw, port)
+}
+
+pub async fn close_rex_forwards(port: u16, ids: Vec<String>) {
     if ids.is_empty() {
         return;
     }

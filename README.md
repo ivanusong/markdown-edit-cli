@@ -32,6 +32,7 @@ With Chromium simulating 1 Mbps and 300 ms latency, a 64 KiB document took **6.2
 
 Pause for 800 ms to autosave or press `Ctrl+S` or `⌘S` to save immediately. Saves and external updates wait until IME composition ends.
 
+- **Closing a session.** After the last tab closes, slower connections get more time to reconnect during a reload. Pressing `Ctrl+C` in the terminal asks saved tabs to close. Tabs with unsaved changes stay open so you can copy your work.
 - **Other editors.** Save in your terminal editor and the browser updates automatically. If both sides have changes, saving pauses until you choose which version to keep.
 - **Blog posts.** Edit tags, dates, and other frontmatter fields in the properties panel or switch to raw YAML. Edit only the body and the original frontmatter stays byte-for-byte intact, including comments and field order.
 - **Images and attachments.** Paste a screenshot or drop a file to insert a relative link. Files land beside the document by default. Name collisions get a numeric suffix.
@@ -90,7 +91,7 @@ host = "127.0.0.1"
 open = true
 rex = "auto"                 # "auto" | "on" | "off"
 keep_alive = false
-close_grace_ms = 500         # grace period before auto-exit when last tab closes
+# close_grace_ms = 500       # adaptive by default, uncomment for a fixed 500 ms delay
 ```
 
 ## Build from source

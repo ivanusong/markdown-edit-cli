@@ -8,6 +8,7 @@ use crate::opener::RexMode;
 pub const DEFAULT_HOST: &str = "127.0.0.1";
 pub const DEFAULT_PORT_START: u16 = 4101;
 pub const DEFAULT_PORT_END: u16 = 4199;
+/// Fixed fallback used when `close_grace_ms` is unset and no ping/pong RTT sample exists yet.
 pub const DEFAULT_CLOSE_GRACE_MS: u64 = 500;
 
 #[derive(Debug, Default, Clone, Deserialize, PartialEq)]
@@ -56,7 +57,8 @@ pub struct ResolvedConfig {
     pub text_align: Option<String>,
     pub theme: Option<String>,
     pub custom_css: Option<PathBuf>,
-    pub close_grace_ms: u64,
+    /// `None` means use adaptive pagehide grace based on measured WebSocket RTT.
+    pub close_grace_ms: Option<u64>,
 }
 
 pub fn default_config_path() -> Option<PathBuf> {
@@ -226,7 +228,7 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         .filter(|s| !s.is_empty())
         .map(expand_tilde);
 
-    let close_grace_ms = file.close_grace_ms.unwrap_or(DEFAULT_CLOSE_GRACE_MS);
+    let close_grace_ms = file.close_grace_ms;
 
     Ok(ResolvedConfig {
         host,
@@ -362,7 +364,7 @@ mod tests {
                 text_align: None,
                 theme: None,
                 custom_css: None,
-                close_grace_ms: DEFAULT_CLOSE_GRACE_MS,
+                close_grace_ms: None,
             }
         );
 
@@ -400,7 +402,7 @@ mod tests {
                 text_align: Some("justify".to_string()),
                 theme: Some("https://example.com/theme.css".to_string()),
                 custom_css: None,
-                close_grace_ms: 0,
+                close_grace_ms: Some(0),
             }
         );
 
@@ -448,7 +450,7 @@ mod tests {
                 text_align: None,
                 theme: Some("~/themes/custom.css".to_string()),
                 custom_css: None,
-                close_grace_ms: 250,
+                close_grace_ms: Some(250),
             }
         );
     }

@@ -11,8 +11,42 @@
     <title>mde</title>
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
     <script>
-      // Start the document request while the browser downloads the editor.
+      // Start the document request and live-update socket while the browser downloads the editor.
       window.mdeInitialFile = fetch('/api/file', { cache: 'no-store' }).catch(() => null);
+      (function () {
+        var socket;
+        try {
+          var protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+          socket = new WebSocket(protocol + '//' + window.location.host + '/ws');
+        } catch (_) {
+          return;
+        }
+        // A slow editor download can outlive many cursor and file updates.
+        const state = { socket, messages: new Map() };
+        socket.onmessage = ({ data }) => {
+          let msg;
+          try { msg = JSON.parse(data); } catch { return; }
+          if (msg.type === 'shutdown') {
+            if (socket.readyState === WebSocket.OPEN) socket.send('shutdown_ack');
+            state.stopped = true;
+            window.close();
+          } else if (msg.type === 'file_changed' || msg.type === 'cursor') {
+            if (msg.session_id) state.sessionId = msg.session_id;
+            state.messages.set(msg.type, data);
+          }
+        };
+        socket.onclose = ({ code }) => { state.closeCode = code; };
+        const hide = () => {
+          state.pageHidden = true;
+          socket.close(1000, 'pagehide-saved');
+        };
+        window.addEventListener('pagehide', hide);
+        state.detach = () => {
+          socket.onmessage = socket.onclose = null;
+          window.removeEventListener('pagehide', hide);
+        };
+        window.mdeInitialSocket = state;
+      })();
       (function () {
         try {
           var saved = localStorage.getItem('mde-theme');

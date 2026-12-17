@@ -35,3 +35,7 @@ codegen-units = 16
 opt-level = "s"
 strip = true
 panic = "abort"
+
+[dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+tokio-tungstenite = "0.29"

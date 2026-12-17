@@ -1,7 +1,7 @@
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
@@ -15,13 +15,20 @@ use include_dir::{include_dir, Dir};
 use notify::RecommendedWatcher;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
-use tokio::sync::{broadcast, Notify, RwLock};
+use tokio::sync::{broadcast, watch, Notify, RwLock};
 use tracing::{debug, error, info, warn};
 
 const MAX_BODY_BYTES: usize = 100 * 1024 * 1024;
 const SESSION_HEADER: &str = "x-mde-session";
 const UNEXPECTED_DISCONNECT_GRACE_MS: u64 = 15_000;
 const WS_CLOSE_SESSION_MISMATCH: u16 = 4001;
+const WS_PING_INTERVAL: Duration = Duration::from_secs(2);
+const MIN_PAGEHIDE_GRACE_MS: u64 = 150;
+const RTT_GRACE_MULTIPLIER: f64 = 6.0;
+const JITTER_GRACE_MULTIPLIER: f64 = 4.0;
+pub const SHUTDOWN_ACK_TIMEOUT_MS: u64 = 3_000;
+pub const SHUTDOWN_WAIT_EXTRA_MS: u64 = 500;
+const SHUTDOWN_MESSAGE: &str = r#"{"type":"shutdown"}"#;
 
 static WEB_DIST: Dir<'_> = include_dir!("$OUT_DIR/web_dist_embedded");
 
@@ -71,9 +78,11 @@ pub struct AppState {
     pub events_tx: broadcast::Sender<WsEvent>,
     pub watcher: Arc<Mutex<Option<RecommendedWatcher>>>,
     pub active_ws_clients: Arc<AtomicUsize>,
-    pub shutdown_notify: Arc<Notify>,
+    pub clients_changed: Arc<Notify>,
+    pub shutdown_tx: watch::Sender<bool>,
+    pub exit_generation: Arc<AtomicU64>,
     pub auto_exit_on_close: bool,
-    pub close_grace_ms: u64,
+    pub close_grace_ms: Option<u64>,
     pub assets_dir: String,
     pub font_family: Option<String>,
     pub font_size: Option<u16>,
@@ -812,33 +821,133 @@ async fn ws_handler(
     ws.on_upgrade(move |socket| handle_ws(socket, state))
 }
 
-fn disconnect_grace_ms(base_grace_ms: u64, graceful_pagehide: bool) -> u64 {
-    if base_grace_ms == 0 {
-        0
-    } else if graceful_pagehide {
-        base_grace_ms
+#[derive(Debug, Default, Clone, Copy)]
+struct RttStats {
+    srtt_ms: Option<f64>,
+    jitter_ms: f64,
+}
+
+impl RttStats {
+    fn record(&mut self, sample: Duration) {
+        let sample_ms = sample.as_secs_f64() * 1000.0;
+        match self.srtt_ms {
+            None => self.srtt_ms = Some(sample_ms),
+            Some(previous) => {
+                let deviation = (sample_ms - previous).abs();
+                self.jitter_ms = self.jitter_ms * 0.75 + deviation * 0.25;
+                self.srtt_ms = Some(previous * 0.875 + sample_ms * 0.125);
+            }
+        }
+    }
+
+    fn adaptive_pagehide_grace_ms(&self) -> u64 {
+        let Some(srtt_ms) = self.srtt_ms else {
+            return crate::config::DEFAULT_CLOSE_GRACE_MS;
+        };
+        let raw_ms =
+            (RTT_GRACE_MULTIPLIER * srtt_ms + JITTER_GRACE_MULTIPLIER * self.jitter_ms).ceil();
+        (raw_ms as u64).clamp(MIN_PAGEHIDE_GRACE_MS, UNEXPECTED_DISCONNECT_GRACE_MS)
+    }
+}
+
+fn disconnect_grace_ms(
+    explicit_grace_ms: Option<u64>,
+    graceful_pagehide: bool,
+    rtt: &RttStats,
+) -> u64 {
+    let base = explicit_grace_ms.unwrap_or_else(|| rtt.adaptive_pagehide_grace_ms());
+    if graceful_pagehide || explicit_grace_ms == Some(0) {
+        base
     } else {
-        base_grace_ms.max(UNEXPECTED_DISCONNECT_GRACE_MS)
+        base.max(UNEXPECTED_DISCONNECT_GRACE_MS)
+    }
+}
+
+pub async fn wait_for_clients_shutdown(state: &AppState, timeout: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let notified = state.clients_changed.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if state.active_ws_clients.load(Ordering::SeqCst) == 0 {
+            return true;
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        if tokio::time::timeout(remaining, notified).await.is_err() {
+            return state.active_ws_clients.load(Ordering::SeqCst) == 0;
+        }
+    }
+}
+
+async fn wait_for_shutdown_ack(socket: &mut WebSocket, timeout: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        match tokio::time::timeout(remaining, socket.recv()).await {
+            Err(_) => return false,
+            Ok(None) | Ok(Some(Err(_))) => return true,
+            Ok(Some(Ok(Message::Close(_)))) => return true,
+            Ok(Some(Ok(Message::Text(text)))) if text.as_str().trim() == "shutdown_ack" => {
+                let _ = socket.send(Message::Close(None)).await;
+                return true;
+            }
+            Ok(Some(Ok(_))) => {}
+        }
     }
 }
 
 async fn handle_ws(mut socket: WebSocket, state: AppState) {
     let mut rx = state.events_tx.subscribe();
+    let mut shutdown_rx = state.shutdown_tx.subscribe();
     let count = state.active_ws_clients.fetch_add(1, Ordering::SeqCst) + 1;
+    // Any reconnect bumps the generation so a pending auto-exit timer from an older tab is ignored.
+    state.exit_generation.fetch_add(1, Ordering::SeqCst);
     debug!(active_clients = count, "websocket client connected");
 
-    // Subscribe first so changes during the client's initial refresh are queued.
-    let _ = socket
-        .send(Message::Text(r#"{"type":"file_changed"}"#.into()))
-        .await;
+    if !*shutdown_rx.borrow() {
+        // Subscribe first so changes during the client's initial refresh are queued.
+        // The HTML preconnect races the first file response, so it cannot supply a session yet.
+        let initial = serde_json::json!({"type": "file_changed", "session_id": state.session_id});
+        let _ = socket.send(Message::Text(initial.to_string().into())).await;
+    }
+
+    let mut ping_timer = tokio::time::interval(WS_PING_INTERVAL);
+    ping_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut ping_seq: u64 = 0;
+    let mut pending_ping: Option<(Vec<u8>, Instant)> = None;
+    let mut rtt = RttStats::default();
     let mut clean_close = false;
     let mut graceful_pagehide = false;
+
     loop {
+        if *shutdown_rx.borrow() {
+            let _ = socket.send(Message::Text(SHUTDOWN_MESSAGE.into())).await;
+            let acknowledged =
+                wait_for_shutdown_ack(&mut socket, Duration::from_millis(SHUTDOWN_ACK_TIMEOUT_MS))
+                    .await;
+            debug!(acknowledged, "websocket shutdown handshake finished");
+            break;
+        }
         tokio::select! {
-            _ = state.shutdown_notify.notified() => {
-                let _ = socket.send(Message::Text(r#"{"type":"shutdown"}"#.into())).await;
-                let _ = socket.send(Message::Close(None)).await;
-                break;
+            changed = shutdown_rx.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+            }
+            _ = ping_timer.tick(), if pending_ping.is_none() => {
+                ping_seq = ping_seq.wrapping_add(1);
+                let payload = ping_seq.to_be_bytes().to_vec();
+                let sent_at = Instant::now();
+                pending_ping = Some((payload.clone(), sent_at));
+                if socket.send(Message::Ping(payload.into())).await.is_err() {
+                    break;
+                }
             }
             event = rx.recv() => {
                 match event {
@@ -865,6 +974,15 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
                         break;
                     }
                     Some(Ok(Message::Close(None))) | None | Some(Err(_)) => break,
+                    Some(Ok(Message::Pong(payload))) => {
+                        if let Some((sent_payload, sent_at)) = pending_ping.take() {
+                            if payload.as_ref() == sent_payload.as_slice() {
+                                rtt.record(sent_at.elapsed());
+                            } else {
+                                pending_ping = Some((sent_payload, sent_at));
+                            }
+                        }
+                    }
                     Some(Ok(_)) => {}
                 }
             }
@@ -875,25 +993,36 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
         state.unconfirmed_close.store(true, Ordering::SeqCst);
     }
     let remaining = state.active_ws_clients.fetch_sub(1, Ordering::SeqCst) - 1;
+    state.clients_changed.notify_waiters();
     debug!(active_clients = remaining, "websocket client disconnected");
 
     // Auto-exit after a grace period when the last browser tab closes.
-    // Normal pagehide (tab close / reload) uses the short grace period, while
-    // unexpected drops get a longer window so the browser can reconnect.
-    if remaining == 0 && state.auto_exit_on_close {
+    // Normal pagehide uses measured ping/pong RTT (or explicit close_grace_ms), while
+    // unexpected drops keep at least 15s so the browser can reconnect.
+    if remaining == 0 && state.auto_exit_on_close && !*state.shutdown_tx.borrow() {
+        let generation = state.exit_generation.fetch_add(1, Ordering::SeqCst) + 1;
         let clients = state.active_ws_clients.clone();
-        let shutdown = state.shutdown_notify.clone();
-        let grace_ms = disconnect_grace_ms(state.close_grace_ms, graceful_pagehide);
+        let shutdown_tx = state.shutdown_tx.clone();
+        let exit_generation = state.exit_generation.clone();
+        // An outstanding ping gives a lower bound on RTT even during the first reload.
+        let mut grace_ms = disconnect_grace_ms(state.close_grace_ms, graceful_pagehide, &rtt);
+        if let (None, Some((_, sent))) = (state.close_grace_ms, pending_ping) {
+            let mut pending = RttStats::default();
+            pending.record(sent.elapsed());
+            grace_ms = grace_ms.max(pending.adaptive_pagehide_grace_ms());
+        }
         tokio::spawn(async move {
             if grace_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(grace_ms)).await;
             }
-            if clients.load(Ordering::SeqCst) == 0 {
+            if clients.load(Ordering::SeqCst) == 0
+                && exit_generation.load(Ordering::SeqCst) == generation
+            {
                 debug!(
                     grace_ms,
                     graceful_pagehide, "all browser tabs closed; triggering graceful shutdown"
                 );
-                shutdown.notify_waiters();
+                shutdown_tx.send_replace(true);
             }
         });
     }
@@ -1006,12 +1135,12 @@ fn serve_embedded(path: &str, headers: &HeaderMap) -> Response {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use tokio::io::AsyncReadExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
-    async fn spawn_test_server(file_path: PathBuf) -> (std::net::SocketAddr, AppState) {
+    pub(crate) async fn spawn_test_server(file_path: PathBuf) -> (std::net::SocketAddr, AppState) {
         spawn_test_server_with_config(file_path, String::new(), None).await
     }
 
@@ -1020,9 +1149,20 @@ mod tests {
         assets_dir: String,
         font_family: Option<String>,
     ) -> (std::net::SocketAddr, AppState) {
+        spawn_test_server_with_options(file_path, assets_dir, font_family, false, None).await
+    }
+
+    async fn spawn_test_server_with_options(
+        file_path: PathBuf,
+        assets_dir: String,
+        font_family: Option<String>,
+        auto_exit_on_close: bool,
+        close_grace_ms: Option<u64>,
+    ) -> (std::net::SocketAddr, AppState) {
         let base_dir = file_path.parent().unwrap().to_path_buf();
         let filename = file_path.file_name().unwrap().to_string_lossy().to_string();
         let (events_tx, _) = broadcast::channel(16);
+        let (shutdown_tx, _) = watch::channel(false);
         let state = AppState {
             session_id: "test-session".to_string(),
             file_path,
@@ -1034,9 +1174,11 @@ mod tests {
             events_tx,
             watcher: Arc::new(Mutex::new(None)),
             active_ws_clients: Arc::new(AtomicUsize::new(0)),
-            shutdown_notify: Arc::new(Notify::new()),
-            auto_exit_on_close: false,
-            close_grace_ms: 500,
+            clients_changed: Arc::new(Notify::new()),
+            shutdown_tx,
+            exit_generation: Arc::new(AtomicU64::new(0)),
+            auto_exit_on_close,
+            close_grace_ms,
             assets_dir,
             font_family,
             font_size: None,
@@ -1553,15 +1695,172 @@ mod tests {
     }
 
     #[test]
-    fn disconnect_grace_distinguishes_pagehide_from_unexpected_drop() {
-        assert_eq!(disconnect_grace_ms(500, true), 500);
+    fn adaptive_pagehide_grace_tracks_rtt_and_jitter() {
+        let no_samples = RttStats::default();
         assert_eq!(
-            disconnect_grace_ms(500, false),
+            no_samples.adaptive_pagehide_grace_ms(),
+            crate::config::DEFAULT_CLOSE_GRACE_MS
+        );
+
+        let mut low_latency = RttStats::default();
+        low_latency.record(Duration::from_micros(500));
+        assert_eq!(low_latency.adaptive_pagehide_grace_ms(), 150);
+
+        let mut weak = RttStats::default();
+        weak.record(Duration::from_millis(300));
+        assert_eq!(weak.adaptive_pagehide_grace_ms(), 1800);
+        let stable = weak.adaptive_pagehide_grace_ms();
+        weak.record(Duration::from_millis(600));
+        assert!(
+            weak.adaptive_pagehide_grace_ms() > stable,
+            "jitter should widen the reconnect grace window"
+        );
+    }
+
+    #[test]
+    fn disconnect_grace_distinguishes_pagehide_from_unexpected_drop() {
+        let mut rtt = RttStats::default();
+        rtt.record(Duration::from_millis(100)); // adaptive = 6 * 100ms
+
+        assert_eq!(disconnect_grace_ms(Some(500), true, &rtt), 500);
+        assert_eq!(
+            disconnect_grace_ms(Some(500), false, &rtt),
             UNEXPECTED_DISCONNECT_GRACE_MS
         );
-        assert_eq!(disconnect_grace_ms(20_000, false), 20_000);
-        assert_eq!(disconnect_grace_ms(0, true), 0);
-        assert_eq!(disconnect_grace_ms(0, false), 0);
+        assert_eq!(disconnect_grace_ms(Some(20_000), false, &rtt), 20_000);
+        assert_eq!(disconnect_grace_ms(Some(0), true, &rtt), 0);
+        assert_eq!(disconnect_grace_ms(Some(0), false, &rtt), 0);
+        assert_eq!(disconnect_grace_ms(None, true, &rtt), 600);
+        let no_samples = RttStats::default();
+        assert_eq!(
+            disconnect_grace_ms(None, true, &no_samples),
+            crate::config::DEFAULT_CLOSE_GRACE_MS
+        );
+        assert_eq!(
+            disconnect_grace_ms(None, false, &no_samples),
+            UNEXPECTED_DISCONNECT_GRACE_MS
+        );
+    }
+
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::{client_async, tungstenite::Message as Frame, WebSocketStream};
+
+    async fn connect_ws(addr: std::net::SocketAddr) -> WebSocketStream<TcpStream> {
+        let stream = TcpStream::connect(addr).await.unwrap();
+        let (mut ws, _) = client_async(format!("ws://{addr}/ws"), stream)
+            .await
+            .unwrap();
+        let initial = next_frame(&mut ws).await.into_text().unwrap();
+        let msg: serde_json::Value = serde_json::from_str(&initial).unwrap();
+        assert_eq!(msg["type"], "file_changed");
+        assert_eq!(msg["session_id"], "test-session");
+        ws
+    }
+
+    async fn next_frame(ws: &mut WebSocketStream<TcpStream>) -> Frame {
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                let frame = ws.next().await.unwrap().unwrap();
+                if !frame.is_ping() {
+                    return frame;
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn wait_for_active_clients(state: &AppState, expected: usize) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if state.active_ws_clients.load(Ordering::SeqCst) == expected {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("timed out waiting for active websocket count");
+    }
+
+    #[tokio::test]
+    async fn wait_for_clients_shutdown_respects_timeout_and_disconnect() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, state) = spawn_test_server(tmp.path().join("note.md")).await;
+
+        state.active_ws_clients.store(1, Ordering::SeqCst);
+        assert!(!wait_for_clients_shutdown(&state, Duration::from_millis(30)).await);
+
+        state.active_ws_clients.store(1, Ordering::SeqCst);
+        let waiter_state = state.clone();
+        let waiter = tokio::spawn(async move {
+            wait_for_clients_shutdown(&waiter_state, Duration::from_secs(2)).await
+        });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        state.active_ws_clients.store(0, Ordering::SeqCst);
+        state.clients_changed.notify_waiters();
+        let done = tokio::time::timeout(Duration::from_millis(500), waiter)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(done);
+    }
+
+    #[tokio::test]
+    async fn reconnect_invalidates_pending_exit_timer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, state) = spawn_test_server_with_options(
+            tmp.path().join("note.md"),
+            String::new(),
+            None,
+            true,
+            Some(200),
+        )
+        .await;
+
+        let mut first = connect_ws(addr).await;
+        let close = tokio_tungstenite::tungstenite::protocol::CloseFrame {
+            code: 1000.into(),
+            reason: "pagehide-saved".into(),
+        };
+        first.close(Some(close.clone())).await.unwrap();
+        wait_for_active_clients(&state, 0).await;
+
+        // Drop the second connection before the first timer fires. Its own
+        // unexpected-disconnect grace must not be shortened by the first timer.
+        let second = connect_ws(addr).await;
+        drop(second);
+        wait_for_active_clients(&state, 0).await;
+        let mut shutdown = state.shutdown_tx.subscribe();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(350), shutdown.changed())
+                .await
+                .is_err()
+        );
+        let mut last = connect_ws(addr).await;
+        last.close(Some(close)).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), shutdown.changed())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn shutdown_broadcast_waits_for_plain_ack_or_disconnect() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, state) = spawn_test_server(tmp.path().join("note.md")).await;
+        let mut ack_client = connect_ws(addr).await;
+        let mut drop_client = connect_ws(addr).await;
+        state.shutdown_tx.send_replace(true);
+        for client in [&mut ack_client, &mut drop_client] {
+            assert_eq!(next_frame(client).await, Frame::text(SHUTDOWN_MESSAGE));
+        }
+        assert!(!wait_for_clients_shutdown(&state, Duration::from_millis(50)).await);
+        ack_client.send(Frame::text("shutdown_ack")).await.unwrap();
+        assert!(next_frame(&mut ack_client).await.is_close());
+        wait_for_active_clients(&state, 1).await;
+        drop(drop_client);
+        assert!(wait_for_clients_shutdown(&state, Duration::from_secs(1)).await);
     }
 
     #[tokio::test]

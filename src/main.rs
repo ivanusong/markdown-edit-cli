@@ -6,15 +6,16 @@ mod watcher;
 
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use clap::Parser;
 use tokio::net::TcpListener;
-use tokio::sync::{broadcast, Notify, RwLock};
+use tokio::sync::{broadcast, watch, Notify, RwLock};
 use tracing::{error, info, warn};
 
-use opener::{cleanup_rex_forwards, open_browser, resolve_rex_mode};
+use opener::{close_rex_forwards, find_rex_forwards, open_browser, resolve_rex_mode};
 use server::{read_file_with_mtime, router, AppState};
 use watcher::spawn_watcher;
 
@@ -170,43 +171,66 @@ fn format_browser_url(host: &str, port: u16) -> String {
     }
 }
 
-async fn shutdown_signal(shutdown_notify: Arc<Notify>, rex_port: Option<u16>) {
+async fn shutdown_signal(state: AppState, rex_port: Option<u16>) {
+    let mut shutdown = state.shutdown_tx.subscribe();
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
         let mut sigterm =
             signal(SignalKind::terminate()).expect("failed to install SIGTERM handler");
         tokio::select! {
-            _ = shutdown_notify.notified() => {
+            _ = shutdown.wait_for(|stopped| *stopped) => {
                 info!(reason = "browser_closed", "graceful shutdown triggered");
             }
             _ = tokio::signal::ctrl_c() => {
                 info!(signal = "SIGINT", "shutdown signal received");
-                shutdown_notify.notify_waiters();
             }
             _ = sigterm.recv() => {
                 info!(signal = "SIGTERM", "shutdown signal received");
-                shutdown_notify.notify_waiters();
             }
         }
     }
     #[cfg(not(unix))]
     {
         tokio::select! {
-            _ = shutdown_notify.notified() => {
+            _ = shutdown.wait_for(|stopped| *stopped) => {
                 info!(reason = "browser_closed", "graceful shutdown triggered");
             }
             _ = tokio::signal::ctrl_c() => {
                 info!(signal = "SIGINT", "shutdown signal received");
-                shutdown_notify.notify_waiters();
             }
         }
     }
 
-    // Close Rex forwards before `axum::serve` drops the TCP listener so a newly
-    // started `mde` process cannot reclaim the same port mid-cleanup.
-    if let Some(port) = rex_port {
-        cleanup_rex_forwards(port).await;
+    // Broadcast shutdown to all websocket clients and wait for their plain-text
+    // shutdown_ack (or disconnect) while the Rex lookup runs concurrently.
+    state.shutdown_tx.send_replace(true);
+    let wait_clients = async {
+        let timeout =
+            Duration::from_millis(server::SHUTDOWN_ACK_TIMEOUT_MS + server::SHUTDOWN_WAIT_EXTRA_MS);
+        if !server::wait_for_clients_shutdown(&state, timeout).await {
+            warn!(
+                active_clients = state.active_ws_clients.load(Ordering::SeqCst),
+                timeout_ms = timeout.as_millis(),
+                "timed out waiting for clients to acknowledge shutdown"
+            );
+        }
+    };
+    let find_rex = async {
+        match rex_port {
+            Some(port) => {
+                let ids = find_rex_forwards(port).await;
+                Some((port, ids))
+            }
+            None => None,
+        }
+    };
+    let (rex, _) = tokio::join!(find_rex, wait_clients);
+
+    // Close Rex forwards only after the shutdown ACK wait has completed, but before
+    // `axum::serve` drops the TCP listener so a new `mde` cannot reclaim the port mid-cleanup.
+    if let Some((port, ids)) = rex {
+        close_rex_forwards(port, ids).await;
     }
 }
 
@@ -276,7 +300,7 @@ async fn main() {
         None
     };
 
-    let shutdown_notify = Arc::new(Notify::new());
+    let (shutdown_tx, _) = watch::channel(false);
     let state = AppState {
         session_id: server::new_session_id(),
         file_path: file_path.clone(),
@@ -288,7 +312,9 @@ async fn main() {
         events_tx,
         watcher: Arc::new(Mutex::new(initial_watcher)),
         active_ws_clients: Arc::new(AtomicUsize::new(0)),
-        shutdown_notify: shutdown_notify.clone(),
+        clients_changed: Arc::new(Notify::new()),
+        shutdown_tx,
+        exit_generation: Arc::new(AtomicU64::new(0)),
         auto_exit_on_close: !cfg.keep_alive,
         close_grace_ms: cfg.close_grace_ms,
         assets_dir: cfg.assets_dir.clone(),
@@ -338,9 +364,9 @@ async fn main() {
     let saved_changes = state.saved_changes.clone();
     let unconfirmed_close = state.unconfirmed_close.clone();
     let active_clients = state.active_ws_clients.clone();
-    let app = router(state);
+    let app = router(state.clone());
     if let Err(err) = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal(shutdown_notify, opened_rex_port))
+        .with_graceful_shutdown(shutdown_signal(state, opened_rex_port))
         .await
     {
         error!(error = %err, "HTTP server exited with error");
@@ -385,5 +411,27 @@ mod tests {
     async fn bind_listener_explicit_port_zero_binds_ephemeral() {
         let listener = bind_listener("127.0.0.1", Some(0)).await.unwrap();
         assert!(listener.local_addr().unwrap().port() > 0);
+    }
+
+    #[tokio::test]
+    async fn shutdown_signal_broadcasts_then_waits_for_clients() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, state) = server::tests::spawn_test_server(tmp.path().join("note.md")).await;
+        state.active_ws_clients.store(1, Ordering::SeqCst);
+        // The exit signal may arrive before the shutdown future is polled.
+        state.shutdown_tx.send_replace(true);
+        let task = tokio::spawn(shutdown_signal(state.clone(), None));
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(
+            !task.is_finished(),
+            "shutdown must wait for active websocket clients to ack or disconnect"
+        );
+
+        state.active_ws_clients.store(0, Ordering::SeqCst);
+        state.clients_changed.notify_waiters();
+        tokio::time::timeout(Duration::from_millis(500), task)
+            .await
+            .unwrap()
+            .unwrap();
     }
 }
