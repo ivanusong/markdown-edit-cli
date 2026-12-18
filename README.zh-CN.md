@@ -8,15 +8,15 @@
 
 ### 🚀 轻量、快速
 
-后端使用 Rust 编写，打包完 Web 资源的整个程序二进制尺寸仅 4.2MB，架构简单无后台，为快速启动、停止做了速度优化。同时为 Web 前端做了浏览器缓存优化、弱网环境优化。
+后端使用 Rust 编写，打包完 Web 资源的整个程序二进制尺寸仅 4MB，架构简单无后台，为快速启动、停止做了速度优化。同时为 Web 前端做了浏览器缓存优化、弱网环境优化。
 
 ### ✍️ 优秀的 Markdown 编辑体验
 
-**为终端工作者替代厚重的 Markdown 应用**。我知道你可能超爱 Nvim（我也是），但 Markdown 文件始终需要一个至少 H5 级别的应用才能完美渲染（至少图像需要），我们的 Nvim 插件把你需要临时编辑 Markdown 的场景带到你本地的浏览器中，利用所见即所得模式，得到 Notion/Typora/Obsidian 般的编辑体验，自然也包括我们都喜欢的拖拽或粘贴上传。
+**为终端工作者替代厚重的 Markdown 应用**。我知道你可能超爱 Nvim（我也是），但 Markdown 始终需要一个至少 H5 级别的应用才能完美渲染（至少图像需要），我们的 Nvim 插件把你需要临时编辑 Markdown 的场景带到你本地的浏览器中，利用所见即所得模式，你得到的是 Notion/Typora/Obsidian 般的编辑体验，自然也包括我们都喜欢的拖拽或粘贴上传图像/附件。
 
 ### 🌎 远程编辑（核心能力）
 
-主流的 ADE 通常已经放弃完整的文件编辑器，而以 Rex、T3 Code、Hermes、Orca 为代表的远程优先的 Agent 开发工具内置终端已经默认支持了对 localhost 的端口转发。因此，对于轻量远程编辑的场景，wedit 将是便捷的、快速的。
+主流的 ADE 通常已经放弃完整的文件编辑器，而以 Rex、T3 Code、Hermes、Orca 为代表的远程优先的 Agent 开发工具，其内置终端已经默认支持了对 localhost 的端口转发。因此，对于轻量远程编辑的场景，wedit 将是便捷的、快速的。
 
 对于默认没开启端口转发的程序（如 SSH），也可以通过局域网或你自己的 Tailscale 隧道，通过点击链接的方式进行远程编辑。
 
@@ -41,7 +41,7 @@
 
 ## 安装使用
 
-### 安装
+### 💾 安装
 
 macOS / Linux 使用脚本一键安装
 
@@ -56,7 +56,7 @@ brew install ivanusong/tap/wedit
 mise use -g github:ivanusong/web-editor-cli
 ```
 
-### 使用
+### 📝 使用
 
 ```
 wedit notes.md
@@ -69,7 +69,7 @@ wedit notes.md
 - **贴图和附件。** 拖入文件或粘贴截图，自动插入相对路径。文件默认放在文档旁，重名时自动加序号。
 - **导出 PDF。** 直接用浏览器打印。即使正在看 Markdown 源码，打印的也是排版后的正文，打印结束后回到原来的位置。
 
-### 常用命令
+### 💻 常用命令
 
 ```bash
 wedit notes.md --port 8080 --no-open  # 指定端口，只打印地址
@@ -87,7 +87,7 @@ wedit draft.md --host 127.0.0.1       # 仅限本机访问
 
 设置 `lan = false` 可关闭局域网回退。显式指定 `--host` 或配置 `host` 会覆盖自动监听策略。仅限本机访问时使用 `--host 127.0.0.1`。
 
-### 配置文件
+### ⚙️ 配置文件
 
 默认读取 `~/.config/wedit/config.toml`（或 `$XDG_CONFIG_HOME/wedit/config.toml`），优先级：**CLI 参数 > 配置文件 > 默认值**。
 
@@ -116,7 +116,7 @@ auto_save = "md"             # off 手动保存，md 默认仅 Markdown（含源
 # close_grace_ms = 500       # 默认根据网络延迟自动调整，取消注释可将普通关页的等待时间设为 500 毫秒
 ```
 
-### Neovim 插件
+### 🔧 Neovim 插件
 
 用 `<leader>M` 打开或关闭当前文档。浏览器会跟随 Neovim 光标滚动，在浏览器里输入时暂停跟随。只要缓冲区没有本地改动，浏览器保存时就会自动刷新它。
 
@@ -133,7 +133,7 @@ auto_save = "md"             # off 手动保存，md 默认仅 Markdown（含源
 }
 ```
 
-命令有 `:WeditOpen [file]`、`:WeditToggle` 和 `:WeditStop`。用 `:WeditStop!` 停止全部实例。
+命令 `:WeditOpen [file]`、`:WeditToggle` 和 `:WeditStop`。用 `:WeditStop!` 停止全部实例。
 
 ## 未来计划
 
