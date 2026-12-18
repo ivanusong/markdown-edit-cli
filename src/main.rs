@@ -34,33 +34,12 @@ struct Cli {
     /// UTF-8 text file path to edit
     file: PathBuf,
 
-    /// Do not automatically open the browser; only print the URL
-    #[arg(long)]
-    no_open: bool,
+    #[command(flatten)]
+    options: config::CliOverrides,
 
     /// Output JSONL events (ready only with --detach, otherwise ready/saved/done)
     #[arg(long)]
     json: bool,
-
-    /// Port to listen on (defaults to first available in 4101-4199; 0 for system-assigned free port)
-    #[arg(short, long)]
-    port: Option<u16>,
-
-    /// Bind only this host, disabling automatic Tailscale/LAN access
-    #[arg(long)]
-    host: Option<String>,
-
-    /// Share through the relay configured in config.toml
-    #[arg(long)]
-    share: bool,
-
-    /// Share through this HTTP(S) relay
-    #[arg(long, value_name = "URL")]
-    relay: Option<String>,
-
-    /// Bearer token for the relay handshake
-    #[arg(long)]
-    relay_token: Option<String>,
 
     /// Start in the background and return once the server is ready
     #[arg(short, long)]
@@ -409,16 +388,7 @@ async fn main() {
             );
         }
     };
-    let sharing = cli.share || cli.relay.is_some();
-    let cli_overrides = config::CliOverrides {
-        host: cli
-            .host
-            .clone()
-            .or_else(|| sharing.then(|| config::DEFAULT_HOST.to_owned())),
-        port: cli.port,
-        no_open: cli.no_open,
-    };
-    let cfg = match config::merge_config(&cli_overrides, &file_cfg) {
+    let cfg = match config::merge_config(&cli.options, &file_cfg) {
         Ok(resolved) => resolved,
         Err(err) => {
             error!(error = %err, "invalid configuration");
@@ -489,7 +459,11 @@ async fn main() {
         pending_nav_at: Arc::new(Mutex::new(None)),
         auto_save: cfg.auto_save,
         json_events: cli.json && !detach_child,
-        close_grace_ms: cfg.close_grace_ms,
+        // A relayed WS ping only measures the loopback hop.
+        close_grace_ms: cfg
+            .close_grace_ms
+            .or_else(|| cfg.share.as_ref().map(|_| 1500)),
+        sharing: cfg.share.is_some(),
         assets_dir: cfg.assets_dir.clone(),
         font_family: cfg.font_family.clone(),
         font_size: cfg.font_size,
@@ -524,46 +498,24 @@ async fn main() {
     let key = &state.access_key;
     let url = format!("{}/#{key}", format_browser_url(&cfg.host, actual_port));
 
-    let mut relay_url = None;
-    let tunnel = if sharing {
-        let mut local = local_addr;
-        if local.ip().is_unspecified() {
-            local.set_ip(if local.is_ipv4() {
-                std::net::Ipv4Addr::LOCALHOST.into()
-            } else {
-                std::net::Ipv6Addr::LOCALHOST.into()
-            });
-        }
-        let base = cli.relay.as_ref().or(file_cfg.relay.as_ref());
-        // A one-off relay override must never receive another server's credentials.
-        let token = cli.relay_token.as_deref().or_else(|| {
-            (base == file_cfg.relay.as_ref())
-                .then_some(file_cfg.relay_token.as_deref())
-                .flatten()
-        });
-        let result = match base {
-            Some(base) => tunnel::connect(base, token, local).await,
-            None => Err("--share requires relay in config.toml or --relay URL".into()),
-        };
-        match result {
-            Ok((link, tunnel)) => {
-                relay_url = Some(format!("{link}#{key}"));
-                Some(tunnel)
-            }
+    let sharing = cfg.share.is_some();
+    let (relay_url, tunnel) = if let Some(share) = &cfg.share {
+        match tunnel::connect(&share.base, share.token.as_deref(), local_addr).await {
+            Ok((link, tunnel)) => (Some(format!("{link}#{key}")), Some(tunnel)),
             Err(err) => {
                 error!(error = %err, "relay startup failed");
                 fail_startup(detach_child, &format!("relay startup failed: {err}"));
             }
         }
     } else {
-        None
+        (None, None)
     };
 
     let use_rex = !sharing && cfg.open && resolve_rex_mode(cfg.rex);
 
     let remote = !use_rex && network::remote_session();
     let mut extra = None;
-    if !sharing && !use_rex && cli.host.is_none() && file_cfg.host.is_none() {
+    if !sharing && !use_rex && cli.options.host.is_none() && file_cfg.host.is_none() {
         let (tailscale, lan) = network::access(&file_cfg, remote, !cfg.open);
         if let Some((label, ip)) = network::candidate(tailscale, lan).await {
             let bound = match TcpListener::bind((ip, actual_port)).await {
@@ -660,6 +612,7 @@ async fn main() {
     let shutdown_reason = Arc::new(Mutex::new("signal"));
     // Keep the tunnel alive until the editor has completed its shutdown ACK.
     let (stop, stopped) = watch::channel(false);
+    let mut draining = stopped.clone();
     let relay_task = tunnel.map(|tunnel| {
         let state = state.clone();
         tokio::spawn(async move {
@@ -689,17 +642,27 @@ async fn main() {
     let shutdown_fut = shutdown_signal(state, opened_rex_port, shutdown_reason.clone(), sigterm);
     #[cfg(not(unix))]
     let shutdown_fut = shutdown_signal(state, opened_rex_port, shutdown_reason.clone());
-    let local_server = axum::serve(listener, app).with_graceful_shutdown(shutdown_fut);
-    if let Err(err) = tokio::try_join!(
-        std::future::IntoFuture::into_future(local_server),
-        network_server
-    ) {
-        error!(error = %err, "HTTP server exited with error");
-    }
-
-    if let Some(task) = relay_task {
+    let local_server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        shutdown_fut.await;
         stop.send_replace(true);
-        let _ = tokio::time::timeout(Duration::from_secs(2), task).await;
+    });
+    let serve = async {
+        let local = std::future::IntoFuture::into_future(local_server);
+        if let Err(err) = tokio::try_join!(local, network_server) {
+            error!(error = %err, "HTTP server exited with error");
+        }
+        if let Some(task) = relay_task {
+            let _ = task.await;
+        }
+    };
+    // Start the deadline after WS acknowledgements, even if an HTTP body never finishes.
+    let deadline = async {
+        let _ = draining.changed().await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    };
+    tokio::select! {
+        _ = serve => {},
+        _ = deadline, if sharing => warn!("abandoning unfinished relay requests"),
     }
     info!(file = %file_display, "shutdown complete");
     if detach_child {
@@ -807,11 +770,11 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(cli.file, PathBuf::from(".env"));
-        assert!(cli.no_open);
+        assert!(cli.options.no_open);
         assert!(cli.json);
         assert!(!cli.detach);
-        assert_eq!(cli.port, Some(8080));
-        assert_eq!(cli.host.as_deref(), Some("127.0.0.1"));
+        assert_eq!(cli.options.port, Some(8080));
+        assert_eq!(cli.options.host.as_deref(), Some("127.0.0.1"));
         assert!(cli.verbose);
 
         let detached = Cli::try_parse_from(["wedit", "notes.md", "-d"]).unwrap();

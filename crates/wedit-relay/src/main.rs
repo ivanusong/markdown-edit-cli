@@ -10,7 +10,7 @@ use axum::{
     Router,
 };
 use clap::Parser;
-use futures_util::{stream, StreamExt};
+use futures_util::{stream, SinkExt, StreamExt};
 use serde_json::json;
 use std::{
     collections::HashMap,
@@ -24,7 +24,7 @@ use tokio::{
     sync::mpsc,
     time::{sleep, timeout},
 };
-use wedit_protocol::{Fragments, Frame, Kind, MAX_FRAME};
+use wedit_protocol::{Fragments, Frame, Kind, MAX_FRAME, RESUME_GRACE, STREAM_STALL};
 
 #[derive(Parser)]
 struct Args {
@@ -214,7 +214,7 @@ async fn run(mut socket: WebSocket, relay: Arc<Relay>) {
                             }
                         };
                         let Some(tx) = tx else { continue };
-                        if matches!(timeout(idle, tx.send(frame)).await, Ok(Ok(()))) { continue }
+                        if matches!(timeout(STREAM_STALL, tx.send(frame)).await, Ok(Ok(()))) { continue }
                         tunnel.streams.lock().unwrap().remove(&key);
                         Frame::Cancel { stream: key }
                     }
@@ -242,7 +242,7 @@ async fn run(mut socket: WebSocket, relay: Arc<Relay>) {
         json!({"event":"disconnected","id":id,"bytes_in":incoming,"bytes_out":outgoing,"goodbye":goodbye})
     );
     if !goodbye {
-        sleep(Duration::from_secs(15)).await;
+        sleep(RESUME_GRACE).await;
     }
     // A resumed connection owns a new entry under the same public ID.
     let mut routes = relay.routes.lock().unwrap();
@@ -333,7 +333,12 @@ async fn forward(State(relay): State<Arc<Relay>>, req: Request) -> Result<Respon
     if ws.is_none() {
         let mut data = body.into_data_stream();
         let mut remaining = limit;
-        while let Some(chunk) = data.next().await {
+        loop {
+            let chunk = tokio::select! {
+                _ = channel.tunnel.tx.closed() => return Err(Status::BAD_GATEWAY),
+                chunk = data.next() => chunk,
+            };
+            let Some(chunk) = chunk else { break };
             let bytes = chunk.map_err(|_| Status::BAD_REQUEST)?;
             remaining = remaining
                 .checked_sub(bytes.len())
@@ -418,6 +423,8 @@ async fn bridge_messages(ws: &mut WebSocket, mut channel: Stream) -> Result<(), 
                 Some(Ok(Message::Text(text))) => channel.data(Kind::Text, text.into()).await?,
                 Some(Ok(Message::Binary(data))) => channel.data(Kind::Binary, data).await?,
                 Some(Ok(Message::Close(close))) => {
+                    // Reading Close queues an automatic reply. Flush it before dropping the socket.
+                    let _ = ws.flush().await;
                     let code = close.as_ref().map(|c| c.code);
                     let reason = close.map(|c| c.reason.to_string()).unwrap_or_default();
                     channel.send(Frame::End { stream: channel.id, code, reason }).await?;
@@ -438,7 +445,11 @@ async fn bridge_messages(ws: &mut WebSocket, mut channel: Stream) -> Result<(), 
                         }
                     }
                     Some(Frame::End { code, reason, .. }) => {
-                        Message::Close(code.map(|code| CloseFrame { code, reason: reason.into() }))
+                        let close = code.map(|code| CloseFrame { code, reason: reason.into() });
+                        if ws.send(Message::Close(close)).await.is_ok() {
+                            let _ = timeout(Duration::from_secs(1), ws.recv()).await;
+                        }
+                        break;
                     }
                     _ => break,
                 };

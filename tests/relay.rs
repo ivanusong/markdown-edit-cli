@@ -2,14 +2,16 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use http_body_util::{BodyExt, Full};
 use hyper::header::{HeaderMap, CONTENT_TYPE, LOCATION};
 use hyper::{Request, StatusCode};
 use hyper_util::rt::TokioIo;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::process::{Child, Command};
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{client_async, WebSocketStream};
 
@@ -24,9 +26,7 @@ async fn http(
     let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .unwrap();
-    tokio::spawn(async move {
-        let _ = conn.await;
-    });
+    tokio::spawn(conn);
     let mut req = Request::builder()
         .method(method)
         .uri(path)
@@ -39,10 +39,12 @@ async fn http(
         .send_request(req.body(Full::new(Bytes::from(body))).unwrap())
         .await
         .unwrap();
-    let status = resp.status();
-    let headers = resp.headers().clone();
-    let body = resp.into_body().collect().await.unwrap().to_bytes();
-    (status, headers, body)
+    let (parts, body) = resp.into_parts();
+    (
+        parts.status,
+        parts.headers,
+        body.collect().await.unwrap().to_bytes(),
+    )
 }
 
 async fn websocket(
@@ -76,43 +78,9 @@ async fn next_json(ws: &mut WebSocketStream<TcpStream>) -> serde_json::Value {
     }
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
-async fn wait_tcp(port: u16) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
-            return;
-        }
-        assert!(Instant::now() < deadline, "port {port} did not open");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-fn relay_bin() -> std::path::PathBuf {
-    let path = std::path::Path::new(env!("CARGO_BIN_EXE_wedit"))
-        .with_file_name(format!("wedit-relay{}", std::env::consts::EXE_SUFFIX));
-    // Cargo only builds this package's binaries for integration tests.
-    if !path.exists() {
-        let mut build = std::process::Command::new(env!("CARGO"));
-        build.args(["build", "-p", "wedit-relay"]);
-        if !cfg!(debug_assertions) {
-            build.arg("--release");
-        }
-        assert!(build.status().unwrap().success());
-    }
-    path
-}
-
 async fn spawn_wedit(dir: &std::path::Path, relay_port: u16) -> (Child, String) {
     let config = dir.join("config.toml");
-    std::fs::write(&config, "close_grace_ms = 60000\n").unwrap();
+    std::fs::write(&config, "").unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_wedit"))
         .current_dir(dir)
         .env("WEDIT_CONFIG", &config)
@@ -123,6 +91,8 @@ async fn spawn_wedit(dir: &std::path::Path, relay_port: u16) -> (Child, String) 
             &format!("http://127.0.0.1:{relay_port}"),
             "--relay-token",
             "test",
+            "--timeout",
+            "2",
             "--no-open",
             "--json",
         ])
@@ -185,8 +155,24 @@ async fn wait_gone(port: u16, path: &str) {
     }
 }
 
+async fn closed(ws: &mut WebSocketStream<TcpStream>) -> Option<CloseCode> {
+    while let Some(Ok(msg)) = ws.next().await {
+        if let WsMessage::Close(frame) = msg {
+            return frame.map(|f| f.code);
+        }
+    }
+    None
+}
+
 #[tokio::test]
 async fn relay_end_to_end() {
+    // Cargo only builds this package's binaries for integration tests.
+    let mut build = std::process::Command::new(env!("CARGO"));
+    build.args(["build", "-p", "wedit-relay"]);
+    if !cfg!(debug_assertions) {
+        build.arg("--release");
+    }
+    assert!(build.status().unwrap().success());
     tokio::time::timeout(Duration::from_secs(30), exercise_relay())
         .await
         .unwrap();
@@ -195,21 +181,41 @@ async fn relay_end_to_end() {
 async fn exercise_relay() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("notes.md"), "# Hello\n").unwrap();
-    let relay_port = free_port();
-    let mut relay = Command::new(relay_bin())
-        .args([
-            "--listen",
-            &format!("127.0.0.1:{relay_port}"),
-            "--token",
-            "test",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_wedit"))
+        .with_file_name(format!("wedit-relay{}", std::env::consts::EXE_SUFFIX));
+    let mut relay = Command::new(bin)
+        .args(["--listen", "127.0.0.1:0", "--token", "test"])
+        .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    wait_tcp(relay_port).await;
+    let mut logs = BufReader::new(relay.stderr.take().unwrap()).lines();
+    let event: serde_json::Value =
+        serde_json::from_str(&logs.next_line().await.unwrap().unwrap()).unwrap();
+    let addr = event["addr"]
+        .as_str()
+        .unwrap()
+        .parse::<std::net::SocketAddr>()
+        .unwrap();
+    let relay_port = addr.port();
+
+    // A stalled request must not keep an unopened share alive past its timeout.
+    let (mut unopened, url) = spawn_wedit(dir.path(), relay_port).await;
+    let (base, key) = url.split_once('#').unwrap();
+    let path = base.parse::<hyper::Uri>().unwrap().path().to_owned();
+    let mut upload = TcpStream::connect(addr).await.unwrap();
+    let request = format!(
+        "POST {path}api/upload?filename=x.bin HTTP/1.1\r\nHost: {addr}\r\n\
+         X-Wedit-Key: {key}\r\nContent-Length: 9999\r\n\r\nx"
+    );
+    upload.write_all(request.as_bytes()).await.unwrap();
+    let status = tokio::time::timeout(Duration::from_secs(5), unopened.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(status.success());
+    wait_gone(relay_port, &path).await;
+    drop(upload);
 
     // Relay token auth: missing and wrong bearer tokens cannot open a tunnel.
     for auth in [None, Some(("authorization", "Bearer wrong"))] {
@@ -255,13 +261,36 @@ async fn exercise_relay() {
         .contains("text/html"));
     assert!(String::from_utf8_lossy(&body).contains("<body"));
 
+    // WebSocket requires the key through the subprotocol and is already connected
+    // when the tunnel drops, as with a real browser tab.
+    let ws_path = format!("{id_path}/ws");
+    let header = "sec-websocket-protocol";
+    assert_eq!(
+        websocket(relay_port, &ws_path, Some((header, "wedit")))
+            .await
+            .unwrap_err(),
+        StatusCode::FORBIDDEN
+    );
+    let protocol = format!("wedit, key.{key}");
+    let connect = || async {
+        let mut ws = websocket(relay_port, &ws_path, Some((header, &protocol)))
+            .await
+            .unwrap();
+        assert_eq!(next_json(&mut ws).await["type"], "file_changed");
+        ws
+    };
+    let mut ws = connect().await;
     cut.send(()).unwrap();
+    closed(&mut ws).await;
     reconnected.await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while http(relay_port, "GET", page_path, &[], vec![]).await.0 != StatusCode::OK {
         assert!(Instant::now() < deadline, "original share did not resume");
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
+
+    // A new WebSocket can reconnect through the same share link.
+    let mut ws = connect().await;
 
     // Editor API requires the access key from the URL fragment.
     let file_path = format!("{page_path}api/file");
@@ -296,6 +325,9 @@ async fn exercise_relay() {
     let file: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(file["content"], "# Updated\n");
     assert_eq!(file["version"], v2);
+    let event = next_json(&mut ws).await;
+    assert_eq!(event["type"], "file_changed", "{event}");
+    assert_eq!(event["version"], v2);
 
     // >256 KiB attachment exercises multi-frame upload and download.
     let payload: Vec<u8> = (0..300 * 1024).map(|i| (i % 251) as u8).collect();
@@ -327,21 +359,44 @@ async fn exercise_relay() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(asset.as_ref(), payload.as_slice());
 
-    // WebSocket requires the key through the subprotocol and pushes file_changed.
-    let ws_path = format!("{id_path}/ws");
-    let header = "sec-websocket-protocol";
-    assert_eq!(
-        websocket(relay_port, &ws_path, Some((header, "wedit")))
-            .await
-            .unwrap_err(),
-        StatusCode::FORBIDDEN
+    // A paused 20 MiB attachment download must not block other relay streams.
+    std::fs::File::create(dir.path().join("large.png"))
+        .unwrap()
+        .set_len(20 << 20)
+        .unwrap();
+    let mut paused = TcpStream::connect(addr).await.unwrap();
+    let request = format!(
+        "GET {page_path}api/assets/large.png?s={asset_key} HTTP/1.1\r\nHost: {addr}\r\n\r\n"
     );
-    let protocol = format!("wedit, key.{key}");
-    let mut ws = websocket(relay_port, &ws_path, Some((header, &protocol)))
+    paused.write_all(request.as_bytes()).await.unwrap();
+    let mut status = [0; 12];
+    paused.read_exact(&mut status).await.unwrap();
+    assert_eq!(&status, b"HTTP/1.1 200");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (status, _, body) = tokio::time::timeout(
+        Duration::from_secs(2),
+        http(relay_port, "GET", &file_path, &key_headers, vec![]),
+    )
+    .await
+    .expect("GET /api/file blocked by paused attachment");
+    assert_eq!(status, StatusCode::OK);
+    let file: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(file["content"], "# Updated\n");
+    drop(paused);
+
+    // Closing one tab with pagehide-saved gets a normal close reply and leaves
+    // the other connection active.
+    let mut closing = connect().await;
+    closing
+        .send(WsMessage::Close(Some(CloseFrame {
+            code: CloseCode::Normal,
+            reason: "pagehide-saved".into(),
+        })))
         .await
         .unwrap();
-    let initial = next_json(&mut ws).await;
-    assert_eq!(initial["type"], "file_changed", "{initial}");
+    assert_eq!(closed(&mut closing).await, Some(CloseCode::Normal));
+
+    // WebSocket pushes file_changed while the other connection stays open.
     use sha2::{Digest, Sha256};
     let saved = put_file(
         relay_port,
@@ -370,7 +425,6 @@ async fn exercise_relay() {
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    use futures_util::SinkExt;
     assert_eq!(next_json(&mut ws).await["type"], "shutdown");
     ws.send(WsMessage::text("shutdown_ack")).await.unwrap();
     let status = tokio::time::timeout(Duration::from_secs(8), wedit.wait())

@@ -4,6 +4,9 @@
 use bytes::{BufMut, Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
+pub const RESUME_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
+/// Maximum head-of-line wait when a single stream's bounded queue is full.
+pub const STREAM_STALL: std::time::Duration = std::time::Duration::from_millis(150);
 pub const MAX_FRAME: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

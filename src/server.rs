@@ -78,6 +78,7 @@ pub struct AppState {
     pub auto_save: crate::config::AutoSaveMode,
     pub json_events: bool,
     pub close_grace_ms: Option<u64>,
+    pub sharing: bool,
     pub assets_dir: String,
     pub font_family: Option<String>,
     pub font_size: Option<u16>,
@@ -1242,6 +1243,10 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
             pending.record(sent.elapsed());
             grace_ms = grace_ms.max(pending.adaptive_pagehide_grace_ms());
         }
+        if state.sharing && !graceful_pagehide && grace_ms > 0 {
+            // Allow a browser retry after the tunnel resumes (10s backoff + HEAD probe).
+            grace_ms = grace_ms.max(wedit_protocol::RESUME_GRACE.as_millis() as u64 + 15_000);
+        }
         schedule_auto_exit(&state, grace_ms, graceful_pagehide, reload_in_flight);
     }
 }
@@ -1425,6 +1430,7 @@ pub(crate) mod tests {
             auto_save,
             json_events: false,
             close_grace_ms,
+            sharing: false,
             assets_dir,
             font_family,
             font_size: None,

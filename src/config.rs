@@ -52,11 +52,38 @@ pub struct FileConfig {
     pub close_grace_ms: Option<u64>,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(clap::Args, Debug, Default)]
 pub struct CliOverrides {
-    pub host: Option<String>,
-    pub port: Option<u16>,
+    /// Do not automatically open the browser; only print the URL
+    #[arg(long)]
     pub no_open: bool,
+
+    /// Port to listen on (defaults to first available in 4101-4199; 0 for system-assigned free port)
+    #[arg(short, long)]
+    pub port: Option<u16>,
+
+    /// Bind only this host, disabling automatic Tailscale/LAN access
+    #[arg(long)]
+    pub host: Option<String>,
+
+    /// Share through the relay configured in config.toml
+    #[arg(long)]
+    pub share: bool,
+
+    /// Share through this HTTP(S) relay
+    #[arg(long, value_name = "URL")]
+    pub relay: Option<String>,
+
+    /// Bearer token for the relay handshake
+    #[arg(long)]
+    pub relay_token: Option<String>,
+}
+
+/// Explicit outbound sharing target (only enabled by `--share` / `--relay`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareConfig {
+    pub base: String,
+    pub token: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -75,6 +102,7 @@ pub struct ResolvedConfig {
     pub custom_css: Option<PathBuf>,
     /// `None` means use adaptive pagehide grace based on measured WebSocket RTT.
     pub close_grace_ms: Option<u64>,
+    pub share: Option<ShareConfig>,
 }
 
 pub fn default_config_path() -> Option<PathBuf> {
@@ -170,11 +198,14 @@ fn expand_tilde(raw: &str) -> PathBuf {
 }
 
 pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedConfig, String> {
+    let sharing = cli.share || cli.relay.is_some();
+    // Sharing never falls back to a LAN/Tailscale host from the config file.
     let host = cli
         .host
-        .clone()
-        .or_else(|| file.host.clone())
-        .unwrap_or_else(|| DEFAULT_HOST.to_string());
+        .as_ref()
+        .or(file.host.as_ref().filter(|_| !sharing))
+        .cloned()
+        .unwrap_or_else(|| DEFAULT_HOST.to_owned());
 
     let port = cli.port.or(file.port);
 
@@ -225,6 +256,23 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
 
     let close_grace_ms = file.close_grace_ms;
 
+    let share = if sharing {
+        let base = cli
+            .relay
+            .clone()
+            .or_else(|| file.relay.clone())
+            .ok_or_else(|| "--share requires relay in config.toml or --relay URL".to_string())?;
+        // A one-off relay override must never receive another server's credentials.
+        let saved = file
+            .relay_token
+            .as_ref()
+            .filter(|_| file.relay.as_ref() == Some(&base));
+        let token = cli.relay_token.as_ref().or(saved).cloned();
+        Some(ShareConfig { base, token })
+    } else {
+        None
+    };
+
     Ok(ResolvedConfig {
         host,
         auto_save: file.auto_save,
@@ -239,6 +287,7 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         text_align,
         custom_css,
         close_grace_ms,
+        share,
     })
 }
 
@@ -356,6 +405,7 @@ mod tests {
                 text_align: None,
                 custom_css: None,
                 close_grace_ms: None,
+                share: None,
             }
         );
 
@@ -393,6 +443,7 @@ mod tests {
                 text_align: Some("justify".to_string()),
                 custom_css: Some(PathBuf::from("custom.css")),
                 close_grace_ms: Some(0),
+                share: None,
             }
         );
 
@@ -401,6 +452,7 @@ mod tests {
             host: Some("127.0.0.2".to_string()),
             port: Some(9090),
             no_open: true,
+            ..Default::default()
         };
         let file_for_override = FileConfig {
             host: Some("0.0.0.0".to_string()),
@@ -434,6 +486,7 @@ mod tests {
                 text_align: None,
                 custom_css: Some(PathBuf::from("custom.css")),
                 close_grace_ms: Some(250),
+                share: None,
             }
         );
     }

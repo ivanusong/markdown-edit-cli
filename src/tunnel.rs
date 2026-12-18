@@ -20,7 +20,7 @@ use tokio_tungstenite::{
     },
     MaybeTlsStream, WebSocketStream,
 };
-use wedit_protocol::{Fragments, Frame, Kind, MAX_FRAME};
+use wedit_protocol::{Fragments, Frame, Kind, MAX_FRAME, RESUME_GRACE, STREAM_STALL};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -72,6 +72,14 @@ pub async fn connect(
     token: Option<&str>,
     local: SocketAddr,
 ) -> std::result::Result<(String, Tunnel), String> {
+    let mut local = local;
+    if local.ip().is_unspecified() {
+        local.set_ip(if local.is_ipv4() {
+            std::net::Ipv4Addr::LOCALHOST.into()
+        } else {
+            std::net::Ipv6Addr::LOCALHOST.into()
+        });
+    }
     let base = base.trim_end_matches('/');
     let uri = base.parse::<Uri>().map_err(|_| "invalid relay URL")?;
     if uri.host().is_none() || uri.query().is_some() || base.contains(['#', '@']) {
@@ -128,40 +136,40 @@ impl Tunnel {
             };
             tokio::select! {
                 _ = shutdown.changed() => return Ok(()),
-                result = timeout(Duration::from_secs(15),reconnect) => result.map_err(|_|"relay recovery timed out")??,
+                result = timeout(RESUME_GRACE, reconnect) => result.map_err(|_|"relay recovery timed out")??,
             }
         }
+    }
+
+    async fn send(&mut self, frame: Frame) -> Result<()> {
+        let message = Message::Binary(frame.encode()?);
+        timeout(Duration::from_secs(30), self.socket.send(message)).await??;
+        Ok(())
     }
 
     async fn session(&mut self, shutdown: &mut watch::Receiver<bool>) -> Result<()> {
         let (tx, mut rx) = mpsc::channel::<Frame>(16);
         let mut streams = HashMap::new();
         let mut tasks = JoinSet::new();
-        let (mut sink, mut source) = (&mut self.socket).split();
-        let writer = async move {
-            while let Some(frame) = rx.recv().await {
-                let last = matches!(frame, Frame::Goodbye);
-                sink.send(Message::Binary(frame.encode()?)).await?;
-                if last {
-                    break;
-                }
-            }
-            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
-        };
-        tokio::pin!(writer);
         let mut heartbeat = tokio::time::interval(Duration::from_secs(10));
         let mut last = tokio::time::Instant::now();
         loop {
             let msg = tokio::select! {
-                result = &mut writer => return result,
                 _ = shutdown.changed() => break,
-                _ = heartbeat.tick() => {
-                    if last.elapsed() > Duration::from_secs(30) {return Err("no relay heartbeat".into())}
-                    let _ = tx.try_send(Frame::Ping);
+                Some(frame) = rx.recv() => {
+                    self.send(frame).await?;
                     continue;
                 }
-                Some(Ok(id)) = tasks.join_next() => { streams.remove(&id); continue; }
-                msg = source.next() => msg,
+                _ = heartbeat.tick() => {
+                    if last.elapsed() > Duration::from_secs(30) {return Err("no relay heartbeat".into())}
+                    self.send(Frame::Ping).await?;
+                    continue;
+                }
+                Some(result) = tasks.join_next() => {
+                    if let Ok(id) = result { streams.remove(&id); }
+                    continue;
+                }
+                msg = self.socket.next() => msg,
             };
             let msg = msg.ok_or("tunnel closed")??;
             let Message::Binary(bytes) = msg else {
@@ -172,9 +180,7 @@ impl Tunnel {
             };
             last = tokio::time::Instant::now();
             match Frame::decode(bytes)? {
-                Frame::Ping => {
-                    let _ = tx.try_send(Frame::Pong);
-                }
+                Frame::Ping => self.send(Frame::Pong).await?,
                 Frame::Pong => {}
                 Frame::Request {
                     stream,
@@ -201,30 +207,37 @@ impl Tunnel {
                     });
                     streams.insert(stream, (send, abort));
                 }
-                Frame::Cancel { stream } => {
-                    if let Some((_, task)) = streams.remove(&stream) {
-                        task.abort();
-                    }
-                }
                 frame => {
                     let id = frame.stream().ok_or("invalid tunnel frame")?;
-                    if let Some((send, _)) = streams.get(&id) {
-                        tokio::select! {
-                            result = &mut writer => return result,
-                            _ = send.send(frame) => {}
+                    let Some((send, _)) = streams.get(&id) else {
+                        continue;
+                    };
+                    // Leave room for scheduling bursts without stalling every other stream.
+                    let cancelled = matches!(frame, Frame::Cancel { .. });
+                    if cancelled || timeout(STREAM_STALL, send.send(frame)).await.is_err() {
+                        if let Some((_, task)) = streams.remove(&id) {
+                            task.abort();
+                        }
+                        if !cancelled {
+                            self.send(Frame::Cancel { stream: id }).await?;
                         }
                     }
                 }
             }
         }
         if *shutdown.borrow() {
-            // Flush the last HTTP response (notably POST /api/exit) before Goodbye.
-            let drain = async {
-                while tasks.join_next().await.is_some() {}
-                let _ = tx.send(Frame::Goodbye).await;
+            // Once the last channel exits, rx closes. Bound the wait for incomplete uploads.
+            drop(tx);
+            let flush = async {
+                while let Some(frame) = rx.recv().await {
+                    self.send(frame).await?;
+                }
+                Result::Ok(())
             };
-            tokio::select! { result=&mut writer=>return result, _=drain=>{} }
-            writer.await?;
+            if let Ok(result) = timeout(Duration::from_millis(500), flush).await {
+                result?;
+            }
+            self.send(Frame::Goodbye).await?;
         }
         Ok(())
     }
@@ -340,7 +353,11 @@ impl Channel {
                 msg = ws.next() => match msg.ok_or("editor disconnected")?? {
                     Message::Text(text) => self.data(Kind::Text,text.into()).await?,
                     Message::Binary(bytes) => self.data(Kind::Binary,bytes).await?,
-                    Message::Close(close) => return self.end(close).await,
+                    Message::Close(close) => {
+                        // Tungstenite queued the reply while reading Close.
+                        let _ = ws.flush().await;
+                        return self.end(close).await;
+                    }
                     _ => continue,
                 },
                 frame = recv.recv() => match frame {
@@ -354,7 +371,8 @@ impl Channel {
                         ws.send(msg).await?;
                     }
                     Some(Frame::End{code,reason,..}) => {
-                        ws.close(code.map(|code|CloseFrame{code:code.into(),reason:reason.into()})).await?;
+                        ws.close(code.map(|code| CloseFrame { code: code.into(), reason: reason.into() })).await?;
+                        let _ = timeout(Duration::from_secs(1), ws.next()).await;
                         return Ok(());
                     }
                     _ => return Ok(()),
