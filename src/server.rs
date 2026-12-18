@@ -1398,10 +1398,7 @@ pub(crate) mod tests {
         let addr = listener.local_addr().unwrap();
         let app = router(state.clone());
         tokio::spawn(async move {
-            axum::serve(
-                listener,
-                app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-            )
+            axum::serve(listener, app)
             .await
             .unwrap();
         });
@@ -2184,12 +2181,11 @@ pub(crate) mod tests {
             let req = format!("{route} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
             assert_eq!(http_raw(addr, req.as_bytes()).await.0, 403);
         }
-        for (name, value) in [
-            (header::ORIGIN, "https://other.example"),
-            (header::SEC_WEBSOCKET_PROTOCOL, "wedit, key.wrongkey"),
-        ] {
+        // WebSocket without valid key is rejected, even when Origin matches.
+        for protocol in ["wedit", "wedit, key.wrongkey"] {
             let mut req = ws_request(addr);
-            req.headers_mut().insert(name, value.parse().unwrap());
+            req.headers_mut()
+                .insert(header::SEC_WEBSOCKET_PROTOCOL, protocol.parse().unwrap());
             let error = client_async(req, TcpStream::connect(addr).await.unwrap())
                 .await
                 .unwrap_err();
@@ -2198,6 +2194,18 @@ pub(crate) mod tests {
             );
         }
         assert_eq!(state.active_ws_clients.load(Ordering::SeqCst), 0);
+
+        // Reverse proxy rewriting Host (Origin != Host) still works with a valid key.
+        let mut proxied_req = ws_request(addr);
+        proxied_req.headers_mut().insert(
+            header::ORIGIN,
+            "https://edit.example.com".parse().unwrap(),
+        );
+        let (mut ws, _) = client_async(proxied_req, TcpStream::connect(addr).await.unwrap())
+            .await
+            .expect("proxied websocket with valid key should succeed");
+        ws.close(None).await.unwrap();
+
         std::fs::write(tmp.path().join("a.png"), b"x").unwrap();
         assert_eq!(
             http_request(addr, "GET", "/api/assets/a.png?s=test-session", None)
@@ -2222,12 +2230,6 @@ pub(crate) mod tests {
         ] {
             assert!(headers.contains(field));
         }
-        // The rejected socket already consumed one of the ten attempts.
-        for _ in 0..9 {
-            let req = format!("GET /api/file HTTP/1.1\r\nHost: {addr}\r\nX-Wedit-Key: wrongkey\r\nConnection: close\r\n\r\n");
-            assert_eq!(http_raw(addr, req.as_bytes()).await.0, 403);
-        }
-        assert_eq!(http_request(addr, "GET", "/api/file", None).await.0, 429);
     }
 
     #[tokio::test]

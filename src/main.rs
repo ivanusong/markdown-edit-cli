@@ -488,14 +488,11 @@ async fn main() {
     let network_app = app.clone();
     let network_server = async move {
         if let Some((_, socket)) = extra {
-            axum::serve(
-                socket,
-                network_app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-            )
-            .with_graceful_shutdown(async move {
-                let _ = shutdown.wait_for(|stopped| *stopped).await;
-            })
-            .await?;
+            axum::serve(socket, network_app)
+                .with_graceful_shutdown(async move {
+                    let _ = shutdown.wait_for(|stopped| *stopped).await;
+                })
+                .await?;
         }
         Ok::<_, std::io::Error>(())
     };
@@ -503,11 +500,7 @@ async fn main() {
     let shutdown_fut = shutdown_signal(state, opened_rex_port, shutdown_reason.clone(), sigterm);
     #[cfg(not(unix))]
     let shutdown_fut = shutdown_signal(state, opened_rex_port, shutdown_reason.clone());
-    let local_server = axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_fut);
+    let local_server = axum::serve(listener, app).with_graceful_shutdown(shutdown_fut);
     if let Err(err) = tokio::try_join!(
         std::future::IntoFuture::into_future(local_server),
         network_server
