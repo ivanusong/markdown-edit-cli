@@ -108,14 +108,15 @@ wedit draft.md --host 127.0.0.1       # 仅限本机访问
 wedit relay --listen 127.0.0.1:4201 --token "$TOKEN"
 ```
 
-也可以用仓库根目录的 Dockerfile 构建镜像（静态二进制，scratch 运行，仅数 MB；容器内默认监听 `0.0.0.0:4201`）：
+Docker 镜像入口是 `wedit`，默认运行 `relay --listen 0.0.0.0:4201`。传入参数会替换默认命令，设置令牌时请写全子命令和监听地址。构建参数 `WEDIT_VERSION` 可选。
 
 ```bash
-docker build -t wedit-relay .
-docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit-relay --token "$TOKEN"
+docker build --build-arg WEDIT_VERSION="$(git describe --tags --always)" -t wedit .
+docker run --rm wedit --version
+docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit relay --listen 0.0.0.0:4201 --token "$TOKEN"
 ```
 
-`wedit relay` 直接响应 `/<id>/assets/...` 下命中内嵌资源的 `GET` 和 `HEAD` 请求。未命中的资源、`index.html` 和用户附件仍经隧道转发。Cloudflare Workers 中继仍转发全部静态资源。
+`wedit relay` 直接响应 `/<id>/assets/...` 下命中内嵌资源且不带正文的 `GET` 和 `HEAD` 请求。未命中的资源、`index.html` 和用户附件仍经隧道转发。Cloudflare Workers 中继仍转发全部静态资源。
 
 在客户端的 `config.toml` 中保存中继地址和可选令牌以覆盖默认中继。只有显式分享才会连接中继。
 

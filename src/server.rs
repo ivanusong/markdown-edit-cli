@@ -1255,7 +1255,7 @@ async fn serve_index(
     headers: HeaderMap,
 ) -> Response {
     record_document_navigation(&state, &method, &headers);
-    serve_embedded("index.html", &headers)
+    serve_embedded_or_404("index.html", &headers)
 }
 
 async fn serve_static(
@@ -1273,7 +1273,12 @@ async fn serve_static(
     if target == "index.html" {
         record_document_navigation(&state, &method, &headers);
     }
-    serve_embedded(target, &headers)
+    serve_embedded_or_404(target, &headers)
+}
+
+fn serve_embedded_or_404(path: &str, headers: &HeaderMap) -> Response {
+    serve_embedded(path, headers)
+        .unwrap_or_else(|| (StatusCode::NOT_FOUND, "not found").into_response())
 }
 
 #[cfg(test)]

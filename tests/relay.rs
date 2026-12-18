@@ -129,6 +129,11 @@ async fn check_live_takeover(port: u16, local_html: Option<&str>) {
             .next()
             .unwrap();
         let url = format!("/{id}/assets/{asset}?v=1");
+        // The relay must reject an oversized body before serving even a known asset.
+        let headers = [("content-length", "104857601")];
+        let res = http_pending(port, "GET", &url, &headers, vec![]).await;
+        assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
         for method in ["GET", "HEAD"] {
             let (status, headers, body) = tokio::time::timeout(
                 Duration::from_secs(2),

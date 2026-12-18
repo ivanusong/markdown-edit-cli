@@ -46,57 +46,33 @@ fn cache_control_for(path: &str) -> &'static str {
     }
 }
 
-pub fn serve_embedded(path: &str, headers: &HeaderMap) -> Response {
-    let mime = mime_guess::from_path(path).first_or_octet_stream();
-    let cache_control = cache_control_for(path);
-
-    if let Some(file) = WEB_DIST.get_file(path) {
-        return (
-            StatusCode::OK,
-            [
-                (header::CONTENT_TYPE, mime.as_ref().to_string()),
-                (header::CACHE_CONTROL, cache_control.to_string()),
-            ],
-            file.contents(),
+pub fn serve_embedded(path: &str, headers: &HeaderMap) -> Option<Response> {
+    let mut response = Response::builder()
+        .header(
+            header::CONTENT_TYPE,
+            mime_guess::from_path(path).first_or_octet_stream().as_ref(),
         )
-            .into_response();
-    }
+        .header(header::CACHE_CONTROL, cache_control_for(path));
 
-    let gz_path = format!("{path}.gz");
-    let Some(gz_file) = WEB_DIST.get_file(&gz_path) else {
-        return (StatusCode::NOT_FOUND, "not found").into_response();
+    let body = if let Some(file) = WEB_DIST.get_file(path) {
+        file.contents().into()
+    } else {
+        let gz = WEB_DIST.get_file(format!("{path}.gz"))?.contents();
+        response = response.header(header::VARY, "Accept-Encoding");
+        if accepts_gzip(headers) {
+            response = response.header(header::CONTENT_ENCODING, "gzip");
+            gz.into()
+        } else {
+            let mut decoded = Vec::new();
+            if std::io::Read::read_to_end(&mut GzDecoder::new(gz), &mut decoded).is_err() {
+                return Some(
+                    (StatusCode::INTERNAL_SERVER_ERROR, "failed to decode asset").into_response(),
+                );
+            }
+            decoded.into()
+        }
     };
-
-    if accepts_gzip(headers) {
-        return (
-            StatusCode::OK,
-            [
-                (header::CONTENT_TYPE, mime.as_ref().to_string()),
-                (header::CONTENT_ENCODING, "gzip".to_string()),
-                (header::VARY, "Accept-Encoding".to_string()),
-                (header::CACHE_CONTROL, cache_control.to_string()),
-            ],
-            gz_file.contents(),
-        )
-            .into_response();
-    }
-
-    let mut decoder = GzDecoder::new(gz_file.contents());
-    let mut decoded = Vec::new();
-    if std::io::Read::read_to_end(&mut decoder, &mut decoded).is_err() {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "failed to decode asset").into_response();
-    }
-
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, mime.as_ref().to_string()),
-            (header::VARY, "Accept-Encoding".to_string()),
-            (header::CACHE_CONTROL, cache_control.to_string()),
-        ],
-        decoded,
-    )
-        .into_response()
+    Some(response.body(body).expect("valid embedded asset headers"))
 }
 
 #[test]

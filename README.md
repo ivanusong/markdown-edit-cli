@@ -102,14 +102,15 @@ Install `wedit` on a trusted server and run its built-in relay subcommand. Rever
 wedit relay --listen 127.0.0.1:4201 --token "$TOKEN"
 ```
 
-Or build the image from the Dockerfile at the repo root (static binary on scratch, a few MB; the container listens on `0.0.0.0:4201` by default):
+From the repo root, build the Docker image with the optional `WEDIT_VERSION` argument. The container runs `wedit` with default arguments `relay --listen 0.0.0.0:4201`. Custom arguments replace these defaults, so include the subcommand and listen address when setting a token.
 
 ```bash
-docker build -t wedit-relay .
-docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit-relay --token "$TOKEN"
+docker build --build-arg WEDIT_VERSION="$(git describe --tags --always)" -t wedit .
+docker run --rm wedit --version
+docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit relay --listen 0.0.0.0:4201 --token "$TOKEN"
 ```
 
-`wedit relay` serves `GET` and `HEAD` requests for matching embedded files under `/<id>/assets/...` directly. Missing assets, `index.html` and user attachments still go through the tunnel. The Cloudflare Workers relay forwards all static assets.
+`wedit relay` serves bodyless `GET` and `HEAD` requests for matching embedded files under `/<id>/assets/...` directly. Missing assets, `index.html` and user attachments still go through the tunnel. The Cloudflare Workers relay forwards all static assets.
 
 Save the URL and optional token in the client's `config.toml` to override the default relay. Sharing is opt-in.
 

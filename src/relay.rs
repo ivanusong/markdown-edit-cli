@@ -11,6 +11,7 @@ use axum::{
 };
 
 use futures_util::{stream, SinkExt, StreamExt};
+use hyper::body::Body as _;
 use serde_json::json;
 use std::{
     collections::HashMap,
@@ -305,16 +306,21 @@ async fn forward(State(relay): State<Arc<Relay>>, req: Request) -> Result<Respon
         )
             .into_response());
     }
+    let limit = relay.args.max_body_size;
+    if body.size_hint().lower() > limit as u64 {
+        return Err(Status::PAYLOAD_TOO_LARGE);
+    }
+
     // Only immutable build assets are interchangeable across editor versions.
     let target = suffix.split('?').next().unwrap();
     if matches!(
         parts.method,
         axum::http::Method::GET | axum::http::Method::HEAD
-    ) && target.starts_with("/assets/")
+    ) && body.is_end_stream()
+        && target.starts_with("/assets/")
         && !target.ends_with(".gz")
     {
-        let response = crate::assets::serve_embedded(&target[1..], &parts.headers);
-        if response.status() != Status::NOT_FOUND {
+        if let Some(response) = crate::assets::serve_embedded(&target[1..], &parts.headers) {
             return Ok(crate::access::protect(response).await);
         }
     }
@@ -328,15 +334,6 @@ async fn forward(State(relay): State<Arc<Relay>>, req: Request) -> Result<Respon
     } else {
         None
     };
-    let limit = relay.args.max_body_size;
-    if parts
-        .headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok()?.parse::<usize>().ok())
-        .is_some_and(|n| n > limit)
-    {
-        return Err(Status::PAYLOAD_TOO_LARGE);
-    }
     let stream = tunnel.next.fetch_add(1, Ordering::Relaxed);
     let mut request = Frame::Request {
         stream,
