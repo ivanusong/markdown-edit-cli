@@ -1,4 +1,5 @@
 import { text } from './i18n.ts';
+import { prepareSaveBody } from './delta-save.ts';
 
 export interface FileConfig {
   auto_save?: 'off' | 'md' | 'all';
@@ -103,21 +104,32 @@ export async function fetchFile(): Promise<FilePayload> {
   return file;
 }
 
-export async function saveFile(
-  content: string,
-  baseVersion: string,
-  manual = true,
-): Promise<SaveResult | null> {
-  const res = await fetch('api/file', {
+function putSave(body: Awaited<ReturnType<typeof prepareSaveBody>>): Promise<Response> {
+  return fetch('api/file', {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
       ...requestHeaders(),
     },
-    body: JSON.stringify({ content, base_version: baseVersion, manual }),
+    body: JSON.stringify(body),
   });
+}
+
+export async function saveFile(
+  content: string,
+  baseVersion: string,
+  manual = true,
+  baseContent?: string,
+): Promise<SaveResult | null> {
+  const prepared = await prepareSaveBody(content, baseContent, baseVersion, manual);
+  let res = await putSave(prepared);
   checkAccessStatus(res);
+  // Only a rejected delta falls back once to a full save on the same baseline.
+  if ('patch' in prepared && res.status === 422) {
+    res = await putSave({ content, base_version: baseVersion, manual });
+    checkAccessStatus(res);
+  }
   if (res.status === 409) return null;
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);

@@ -128,9 +128,21 @@ struct UploadResponse {
 #[derive(Deserialize)]
 struct PutFileRequest {
     base_version: String,
-    content: String,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    patch: Option<PatchRequest>,
+    #[serde(default)]
+    target_hash: Option<String>,
     #[serde(default)]
     manual: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct PatchRequest {
+    start: usize,
+    delete: usize,
+    insert: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -303,8 +315,66 @@ pub fn version(content: &str) -> String {
     format!("{:016x}", hash.finish())
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+enum PutFailure {
+    Invalid(&'static str),
+    Conflict,
+    Io(std::io::Error),
+}
+
+impl From<std::io::Error> for PutFailure {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
+
+fn save_content(path: &Path, req: PutFileRequest) -> Result<(String, usize, bool), PutFailure> {
+    use PutFailure::{Conflict, Invalid};
+    let base = &req.base_version;
+    let content = match (req.content, req.patch, req.target_hash) {
+        (Some(content), None, None) => content,
+        (None, Some(patch), Some(hash)) => {
+            let mut current = match std::fs::read_to_string(path) {
+                Ok(text) => text,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Err(Conflict),
+                Err(err) => return Err(err.into()),
+            };
+            let current_version = version(&current);
+            if current_version != *base {
+                // The previous response may have been lost after the rename.
+                if sha256_hex(current.as_bytes()) == hash {
+                    return Ok((current_version, current.len(), false));
+                }
+                return Err(Conflict);
+            }
+            let end = patch
+                .start
+                .checked_add(patch.delete)
+                .ok_or(Invalid("patch range overflow"))?;
+            if current.get(patch.start..end).is_none() {
+                return Err(Invalid("invalid UTF-8 patch range"));
+            }
+            current.replace_range(patch.start..end, &patch.insert);
+            if sha256_hex(current.as_bytes()) != hash {
+                return Err(Invalid("target hash mismatch"));
+            }
+            current
+        }
+        _ => return Err(Invalid("expected content or patch with target_hash")),
+    };
+    let next = version(&content);
+    if !replace_file(path, base, &content)? {
+        return Err(Conflict);
+    }
+    Ok((next, content.len(), true))
+}
+
 // Prepare the replacement before checking the base so a slow sync cannot hide an external edit.
-fn replace_file(path: &Path, req: &PutFileRequest) -> std::io::Result<bool> {
+fn replace_file(path: &Path, base_version: &str, content: &str) -> std::io::Result<bool> {
     use std::io::{ErrorKind, Write};
     let target = match std::fs::canonicalize(path) {
         Ok(target) => target,
@@ -312,13 +382,13 @@ fn replace_file(path: &Path, req: &PutFileRequest) -> std::io::Result<bool> {
         Err(err) => return Err(err),
     };
     let parent = target.parent().unwrap();
-    if req.base_version == "missing" {
+    if base_version == "missing" {
         std::fs::create_dir_all(parent)?;
     } else if !parent.exists() {
         return Ok(false);
     }
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-    tmp.write_all(req.content.as_bytes())?;
+    tmp.write_all(content.as_bytes())?;
     match std::fs::metadata(&target) {
         Ok(meta) => {
             if meta.permissions().readonly() {
@@ -330,7 +400,7 @@ fn replace_file(path: &Path, req: &PutFileRequest) -> std::io::Result<bool> {
         Err(err) => return Err(err),
     }
     tmp.as_file().sync_all()?;
-    if req.base_version == "missing" {
+    if base_version == "missing" {
         return match tmp.persist_noclobber(&target) {
             Ok(_) => Ok(true),
             Err(err) if err.error.kind() == ErrorKind::AlreadyExists => Ok(false),
@@ -338,7 +408,7 @@ fn replace_file(path: &Path, req: &PutFileRequest) -> std::io::Result<bool> {
         };
     }
     match std::fs::read_to_string(&target) {
-        Ok(content) if version(&content) == req.base_version => {
+        Ok(content) if version(&content) == base_version => {
             tmp.persist(&target)?;
             Ok(true)
         }
@@ -351,33 +421,35 @@ fn replace_file(path: &Path, req: &PutFileRequest) -> std::io::Result<bool> {
 async fn put_file(State(state): State<AppState>, Json(req): Json<PutFileRequest>) -> Response {
     let mut guard = state.last_version.clone().write_owned().await;
     let writer = state.clone();
-    let bytes = req.content.len();
     let manual = req.manual.unwrap_or(true);
     // Keep saves serialized even if the HTTP request is cancelled during blocking I/O.
     let result = tokio::task::spawn_blocking(move || {
-        let next = version(&req.content);
-        if !replace_file(&writer.file_path, &req)? {
-            return Ok(None);
+        let base = req.base_version.clone();
+        let (next, bytes, wrote) = save_content(&writer.file_path, req)?;
+        if wrote {
+            *guard = next.clone();
+            if base != next {
+                writer.saved_changes.store(true, Ordering::Relaxed);
+                let _ = writer.events_tx.send(WsEvent::FileChanged {
+                    version: next.clone(),
+                });
+            }
         }
-        *guard = next.clone();
-        if req.base_version != next {
-            writer.saved_changes.store(true, Ordering::Relaxed);
-            let _ = writer.events_tx.send(WsEvent::FileChanged {
-                version: next.clone(),
-            });
-        }
-        Ok(Some(next))
+        Ok((next, bytes, wrote))
     })
     .await
-    .map_err(std::io::Error::other)
-    .and_then(|result| result);
-    let version = match result {
-        Ok(Some(version)) => version,
-        Ok(None) => {
+    .unwrap_or_else(|err| Err(PutFailure::Io(std::io::Error::other(err))));
+    let (version, bytes, wrote) = match result {
+        Ok(success) => success,
+        Err(PutFailure::Invalid(msg)) => {
+            warn!(path = %state.file_path.display(), error = %msg, "invalid put request");
+            return json_error(StatusCode::UNPROCESSABLE_ENTITY, msg);
+        }
+        Err(PutFailure::Conflict) => {
             warn!(path = %state.file_path.display(), "save conflict");
             return json_error(StatusCode::CONFLICT, "file changed or deleted");
         }
-        Err(err) => {
+        Err(PutFailure::Io(err)) => {
             state.saved_changes.store(false, Ordering::Relaxed);
             error!(
                 "Could not save {}: {err}. Copy your changes from the editor before closing it.",
@@ -413,10 +485,11 @@ async fn put_file(State(state): State<AppState>, Json(req): Json<PutFileRequest>
         bytes,
         mtime_ms,
         manual,
+        wrote,
         "saved file"
     );
 
-    if state.json_events {
+    if wrote && state.json_events {
         let file = state.file_path.display().to_string();
         crate::emit_json_line(&crate::SavedEvent {
             event: "saved",
@@ -1018,10 +1091,9 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
         // while reconnects after external edits or deletion still refresh.
         let initial_msg = match read_file_with_mtime(&state.file_path).await {
             Ok(snapshot) => {
-                let ver = snapshot.as_ref().map_or_else(
-                    || "missing".to_owned(),
-                    |(content, _)| version(content),
-                );
+                let ver = snapshot
+                    .as_ref()
+                    .map_or_else(|| "missing".to_owned(), |(content, _)| version(content));
                 serde_json::to_string(&WsEvent::FileChanged { version: ver })
                     .unwrap_or_else(|_| r#"{"type":"file_changed"}"#.to_owned())
             }
@@ -1442,6 +1514,278 @@ pub(crate) mod tests {
         http_request(addr, "PUT", "/api/file", Some(&payload))
             .await
             .0
+    }
+
+    async fn put_patch(
+        addr: std::net::SocketAddr,
+        base: &str,
+        start: usize,
+        delete: usize,
+        insert: &str,
+        target_hash: &str,
+    ) -> (u16, serde_json::Value) {
+        let payload = serde_json::json!({
+            "base_version": base,
+            "patch": {"start": start, "delete": delete, "insert": insert},
+            "target_hash": target_hash,
+        })
+        .to_string();
+        let (status, _, body) = http_request(addr, "PUT", "/api/file", Some(&payload)).await;
+        let value = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
+        (status, value)
+    }
+
+    #[tokio::test]
+    async fn incremental_patch_uses_utf8_byte_offsets_and_preserves_full_put() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("note.md");
+        let original = "A😀B中";
+        std::fs::write(&path, original).unwrap();
+        let (addr, state) = spawn_test_server(path.clone()).await;
+
+        let expected = "A好B中";
+        let (status, res) = put_patch(
+            addr,
+            &version(original),
+            1,
+            4,
+            "好",
+            &sha256_hex(expected.as_bytes()),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(res["ok"], true);
+        assert_eq!(res["version"], version(expected));
+        assert_eq!(res["bytes"].as_u64().unwrap() as usize, expected.len());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+        assert_eq!(*state.last_version.read().await, version(expected));
+
+        // Insertion exactly at the end of the file is a valid boundary.
+        let appended = "A好B中!";
+        let (status, res) = put_patch(
+            addr,
+            &version(expected),
+            expected.len(),
+            0,
+            "!",
+            &sha256_hex(appended.as_bytes()),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(res["version"], version(appended));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), appended);
+
+        // The legacy full-content request still works with the same base_version field.
+        let payload = serde_json::json!({
+            "base_version": version(appended),
+            "content": "全量",
+        })
+        .to_string();
+        let (status, _, _) = http_request(addr, "PUT", "/api/file", Some(&payload)).await;
+        assert_eq!(status, 200);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "全量");
+    }
+
+    #[tokio::test]
+    async fn invalid_patch_requests_return_422_and_never_write() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("note.md");
+        let original = "你好abc";
+        std::fs::write(&path, original).unwrap();
+        let (addr, _) = spawn_test_server(path.clone()).await;
+        let base = version(original);
+        let valid_hash = sha256_hex("您好abc".as_bytes());
+
+        let invalid_payloads = vec![
+            // start beyond EOF
+            serde_json::json!({
+                "base_version": base,
+                "patch": {"start": 100, "delete": 0, "insert": "x"},
+                "target_hash": valid_hash,
+            }),
+            // delete extends beyond EOF
+            serde_json::json!({
+                "base_version": base,
+                "patch": {"start": 3, "delete": 100, "insert": "x"},
+                "target_hash": valid_hash,
+            }),
+            // start inside a multi-byte UTF-8 character
+            serde_json::json!({
+                "base_version": base,
+                "patch": {"start": 1, "delete": 0, "insert": "x"},
+                "target_hash": valid_hash,
+            }),
+            // end inside a multi-byte UTF-8 character
+            serde_json::json!({
+                "base_version": base,
+                "patch": {"start": 0, "delete": 1, "insert": "x"},
+                "target_hash": valid_hash,
+            }),
+            // target_hash does not match the patched result
+            serde_json::json!({
+                "base_version": base,
+                "patch": {"start": 0, "delete": 3, "insert": "您"},
+                "target_hash": sha256_hex("错误abc".as_bytes()),
+            }),
+            // uppercase hex is not the required lowercase form
+            serde_json::json!({
+                "base_version": base,
+                "patch": {"start": 0, "delete": 3, "insert": "您"},
+                "target_hash": "A".repeat(64),
+            }),
+            // malformed hashes
+            serde_json::json!({
+                "base_version": base,
+                "patch": {"start": 0, "delete": 3, "insert": "您"},
+                "target_hash": "abcd",
+            }),
+            serde_json::json!({
+                "base_version": base,
+                "patch": {"start": 0, "delete": 3, "insert": "您"},
+                "target_hash": "z".repeat(64),
+            }),
+            // target_hash is required for patch
+            serde_json::json!({
+                "base_version": base,
+                "patch": {"start": 0, "delete": 3, "insert": "您"},
+            }),
+            // patch fields are required
+            serde_json::json!({
+                "base_version": base,
+                "patch": {"start": 0, "delete": 3},
+                "target_hash": valid_hash,
+            }),
+            // content and patch are mutually exclusive
+            serde_json::json!({
+                "base_version": base,
+                "content": "全量",
+                "patch": {"start": 0, "delete": 3, "insert": "您"},
+                "target_hash": valid_hash,
+            }),
+            // target_hash belongs to patch mode only
+            serde_json::json!({
+                "base_version": base,
+                "content": "全量",
+                "target_hash": valid_hash,
+            }),
+            // neither content nor patch
+            serde_json::json!({"base_version": base}),
+        ];
+
+        for payload in invalid_payloads {
+            let (status, _, _) =
+                http_request(addr, "PUT", "/api/file", Some(&payload.to_string())).await;
+            assert_eq!(status, 422, "payload should be rejected: {payload}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        }
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn repeated_patch_to_same_target_is_idempotent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("note.md");
+        let original = "abcdef";
+        std::fs::write(&path, original).unwrap();
+        let (addr, state) = spawn_test_server(path.clone()).await;
+        let base = version(original);
+        let target = "abc!";
+        let target_hash = sha256_hex(target.as_bytes());
+
+        // Replaying this patch against the target would be out of bounds, so idempotency
+        // must be recognized from the target hash before re-validating patch bounds.
+        let (status, res) = put_patch(addr, &base, 3, 3, "!", &target_hash).await;
+        assert_eq!(status, 200);
+        assert_eq!(res["ok"], true);
+        assert_eq!(res["version"], version(target));
+        assert_eq!(res["bytes"].as_u64().unwrap() as usize, target.len());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), target);
+
+        #[cfg(unix)]
+        let inode = {
+            use std::os::unix::fs::MetadataExt;
+            std::fs::metadata(&path).unwrap().ino()
+        };
+
+        let (status, res) = put_patch(addr, &base, 3, 3, "!", &target_hash).await;
+        assert_eq!(status, 200);
+        assert_eq!(res["ok"], true);
+        assert_eq!(res["version"], version(target));
+        assert_eq!(res["bytes"].as_u64().unwrap() as usize, target.len());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), target);
+        assert_eq!(*state.last_version.read().await, version(target));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().ino(), inode);
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_patches_from_same_base_only_commit_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("note.md");
+        let original = "0123456789";
+        std::fs::write(&path, original).unwrap();
+        let (addr, _) = spawn_test_server(path.clone()).await;
+        let base = version(original);
+        let left = "A123456789";
+        let right = "B123456789";
+        let left_payload = serde_json::json!({
+            "base_version": base,
+            "patch": {"start": 0, "delete": 1, "insert": "A"},
+            "target_hash": sha256_hex(left.as_bytes()),
+        })
+        .to_string();
+        let right_payload = serde_json::json!({
+            "base_version": base,
+            "patch": {"start": 0, "delete": 1, "insert": "B"},
+            "target_hash": sha256_hex(right.as_bytes()),
+        })
+        .to_string();
+
+        let ((left_status, _, _), (right_status, _, _)) = tokio::join!(
+            http_request(addr, "PUT", "/api/file", Some(&left_payload)),
+            http_request(addr, "PUT", "/api/file", Some(&right_payload)),
+        );
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(matches!(
+            ((left_status, right_status), content.as_str()),
+            ((200, 409), "A123456789") | ((409, 200), "B123456789")
+        ));
+    }
+
+    #[tokio::test]
+    async fn stale_patch_base_conflicts_without_writing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("note.md");
+        std::fs::write(&path, "base").unwrap();
+        let (addr, _) = spawn_test_server(path.clone()).await;
+        let target = "Xase";
+        let (status, _) = put_patch(
+            addr,
+            &version("stale"),
+            0,
+            1,
+            "X",
+            &sha256_hex(target.as_bytes()),
+        )
+        .await;
+        assert_eq!(status, 409);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "base");
+
+        std::fs::remove_file(&path).unwrap();
+        let (status, _) = put_patch(
+            addr,
+            &version("base"),
+            0,
+            1,
+            "X",
+            &sha256_hex(target.as_bytes()),
+        )
+        .await;
+        assert_eq!(status, 409);
+        assert!(!path.exists());
     }
 
     #[tokio::test]
@@ -2333,11 +2677,7 @@ pub(crate) mod tests {
         let (addr, state) = spawn_test_server(tmp.path().join("clean.md")).await;
         let mut ws = connect_ws(addr).await;
         state.shutdown_tx.send_replace(true);
-        let msg = tokio::time::timeout(Duration::from_secs(1), ws.next())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
+        let msg = next_frame(&mut ws).await;
         assert_eq!(msg.into_text().unwrap(), SHUTDOWN_MESSAGE);
         ws.send(Frame::Text("shutdown_ack".into())).await.unwrap();
         assert!(wait_for_clients_shutdown(&state, Duration::from_secs(1)).await);
@@ -2347,11 +2687,7 @@ pub(crate) mod tests {
         let (addr2, state2) = spawn_test_server(tmp.path().join("dirty.md")).await;
         let mut ws2 = connect_ws(addr2).await;
         state2.shutdown_tx.send_replace(true);
-        let msg2 = tokio::time::timeout(Duration::from_secs(1), ws2.next())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
+        let msg2 = next_frame(&mut ws2).await;
         assert_eq!(msg2.into_text().unwrap(), SHUTDOWN_MESSAGE);
         ws2.send(Frame::Text("shutdown_ack_dirty".into()))
             .await

@@ -541,7 +541,7 @@ async function bootstrap(): Promise<void> {
 
     let succeeded = false;
     try {
-      const result = await saveFile(contentToSave, baseVersion, force);
+      const result = await saveFile(contentToSave, baseVersion, force, lastSavedContent);
       if (!result) {
         isDirty = true;
         resaveRequested = false;
