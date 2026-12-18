@@ -1,20 +1,27 @@
 use axum::body::Body;
+use base64::{engine::general_purpose::STANDARD, Engine};
 
 use futures_util::{stream, SinkExt, StreamExt};
 use http_body_util::BodyExt;
 use hyper::{header, HeaderMap, Request, Uri};
 use hyper_util::rt::TokioIo;
-use std::{collections::HashMap, net::SocketAddr, time::Duration};
+use std::{
+    collections::HashMap,
+    net::{IpAddr, SocketAddr},
+    time::Duration,
+};
 use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
     sync::{mpsc, watch},
     task::JoinSet,
     time::{sleep, timeout},
 };
 use tokio_tungstenite::{
-    connect_async_with_config,
+    client_async_tls_with_config, connect_async_with_config,
     tungstenite::{
         client::IntoClientRequest,
+        handshake::client::{Request as WsRequest, Response as WsResponse},
         protocol::{CloseFrame, Role, WebSocketConfig},
         Error, Message,
     },
@@ -36,6 +43,293 @@ pub struct Tunnel {
     socket: Socket,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Proxy {
+    host: String,
+    port: u16,
+    /// Full `Proxy-Authorization` header value, when the proxy URL carries credentials.
+    authorization: Option<String>,
+}
+
+fn normalized_host(host: &str) -> String {
+    host.trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+fn split_host_port(entry: &str) -> (&str, Option<u16>) {
+    if let Some(rest) = entry.strip_prefix('[') {
+        if let Some((host, tail)) = rest.split_once(']') {
+            let port = tail.strip_prefix(':').and_then(|p| p.parse::<u16>().ok());
+            if tail.is_empty() || port.is_some() {
+                return (host, port);
+            }
+        }
+    }
+    if entry.matches(':').count() == 1 {
+        if let Some((host, port)) = entry.split_once(':') {
+            if let Ok(port) = port.parse::<u16>() {
+                return (host, Some(port));
+            }
+        }
+    }
+    (entry, None)
+}
+
+fn no_proxy_matches(no_proxy: &str, host: &str, port: u16) -> bool {
+    let host = normalized_host(host);
+    for raw in no_proxy.split(',') {
+        let entry = raw.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        if entry == "*" {
+            return true;
+        }
+        let entry = entry.to_ascii_lowercase();
+        let (entry_host, entry_port) = split_host_port(&entry);
+        if entry_port.is_some_and(|p| p != port) {
+            continue;
+        }
+        let entry_host = normalized_host(entry_host);
+        if entry_host.is_empty() {
+            continue;
+        }
+        let suffix = entry_host.strip_prefix('.').unwrap_or(&entry_host);
+        if host == suffix || host.ends_with(&format!(".{suffix}")) {
+            return true;
+        }
+        if let (Ok(a), Ok(b)) = (host.parse::<IpAddr>(), suffix.parse::<IpAddr>()) {
+            if a == b {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn percent_decode(input: &str) -> std::result::Result<Vec<u8>, String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = bytes
+                .get(i + 1..i + 3)
+                .and_then(|h| std::str::from_utf8(h).ok())
+                .ok_or_else(|| "invalid percent-encoding in proxy credentials".to_string())?;
+            let value = u8::from_str_radix(hex, 16)
+                .map_err(|_| "invalid percent-encoding in proxy credentials".to_string())?;
+            out.push(value);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    Ok(out)
+}
+
+fn parse_port(port: &str) -> std::result::Result<u16, String> {
+    let port = port
+        .parse::<u16>()
+        .ok()
+        .filter(|p| *p != 0)
+        .ok_or_else(|| "invalid port in proxy URL".to_string())?;
+    Ok(port)
+}
+
+fn parse_authority(
+    authority: &str,
+    default_port: u16,
+) -> std::result::Result<(String, u16), String> {
+    if let Some(rest) = authority.strip_prefix('[') {
+        let (host, tail) = rest
+            .split_once(']')
+            .ok_or_else(|| "missing ']' in proxy IPv6 host".to_string())?;
+        let port = match tail {
+            "" => default_port,
+            tail => parse_port(tail.strip_prefix(':').ok_or("invalid proxy authority")?)?,
+        };
+        return Ok((host.to_owned(), port));
+    }
+    match authority.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') => Ok((host.to_owned(), parse_port(port)?)),
+        _ => Ok((authority.to_owned(), default_port)),
+    }
+}
+
+fn parse_proxy_url(raw: &str) -> std::result::Result<Proxy, String> {
+    let raw = raw.trim();
+    let (scheme, rest) = raw
+        .split_once("://")
+        .ok_or_else(|| format!("invalid proxy URL {raw:?}: expected http://host:port"))?;
+    if !scheme.eq_ignore_ascii_case("http") {
+        return Err(format!(
+            "unsupported proxy scheme {scheme:?} in {raw:?}: only http:// proxies are supported"
+        ));
+    }
+    let rest = rest.trim_end_matches('/');
+    if rest.is_empty() || rest.contains(['/', '?', '#']) {
+        return Err(format!("invalid proxy URL {raw:?}"));
+    }
+    let (userinfo, authority) = match rest.rsplit_once('@') {
+        Some((userinfo, authority)) => (Some(userinfo), authority),
+        None => (None, rest),
+    };
+    let authorization = match userinfo {
+        Some(userinfo) => Some(format!(
+            "Basic {}",
+            STANDARD.encode(percent_decode(userinfo)?)
+        )),
+        None => None,
+    };
+    let (host, port) =
+        parse_authority(authority, 80).map_err(|_| format!("invalid proxy URL {raw:?}"))?;
+    if host.is_empty() {
+        return Err(format!("invalid proxy URL {raw:?}"));
+    }
+    Ok(Proxy {
+        host,
+        port,
+        authorization,
+    })
+}
+
+fn first_env<F: Fn(&str) -> Option<String>>(names: &[&str], get: &F) -> Option<String> {
+    names
+        .iter()
+        .filter_map(|name| get(name))
+        .map(|value| value.trim().to_owned())
+        .find(|value| !value.is_empty())
+}
+
+fn proxy_for_uri<F>(uri: &Uri, get: &F) -> std::result::Result<Option<Proxy>, String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let scheme = uri
+        .scheme_str()
+        .ok_or_else(|| "proxy resolution requires a URL scheme".to_string())?;
+    let host = uri
+        .host()
+        .ok_or_else(|| "proxy resolution requires a URL host".to_string())?;
+    let port = uri.port_u16().unwrap_or(match scheme {
+        "wss" | "https" => 443,
+        "ws" | "http" => 80,
+        _ => return Err(format!("unsupported WebSocket scheme {scheme:?}")),
+    });
+    let no_proxy = ["NO_PROXY", "no_proxy"]
+        .iter()
+        .filter_map(|name| get(name))
+        .filter(|value| !value.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(",");
+    if no_proxy_matches(&no_proxy, host, port) {
+        return Ok(None);
+    }
+    let names: &[&str] = match scheme {
+        "wss" => &["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"],
+        "ws" => &["http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"],
+        other => return Err(format!("unsupported WebSocket scheme {other:?}")),
+    };
+    match first_env(names, get) {
+        Some(raw) => parse_proxy_url(&raw).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn format_host_port(host: &str, port: u16) -> String {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+async fn connect_via_proxy(uri: &Uri, proxy: &Proxy) -> std::result::Result<TcpStream, String> {
+    let scheme = uri.scheme_str().unwrap_or("");
+    let host = uri
+        .host()
+        .ok_or_else(|| "missing target host".to_string())?;
+    let port = uri
+        .port_u16()
+        .unwrap_or(if scheme == "wss" { 443 } else { 80 });
+    let target = format_host_port(host, port);
+    let mut stream = TcpStream::connect((proxy.host.as_str(), proxy.port))
+        .await
+        .map_err(|err| {
+            format!(
+                "failed to connect to proxy {}:{}: {err}",
+                proxy.host, proxy.port
+            )
+        })?;
+    let _ = stream.set_nodelay(true);
+    let mut request = format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n");
+    if let Some(authorization) = &proxy.authorization {
+        request.push_str(&format!("Proxy-Authorization: {authorization}\r\n"));
+    }
+    request.push_str("\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .map_err(|err| format!("failed to send proxy CONNECT: {err}"))?;
+    stream
+        .flush()
+        .await
+        .map_err(|err| format!("failed to flush proxy CONNECT: {err}"))?;
+
+    const MAX_HEADER: usize = 8192;
+    let mut response = Vec::new();
+    let mut chunk = [0u8; 256];
+    let header_end = loop {
+        if let Some(pos) = response.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+        if response.len() >= MAX_HEADER {
+            return Err("proxy CONNECT response headers too large".into());
+        }
+        let read = stream
+            .read(&mut chunk)
+            .await
+            .map_err(|err| format!("failed to read proxy CONNECT response: {err}"))?;
+        if read == 0 {
+            return Err("proxy closed connection during CONNECT".into());
+        }
+        response.extend_from_slice(&chunk[..read]);
+    };
+    let head = std::str::from_utf8(&response[..header_end])
+        .map_err(|_| "proxy CONNECT response is not valid UTF-8".to_string())?;
+    let status_line = head.lines().next().unwrap_or("");
+    let mut parts = status_line.split_whitespace();
+    let version = parts.next().unwrap_or("");
+    let status = parts.next().and_then(|s| s.parse::<u16>().ok());
+    if !version.starts_with("HTTP/") || !matches!(status, Some(200..=299)) {
+        return Err(format!("proxy CONNECT failed: {status_line}"));
+    }
+    Ok(stream)
+}
+
+async fn connect_with_proxy(
+    req: WsRequest,
+    config: WebSocketConfig,
+    proxy: Proxy,
+) -> Result<(Socket, WsResponse)> {
+    let stream = connect_via_proxy(req.uri(), &proxy).await?;
+    Ok(client_async_tls_with_config(req, stream, Some(config), None).await?)
+}
+
+async fn connect_ws(req: WsRequest, config: WebSocketConfig) -> Result<(Socket, WsResponse)> {
+    let proxy = proxy_for_uri(req.uri(), &|name| std::env::var(name).ok())?;
+    match proxy {
+        Some(proxy) => connect_with_proxy(req, config, proxy).await,
+        None => Ok(connect_async_with_config(req, Some(config), true).await?),
+    }
+}
+
 async fn handshake(
     url: &str,
     token: Option<&str>,
@@ -49,7 +343,7 @@ async fn handshake(
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_FRAME))
         .max_frame_size(Some(MAX_FRAME));
-    let (mut socket, _) = connect_async_with_config(req, Some(config), true).await?;
+    let (mut socket, _) = connect_ws(req, config).await?;
     socket
         .send(Message::Binary(Frame::Hello { resume }.encode()?))
         .await?;
@@ -404,5 +698,161 @@ impl Channel {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    fn fake_env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        move |name| map.get(name).cloned()
+    }
+
+    #[test]
+    fn no_proxy_supports_wildcards_suffixes_ports_and_ips() {
+        assert!(no_proxy_matches("*", "relay.wedit.app", 443));
+        assert!(no_proxy_matches("relay.wedit.app", "relay.wedit.app", 443));
+        assert!(no_proxy_matches("relay.wedit.app", "Relay.Wedit.App.", 443));
+        assert!(no_proxy_matches(".wedit.app", "relay.wedit.app", 443));
+        assert!(no_proxy_matches(".wedit.app", "wedit.app", 443));
+        assert!(no_proxy_matches("wedit.app", "relay.wedit.app", 443));
+        assert!(!no_proxy_matches("wedit.app", "badwedit.app", 443));
+        assert!(!no_proxy_matches(
+            "relay.wedit.app:8443",
+            "relay.wedit.app",
+            443
+        ));
+        assert!(no_proxy_matches(
+            "relay.wedit.app:443",
+            "relay.wedit.app",
+            443
+        ));
+        assert!(no_proxy_matches("127.0.0.1, localhost", "127.0.0.1", 80));
+        assert!(no_proxy_matches("127.0.0.1, localhost", "localhost", 80));
+        assert!(no_proxy_matches("[::1]", "::1", 443));
+        assert!(!no_proxy_matches("example.com", "relay.wedit.app", 443));
+    }
+
+    #[test]
+    fn selects_proxy_from_environment_by_target_scheme() {
+        let uri: Uri = "wss://relay.wedit.app/_tunnel".parse().unwrap();
+        let env = fake_env(&[
+            ("https_proxy", "http://127.0.0.1:7890"),
+            ("http_proxy", "http://127.0.0.1:8888"),
+        ]);
+        let proxy = proxy_for_uri(&uri, &env).unwrap().unwrap();
+        assert_eq!((proxy.host.as_str(), proxy.port), ("127.0.0.1", 7890));
+
+        // Empty values are ignored and uppercase/all_proxy fallbacks still work.
+        let env = fake_env(&[
+            ("https_proxy", "  "),
+            ("HTTPS_PROXY", ""),
+            ("ALL_PROXY", "http://user%40x:p%3Ass@proxy.local:3128/"),
+        ]);
+        let proxy = proxy_for_uri(&uri, &env).unwrap().unwrap();
+        assert_eq!(proxy.host, "proxy.local");
+        assert_eq!(proxy.port, 3128);
+        assert_eq!(
+            proxy.authorization.as_deref(),
+            Some(format!("Basic {}", STANDARD.encode("user@x:p:ss")).as_str())
+        );
+
+        let ws: Uri = "ws://relay.example.com/_tunnel".parse().unwrap();
+        let env = fake_env(&[("http_proxy", "http://127.0.0.1:8888")]);
+        assert_eq!(proxy_for_uri(&ws, &env).unwrap().unwrap().port, 8888);
+    }
+
+    #[test]
+    fn no_proxy_bypasses_proxy_and_bad_scheme_is_rejected() {
+        let uri: Uri = "wss://relay.wedit.app/_tunnel".parse().unwrap();
+        let env = fake_env(&[
+            ("https_proxy", "http://127.0.0.1:7890"),
+            ("no_proxy", ".wedit.app"),
+        ]);
+        assert!(proxy_for_uri(&uri, &env).unwrap().is_none());
+
+        let env = fake_env(&[("https_proxy", "socks5://127.0.0.1:1080")]);
+        let err = proxy_for_uri(&uri, &env).unwrap_err();
+        assert!(err.contains("unsupported proxy scheme"), "{err}");
+    }
+
+    async fn read_http_head(stream: &mut TcpStream) -> String {
+        let mut buf = Vec::new();
+        let mut byte = [0u8; 1];
+        loop {
+            let n = stream.read(&mut byte).await.unwrap();
+            assert!(n > 0, "connection closed before HTTP headers");
+            buf.push(byte[0]);
+            if buf.ends_with(b"\r\n\r\n") {
+                return String::from_utf8(buf).unwrap();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn connects_through_local_http_connect_proxy_with_auth() {
+        let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target.local_addr().unwrap();
+        let proxy_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_addr = proxy_listener.local_addr().unwrap();
+        let expected_auth = format!("Basic {}", STANDARD.encode("user@x:p:ss"));
+
+        let target_task = tokio::spawn(async move {
+            let (stream, _) = target.accept().await.unwrap();
+            let _ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        });
+        let expected_auth_for_proxy = expected_auth.clone();
+        let proxy_task = tokio::spawn(async move {
+            let (mut incoming, _) = proxy_listener.accept().await.unwrap();
+            let head = read_http_head(&mut incoming).await;
+            let lower = head.to_ascii_lowercase();
+            assert!(
+                head.starts_with(&format!(
+                    "CONNECT 127.0.0.1:{} HTTP/1.1\r\n",
+                    target_addr.port()
+                )),
+                "{head}"
+            );
+            assert!(
+                lower.contains(&format!(
+                    "proxy-authorization: {}",
+                    expected_auth_for_proxy.to_ascii_lowercase()
+                )),
+                "{head}"
+            );
+            let mut upstream = TcpStream::connect(target_addr).await.unwrap();
+            incoming
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                .await
+                .unwrap();
+            let _ = tokio::io::copy_bidirectional(&mut incoming, &mut upstream).await;
+        });
+
+        let proxy = parse_proxy_url(&format!(
+            "http://user%40x:p%3Ass@127.0.0.1:{}",
+            proxy_addr.port()
+        ))
+        .unwrap();
+        assert_eq!(proxy.authorization.as_deref(), Some(expected_auth.as_str()));
+        let url = format!("ws://127.0.0.1:{}/_tunnel", target_addr.port());
+        let req = url.as_str().into_client_request().unwrap();
+        let (socket, _) = connect_with_proxy(req, WebSocketConfig::default(), proxy)
+            .await
+            .unwrap();
+        drop(socket);
+        tokio::time::timeout(Duration::from_secs(3), target_task)
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), proxy_task)
+            .await
+            .unwrap()
+            .unwrap();
     }
 }
