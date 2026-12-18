@@ -83,7 +83,7 @@ html[data-theme='light'] {
      backdrop blur below — blur must render text behind unreadable, not legible. */
   --fm-glass-bg: color-mix(in srgb, var(--bg-page) 70%, transparent);
   --fm-glass-border: color-mix(in srgb, var(--border-subtle) 90%, transparent);
-  --shadow-menu: 0 12px 32px rgba(15, 15, 15, 0.14), 0 1px 2px rgba(15, 15, 15, 0.06);
+  --shadow-overlay: 0 3px 10px rgb(0 0 0 / 10%);
 
   --editor-pad-top: 28px;
   --editor-pad-right: 56px;
@@ -121,7 +121,6 @@ html[data-theme='light'] {
   --motion-fast: 120ms;
   --motion-normal: 180ms;
   --motion-expand: 240ms;
-  --shadow-dialog: 0 20px 56px rgb(0 0 0 / 24%), 0 2px 6px rgb(0 0 0 / 10%);
 
   --header-height: 46px;
   --editor-max-width: 760px;
@@ -209,7 +208,6 @@ html[data-theme='dark'] {
   --fm-switch-on: #709678;
   --fm-glass-bg: color-mix(in srgb, var(--bg-page) 70%, transparent);
   --fm-glass-border: color-mix(in srgb, var(--border-subtle) 90%, transparent);
-  --shadow-menu: 0 14px 36px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 /* Map Milkdown Crepe frame tokens to wedit semantic tokens */
@@ -233,7 +231,7 @@ html[data-theme='dark'] .milkdown {
   --crepe-color-hover: var(--bg-hover);
   --crepe-color-selected: var(--bg-active);
   --crepe-color-inline-area: var(--inline-code-bg);
-  --crepe-shadow-1: 0 0 0 1px var(--border-subtle), 0 3px 10px rgb(0 0 0 / 10%);
+  --crepe-shadow-1: 0 0 0 1px var(--border-subtle), var(--shadow-overlay);
   --crepe-shadow-2: var(--crepe-shadow-1);
 }
 
@@ -381,7 +379,7 @@ body {
   border-radius: var(--radius-panel);
   border: 1px solid var(--fm-glass-border);
   background: var(--bg-page);
-  box-shadow: var(--shadow-dialog);
+  box-shadow: var(--shadow-overlay);
   opacity: 0;
   transform: translateY(6px) scale(0.96);
   transition:
@@ -1278,7 +1276,7 @@ body {
     background: var(--fm-glass-bg);
     -webkit-backdrop-filter: blur(28px) saturate(180%);
     backdrop-filter: blur(28px) saturate(180%);
-    box-shadow: var(--shadow-menu);
+    box-shadow: var(--shadow-overlay);
     transform-origin: top right;
     opacity: 0;
     transform: translateY(-6px) scale(0.96);
@@ -2074,7 +2072,7 @@ body {
   border-radius: var(--radius-panel);
   background: var(--fm-glass-bg);
   border: 1px solid var(--fm-glass-border);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--shadow-overlay);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   backdrop-filter: blur(28px) saturate(180%);
   transform-origin: top left;
@@ -2144,7 +2142,7 @@ body {
   /* Solid, not glass: a backdrop-filter surface re-blurs every frame while it animates. */
   background: var(--bg-page);
   border: 1px solid var(--fm-glass-border);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--shadow-overlay);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: var(--ui-13);
@@ -2469,7 +2467,7 @@ body {
     backdrop-filter: blur(28px) saturate(180%);
     border: 1px solid var(--fm-glass-border);
     border-radius: var(--radius-panel);
-    box-shadow: var(--shadow-menu);
+    box-shadow: var(--shadow-overlay);
     color: var(--text-primary);
     font-size: var(--ui-13);
     white-space: nowrap;
