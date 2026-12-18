@@ -37,7 +37,7 @@ struct Cli {
     #[arg(long)]
     no_open: bool,
 
-    /// Output machine-readable JSONL events (ready on startup, saved on save, done on exit)
+    /// Output JSONL events (ready only with --detach, otherwise ready/saved/done)
     #[arg(long)]
     json: bool,
 
@@ -49,9 +49,63 @@ struct Cli {
     #[arg(long)]
     host: Option<String>,
 
+    /// Start in the background and return once the server is ready
+    #[arg(short, long)]
+    detach: bool,
+
     /// Show verbose logs for debugging
     #[arg(short, long)]
     verbose: bool,
+
+    #[arg(long, hide = true)]
+    detach_child: bool,
+}
+
+fn fail_startup(detached: bool, message: &str) -> ! {
+    if detached {
+        println!("{message}");
+    }
+    std::process::exit(1);
+}
+
+fn launch_detached() -> std::io::Result<()> {
+    use std::io::{self, BufRead};
+    use std::process::{Command, Stdio};
+
+    let mut cmd = Command::new(std::env::current_exe()?);
+    cmd.arg("--detach-child")
+        .args(std::env::args_os().skip(1))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+
+    let mut child = cmd.spawn()?;
+    let mut pipe = io::BufReader::new(child.stdout.take().expect("piped stdout"));
+    // A NUL terminates the complete startup output, including any extra URLs.
+    // EOF before the marker means startup failed and the pipe contains the error.
+    let mut output = Vec::new();
+    if let Err(err) = pipe.read_until(0, &mut output) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(err);
+    }
+    if output.last() != Some(&0) {
+        let status = child.wait()?;
+        return Err(io::Error::other(format!(
+            "background server exited ({status}): {}",
+            String::from_utf8_lossy(&output).trim()
+        )));
+    }
+    output.pop();
+    io::stdout().write_all(&output)
 }
 
 #[derive(Serialize)]
@@ -297,13 +351,30 @@ async fn finish_shutdown(
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let cli = Cli::parse();
+    let detach_child = cli.detach_child;
+    if cli.detach && !detach_child {
+        if let Err(err) = launch_detached() {
+            eprintln!("Failed to start wedit: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    #[cfg(unix)]
+    if detach_child {
+        if let Err(err) = rustix::process::setsid() {
+            fail_startup(true, &format!("failed to detach from terminal: {err}"));
+        }
+    }
     init_logging(cli.verbose);
 
     let file_cfg = match config::load_config() {
         Ok(cfg) => cfg,
         Err(err) => {
             error!(error = %err, "failed to load configuration");
-            std::process::exit(1);
+            fail_startup(
+                detach_child,
+                &format!("failed to load configuration: {err}"),
+            );
         }
     };
     let cli_overrides = config::CliOverrides {
@@ -315,7 +386,7 @@ async fn main() {
         Ok(resolved) => resolved,
         Err(err) => {
             error!(error = %err, "invalid configuration");
-            std::process::exit(1);
+            fail_startup(detach_child, &format!("invalid configuration: {err}"));
         }
     };
 
@@ -323,7 +394,7 @@ async fn main() {
         Ok(res) => res,
         Err(err) => {
             error!(error = %err, "invalid target file path");
-            std::process::exit(1);
+            fail_startup(detach_child, &format!("invalid target file path: {err}"));
         }
     };
 
@@ -332,7 +403,10 @@ async fn main() {
         Ok(None) => "missing".into(),
         Err(err) => {
             error!(path = %file_path.display(), error = %err, "failed to read initial file");
-            std::process::exit(1);
+            fail_startup(
+                detach_child,
+                &format!("failed to read initial file {}: {err}", file_path.display()),
+            );
         }
     };
 
@@ -377,7 +451,7 @@ async fn main() {
         exit_reason: Arc::new(Mutex::new(None)),
         pending_nav_at: Arc::new(Mutex::new(None)),
         auto_save: cfg.auto_save,
-        json_events: cli.json,
+        json_events: cli.json && !detach_child,
         close_grace_ms: cfg.close_grace_ms,
         assets_dir: cfg.assets_dir.clone(),
         font_family: cfg.font_family.clone(),
@@ -392,7 +466,10 @@ async fn main() {
         Ok(l) => l,
         Err(err) => {
             error!(host = %cfg.host, port = ?cfg.port, error = %err, "failed to bind TCP listener");
-            std::process::exit(1);
+            fail_startup(
+                detach_child,
+                &format!("failed to bind TCP listener on {}: {err}", cfg.host),
+            );
         }
     };
 
@@ -400,7 +477,10 @@ async fn main() {
         Ok(addr) => addr,
         Err(err) => {
             error!(error = %err, "failed to inspect local listener address");
-            std::process::exit(1);
+            fail_startup(
+                detach_child,
+                &format!("failed to inspect local listener address: {err}"),
+            );
         }
     };
     let actual_port = local_addr.port();
@@ -461,10 +541,23 @@ async fn main() {
         if let Some((label, network_url)) = &network_info {
             println!("{label}  →  {network_url}");
             if *label == "Network" {
-                eprintln!("LAN HTTP is unencrypted. Use SSH or Tailscale for private files.");
+                let warning = "LAN HTTP is unencrypted. Use SSH or Tailscale for private files.";
+                if detach_child {
+                    println!("{warning}");
+                } else {
+                    eprintln!("{warning}");
+                }
             }
         }
         let _ = std::io::stdout().flush();
+    }
+    if detach_child
+        && std::io::stdout()
+            .write_all(&[0])
+            .and_then(|_| std::io::stdout().flush())
+            .is_err()
+    {
+        return;
     }
     let opened_rex_port = if cfg.open && !remote {
         open_browser(&url, actual_port, use_rex)
@@ -508,6 +601,9 @@ async fn main() {
     }
 
     info!(file = %file_display, "shutdown complete");
+    if detach_child {
+        return;
+    }
     let saved = saved_changes.load(Ordering::Relaxed)
         && !unconfirmed_close.load(Ordering::SeqCst)
         && active_clients.load(Ordering::SeqCst) == 0;
@@ -612,9 +708,13 @@ mod tests {
         assert_eq!(cli.file, PathBuf::from(".env"));
         assert!(cli.no_open);
         assert!(cli.json);
+        assert!(!cli.detach);
         assert_eq!(cli.port, Some(8080));
         assert_eq!(cli.host.as_deref(), Some("127.0.0.1"));
         assert!(cli.verbose);
+
+        let detached = Cli::try_parse_from(["wedit", "notes.md", "-d"]).unwrap();
+        assert!(detached.detach);
 
         // Removed flags should be rejected.
         for removed in [

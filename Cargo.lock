@@ -1262,6 +1262,7 @@ dependencies = [
  "include_dir",
  "mime_guess",
  "notify",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
