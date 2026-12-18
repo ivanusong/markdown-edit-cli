@@ -110,7 +110,6 @@ lan = true                   # false disables the LAN fallback
 open = true
 rex = "auto"                 # "auto" | "on" | "off"
 auto_save = "md"             # off, md (default, both views), all
-keep_alive = false
 # close_grace_ms = 500       # adaptive by default, uncomment for a fixed 500 ms delay
 ```
 

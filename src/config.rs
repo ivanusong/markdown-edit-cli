@@ -40,7 +40,6 @@ pub struct FileConfig {
     pub port: Option<u16>,
     pub open: Option<bool>,
     pub rex: Option<String>,
-    pub keep_alive: Option<bool>,
     pub assets_dir: Option<String>,
     pub font_family: Option<String>,
     pub font_size: Option<u16>,
@@ -65,7 +64,6 @@ pub struct ResolvedConfig {
     pub port: Option<u16>,
     pub open: bool,
     pub rex: RexMode,
-    pub keep_alive: bool,
     pub assets_dir: String,
     pub font_family: Option<String>,
     pub font_size: Option<u16>,
@@ -195,8 +193,6 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         }
     };
 
-    let keep_alive = file.keep_alive.unwrap_or(false);
-
     let raw_assets_dir = file.assets_dir.as_deref().unwrap_or("");
     let assets_dir = normalize_assets_dir(raw_assets_dir)?;
 
@@ -233,7 +229,6 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         port,
         open,
         rex,
-        keep_alive,
         assets_dir,
         font_family,
         font_size: file.font_size,
@@ -317,7 +312,6 @@ mod tests {
                 port = 4321
                 open = false
                 rex = "on"
-                keep_alive = true
                 assets_dir = "assets"
                 font_family = "Inter, sans-serif"
             "#,
@@ -329,7 +323,6 @@ mod tests {
         assert_eq!(loaded.port, Some(4321));
         assert_eq!(loaded.open, Some(false));
         assert_eq!(loaded.rex.as_deref(), Some("on"));
-        assert_eq!(loaded.keep_alive, Some(true));
         assert_eq!(loaded.assets_dir.as_deref(), Some("assets"));
         assert_eq!(loaded.font_family.as_deref(), Some("Inter, sans-serif"));
 
@@ -353,7 +346,6 @@ mod tests {
                 port: None,
                 open: true,
                 rex: RexMode::Auto,
-                keep_alive: false,
                 assets_dir: String::new(),
                 font_family: None,
                 font_size: None,
@@ -372,7 +364,6 @@ mod tests {
             port: Some(8080),
             open: Some(false),
             rex: Some("on".to_string()),
-            keep_alive: Some(true),
             assets_dir: Some("./assets/".to_string()),
             font_family: Some("  IBM Plex Sans  ".to_string()),
             font_size: Some(15),
@@ -392,7 +383,6 @@ mod tests {
                 port: Some(8080),
                 open: false,
                 rex: RexMode::ForceOn,
-                keep_alive: true,
                 assets_dir: "assets".to_string(),
                 font_family: Some("IBM Plex Sans".to_string()),
                 font_size: Some(15),
@@ -415,7 +405,6 @@ mod tests {
             port: Some(8080),
             open: Some(true),
             rex: Some("on".to_string()),
-            keep_alive: Some(false),
             assets_dir: Some("assets".to_string()),
             font_family: Some("".to_string()),
             font_size: None,
@@ -435,7 +424,6 @@ mod tests {
                 port: Some(9090),
                 open: false,
                 rex: RexMode::ForceOn,
-                keep_alive: false,
                 assets_dir: "assets".to_string(),
                 font_family: None,
                 font_size: None,

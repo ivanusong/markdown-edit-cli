@@ -76,7 +76,6 @@ pub struct AppState {
     pub auto_exit_triggered: Arc<AtomicBool>,
     pub exit_reason: Arc<Mutex<Option<&'static str>>>,
     pub pending_nav_at: Arc<Mutex<Option<Instant>>>,
-    pub auto_exit_on_close: bool,
     pub auto_save: crate::config::AutoSaveMode,
     pub json_events: bool,
     pub close_grace_ms: Option<u64>,
@@ -1003,8 +1002,7 @@ fn record_document_navigation(state: &AppState, method: &Method, headers: &Heade
     }
     // Bidirectional safeguard: if the previous WS already closed and armed an auto-exit
     // timer (rapid reload or close-before-GET race), extend it to at least RELOAD_GRACE_MS.
-    if state.auto_exit_on_close
-        && state.close_grace_ms != Some(0)
+    if state.close_grace_ms != Some(0)
         && state.exit_pending.load(Ordering::SeqCst)
         && state.active_ws_clients.load(Ordering::SeqCst) == 0
         && !*state.shutdown_tx.borrow()
@@ -1186,7 +1184,7 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
     // Normal pagehide uses measured ping/pong RTT (or explicit close_grace_ms), reloads
     // detected via a fresh `GET /` navigation keep at least 3s, and unexpected drops keep
     // at least 15s so the browser can reconnect.
-    if remaining == 0 && state.auto_exit_on_close && !*state.shutdown_tx.borrow() {
+    if remaining == 0 && !*state.shutdown_tx.borrow() {
         let reload_in_flight = has_fresh_pending_nav(&state);
         // An outstanding ping gives a lower bound on RTT even during the first reload.
         let mut grace_ms = disconnect_grace_ms(
@@ -1342,7 +1340,6 @@ pub(crate) mod tests {
             file_path,
             assets_dir,
             font_family,
-            false,
             None,
             crate::config::AutoSaveMode::Off,
         )
@@ -1353,7 +1350,6 @@ pub(crate) mod tests {
         file_path: PathBuf,
         assets_dir: String,
         font_family: Option<String>,
-        auto_exit_on_close: bool,
         close_grace_ms: Option<u64>,
         auto_save: crate::config::AutoSaveMode,
     ) -> (std::net::SocketAddr, AppState) {
@@ -1381,7 +1377,6 @@ pub(crate) mod tests {
             auto_exit_triggered: Arc::new(AtomicBool::new(false)),
             exit_reason: Arc::new(Mutex::new(None)),
             pending_nav_at: Arc::new(Mutex::new(None)),
-            auto_exit_on_close,
             auto_save,
             json_events: false,
             close_grace_ms,
@@ -1714,7 +1709,6 @@ pub(crate) mod tests {
                 tmp.path().join(format!("{expected}.md")),
                 String::new(),
                 None,
-                false,
                 None,
                 mode,
             )
@@ -2116,7 +2110,6 @@ pub(crate) mod tests {
             tmp.path().join("note.md"),
             String::new(),
             None,
-            true,
             Some(200),
             crate::config::AutoSaveMode::Off,
         )
@@ -2280,7 +2273,6 @@ pub(crate) mod tests {
             tmp.path().join("note.md"),
             String::new(),
             None,
-            true,
             Some(150),
             crate::config::AutoSaveMode::Off,
         )
@@ -2324,7 +2316,6 @@ pub(crate) mod tests {
             tmp.path().join("note.md"),
             String::new(),
             None,
-            true,
             Some(150),
             crate::config::AutoSaveMode::Off,
         )
@@ -2369,7 +2360,6 @@ pub(crate) mod tests {
             tmp.path().join("note.md"),
             String::new(),
             None,
-            true,
             Some(150),
             crate::config::AutoSaveMode::Off,
         )

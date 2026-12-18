@@ -376,7 +376,6 @@ async fn main() {
         auto_exit_triggered: Arc::new(AtomicBool::new(false)),
         exit_reason: Arc::new(Mutex::new(None)),
         pending_nav_at: Arc::new(Mutex::new(None)),
-        auto_exit_on_close: !cfg.keep_alive,
         auto_save: cfg.auto_save,
         json_events: cli.json,
         close_grace_ms: cfg.close_grace_ms,
