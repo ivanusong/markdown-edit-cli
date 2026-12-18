@@ -126,7 +126,7 @@ wedit notes.md --relay https://edit.example.com --relay-token "$TOKEN"
 scripts/deploy-relay.sh
 ```
 
-脚本会用 Wrangler 部署 `relay-worker/`，自动生成随机 `RELAY_TOKEN` 并打印可直接粘贴进 `config.toml` 的 `relay` 与 `relay_token`；重复执行会复用已有令牌。`--public` 部署无令牌的开放注册实例，`--rotate` 强制换新令牌，`--name <worker名>` 可自定义 Worker 名称。
+脚本会用 Wrangler 部署 `relay-worker/`，自动生成随机 `RELAY_TOKEN` 并打印可直接粘贴进 `config.toml` 的 `relay` 与 `relay_token`；重复执行会复用已有令牌。`--public` 部署无令牌的开放注册实例（每条隧道 1 小时后自动断开，可用 `--ttl <秒>` 调整），`--rotate` 强制换新令牌，`--name <worker名>` 可自定义 Worker 名称，`--domain <主机名>` 可绑定同一账号下已托管的 Custom Domain。
 
 ### ⚙️ 配置文件
 

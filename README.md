@@ -120,7 +120,7 @@ To skip running a server, deploy the bundled Cloudflare Workers relay with one c
 scripts/deploy-relay.sh
 ```
 
-It deploys `relay-worker/` with Wrangler and creates a random `RELAY_TOKEN`, then prints the `relay` and `relay_token` lines for `config.toml`; reruns keep the existing token. Use `--public` for an open instance without a token, `--rotate` to replace the token, or `--name <worker>` to choose the Worker name.
+It deploys `relay-worker/` with Wrangler and creates a random `RELAY_TOKEN`, then prints the `relay` and `relay_token` lines for `config.toml`; reruns keep the existing token. Use `--public` for an open instance without a token (each tunnel expires after 1 hour; `--ttl <seconds>` overrides), `--rotate` to replace the token, `--name <worker>` to choose the Worker name, or `--domain <host>` to bind a custom domain hosted in the same Cloudflare account.
 
 ## Configuration
 

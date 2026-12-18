@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # 幂等部署 Cloudflare Workers 版 wedit 中继。默认设置随机 RELAY_TOKEN；
-# --public 开放注册（删除已有令牌），--rotate 强制换新令牌，--name <worker名>。
+# --public 开放注册并限制每条隧道 1 小时（删除已有令牌），--rotate 强制换新令牌，
+# --name <worker名>，--domain <主机名> 绑定同账号 Custom Domain，--ttl <秒> 覆盖隧道最长存活时间。
 set -euo pipefail
 
 PUBLIC=0
 ROTATE=0
 NAME=""
+DOMAIN=""
+TTL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --public) PUBLIC=1 ;;
@@ -16,17 +19,36 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --name=*) NAME="${1#--name=}" ;;
+    --domain)
+      [ $# -ge 2 ] || { echo "--domain 需要参数" >&2; exit 1; }
+      DOMAIN="$2"
+      shift
+      ;;
+    --domain=*) DOMAIN="${1#--domain=}" ;;
+    --ttl)
+      [ $# -ge 2 ] || { echo "--ttl 需要参数" >&2; exit 1; }
+      TTL="$2"
+      shift
+      ;;
+    --ttl=*) TTL="${1#--ttl=}" ;;
     -h|--help)
-      sed -n '2,3p' "$0" | sed 's/^# //'
+      sed -n '2,4p' "$0" | sed 's/^# //'
       exit 0
       ;;
     *) echo "未知参数: $1" >&2; exit 1 ;;
   esac
   shift
 done
+if [ -n "$TTL" ] && ! [[ "$TTL" =~ ^[0-9]+$ ]]; then
+  echo "--ttl 需要非负整数" >&2
+  exit 1
+fi
 if [ "$PUBLIC" = 1 ] && [ "$ROTATE" = 1 ]; then
   echo "--public 与 --rotate 不能同时使用" >&2
   exit 1
+fi
+if [ "$PUBLIC" = 1 ] && [ -z "$TTL" ]; then
+  TTL=3600
 fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -51,21 +73,32 @@ if [ -n "$NAME" ]; then
 fi
 WORKER_NAME="${NAME:-$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' wrangler.jsonc | head -n 1)}"
 WORKER_NAME="${WORKER_NAME:-wedit-relay}"
+DEPLOY_ARGS=("${NAME_ARGS[@]}")
+if [ -n "$TTL" ]; then
+  DEPLOY_ARGS+=(--var "MAX_TUNNEL_SECONDS:$TTL")
+fi
+if [ -n "$DOMAIN" ]; then
+  DEPLOY_ARGS+=(--domain "$DOMAIN")
+fi
 
 set +e
-DEPLOY_OUT="$("${WRANGLER[@]}" deploy "${NAME_ARGS[@]}" 2>&1)"
+DEPLOY_OUT="$("${WRANGLER[@]}" deploy "${DEPLOY_ARGS[@]}" 2>&1)"
 DEPLOY_STATUS=$?
 set -e
 printf '%s\n' "$DEPLOY_OUT"
 [ "$DEPLOY_STATUS" -eq 0 ] || exit "$DEPLOY_STATUS"
 
-RELAY_URL="$(
-  printf '%s\n' "$DEPLOY_OUT" \
-    | sed -r 's/\x1b\[[0-9;]*m//g' \
-    | grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' \
-    | tail -n 1 || true
-)"
-[ -n "$RELAY_URL" ] || RELAY_URL="https://${WORKER_NAME}.workers.dev"
+if [ -n "$DOMAIN" ]; then
+  RELAY_URL="https://${DOMAIN}"
+else
+  RELAY_URL="$(
+    printf '%s\n' "$DEPLOY_OUT" \
+      | sed -r 's/\x1b\[[0-9;]*m//g' \
+      | grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' \
+      | tail -n 1 || true
+  )"
+  [ -n "$RELAY_URL" ] || RELAY_URL="https://${WORKER_NAME}.workers.dev"
+fi
 
 has_token() {
   "${WRANGLER[@]}" secret list "${NAME_ARGS[@]}" --format json 2>/dev/null \
