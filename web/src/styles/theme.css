@@ -2726,3 +2726,51 @@ body {
 .wedit-theme-option[aria-checked='true'] .wedit-theme-option-check {
   opacity: 1;
 }
+
+/* Markdown outline */
+.wedit-outline {
+  position: fixed; top: calc(max(76px, 14vh) + env(safe-area-inset-top, 0px)); right: 12px; z-index: 19;
+  display: flex; align-items: flex-start; flex-direction: row-reverse;
+}
+.wedit-outline-toggle {
+  display: flex; flex-direction: column; align-items: flex-end; max-height: 30dvh; overflow: hidden; gap: 3px;
+  width: var(--control-compact); min-height: var(--control-compact);
+  padding: var(--space-2) var(--space-1);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-control);
+  background: var(--bg-header); backdrop-filter: blur(12px); cursor: pointer;
+}
+.wedit-outline-toggle i {
+  display: block; height: 2px; flex-shrink: 0; border-radius: 1px;
+  width: calc(14px - (var(--level, 1) - 1) * 2px);
+  background: var(--text-secondary); opacity: 0.36;
+}
+.wedit-outline-toggle:hover { background: var(--bg-hover); }
+.wedit-outline-list {
+  display: flex; flex-direction: column;
+  max-width: min(240px, 56vw); max-height: 65dvh;
+  padding: var(--space-1); overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
+  background: var(--bg-page); box-shadow: var(--shadow-menu);
+}
+.wedit-outline-list[hidden] { display: none; }
+.wedit-outline-list button {
+  flex-shrink: 0; padding: 4px var(--space-2);
+  padding-inline-start: calc(var(--space-2) + (var(--level, 1) - 1) * 10px);
+  border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-secondary); font: inherit; font-size: var(--ui-13); line-height: 1.4;
+  text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.wedit-outline-list button:hover { background: var(--bg-hover); color: var(--text-primary); }
+.wedit-outline-list button[aria-current='location'] {
+  background: var(--bg-active); color: var(--accent-blue); font-weight: 500;
+}
+.wedit-outline-toggle i[aria-current='location'] { background: var(--accent-blue); opacity: 1; }
+@media (max-width: 720px) {
+  .wedit-outline { right: 4px; }
+  .wedit-outline-list { max-width: 60vw; max-height: 65dvh; }
+  .wedit-outline-toggle { min-width: var(--control-touch); min-height: var(--control-touch); padding: var(--space-2); }
+}
+.wedit-outline[hidden] { display: none; }
+@media print {
+  .wedit-outline { display: none; }
+}

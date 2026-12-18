@@ -1,3 +1,4 @@
+import { installOutline } from './outline.ts';
 import { installCodeBlockCopy } from './code-block-copy.ts';
 import { isTouchDevice, loadWrapPreference, saveWrapPreference } from './editor-preferences.ts';
 import { Crepe } from '@milkdown/crepe';
@@ -125,6 +126,7 @@ export class MarkdownEditorController {
   private readonly handleSelectionEnd: () => void;
   private readonly handleLinkClick: (event: MouseEvent) => void;
   private readonly handleWysiwygKeyDown: (event: KeyboardEvent) => void;
+  private outline?: ReturnType<typeof installOutline>;
   private readonly disposeCodeBlockCopy: () => void;
 
   constructor(options: EditorControllerOptions) {
@@ -185,7 +187,10 @@ export class MarkdownEditorController {
     this.crepe.on((listener) => {
       // Mark edits before a mode switch or socket update can race the debounced listener.
       listener.stateUpdated((_ctx, state, prev) => {
-        if (state.doc !== prev.doc) this.bodyMarkdownCache = null;
+        if (state.doc !== prev.doc) {
+          this.bodyMarkdownCache = null;
+          this.outline?.update();
+        }
         if (this.mode === 'wysiwyg') {
           this.emitHistoryState({
             canUndo: undoDepth(state) > 0,
@@ -279,6 +284,7 @@ export class MarkdownEditorController {
   async mount(): Promise<void> {
     await this.crepe.create();
     this.mounted = true;
+    this.outline = this.crepe.editor.action(ctx => installOutline(this.wysiwygHost, ctx.get(editorViewCtx)));
     const initialDoc = this.getCurrentWysiwygDoc();
     if (initialDoc) {
       this.dirtyTracker.setWysiwygBaseline(this.initialContent, initialDoc, this.fmState);
@@ -646,6 +652,7 @@ export class MarkdownEditorController {
 
   async destroy(): Promise<void> {
     this.disposeCodeBlockCopy();
+    this.outline?.destroy();
     this.frontmatterPanel.destroy();
     this.wysiwygHost.removeEventListener('click', this.handleLinkClick);
     this.wysiwygHost.removeEventListener('keydown', this.handleWysiwygKeyDown, true);
