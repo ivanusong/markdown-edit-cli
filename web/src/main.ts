@@ -56,6 +56,16 @@ const SAVE_ICONS = {
   error: icon('M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 8v5 M12 16h.01'),
 };
 
+function toggleButton(id: string, label: string, icon: string) {
+  return `<button type="button" class="wedit-btn wedit-toggle-btn" id="wedit-${id}-btn" hidden
+    role="checkbox" aria-checked="false" title="${label}">
+    <span class="wedit-checkbox" aria-hidden="true">${CHECK_ICON}</span>
+    <span class="wedit-toggle-icon" aria-hidden="true">${icon}</span>
+    <span class="wedit-toggle-label">${label}</span>
+    <span class="wedit-toggle-check" aria-hidden="true">${CHECK_ICON}</span>
+  </button>`;
+}
+
 function buildShell(root: HTMLElement) {
   root.innerHTML = `
     <div class="wedit-shell">
@@ -65,9 +75,7 @@ function buildShell(root: HTMLElement) {
           <span class="wedit-status" id="wedit-status" role="status" hidden></span>
           <button type="button" class="wedit-btn" id="wedit-save-btn"
             aria-keyshortcuts="Control+s Meta+s" hidden></button>
-          <button type="button" class="wedit-btn" id="wedit-auto-save-btn" hidden
-            role="checkbox" aria-checked="false" aria-label="${text.autoSave}" title="${text.autoSave}"
-          ><span class="wedit-checkbox" aria-hidden="true">${CHECK_ICON}</span><span class="wedit-auto-full">${text.autoSave}</span><span class="wedit-auto-short">${text.autoSaveShort}</span></button>
+          ${toggleButton('auto-save', text.autoSave, SAVE_ICONS.dirty)}
         </div>
         <div class="wedit-topbar-right">
           <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-undo-btn" hidden disabled
@@ -81,9 +89,7 @@ function buildShell(root: HTMLElement) {
           >${MORE_ICON}</button>
           <div class="wedit-more-group" id="wedit-more-group">
             <span id="wedit-lang-slot" hidden></span>
-            <button type="button" class="wedit-btn wedit-wrap-btn" id="wedit-wrap-btn" hidden
-              role="checkbox" aria-checked="false" aria-label="${text.wrap}" title="${text.wrap}"
-            ><span class="wedit-checkbox" aria-hidden="true">${CHECK_ICON}</span><span class="wedit-wrap-icon" aria-hidden="true">${WRAP_ICON}</span><span class="wedit-wrap-label">${text.wrap}</span><span class="wedit-wrap-check" aria-hidden="true">${CHECK_ICON}</span></button>
+            ${toggleButton('wrap', text.wrap, WRAP_ICON)}
             <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-mode-btn" hidden
               aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
             >${SOURCE_ICON}<span class="wedit-menu-label">${text.sourceShort}</span></button>
@@ -230,6 +236,15 @@ async function bootstrap(): Promise<void> {
     ui.moreGroup.dataset.open = open ? 'true' : 'false';
     ui.moreBtn.setAttribute('aria-expanded', String(open));
   };
+  const compact = window.matchMedia('(max-width: 720px)');
+  const placeAutoSave = () => {
+    if (compact.matches) ui.wrapBtn.before(ui.autoSaveBtn);
+    else ui.saveBtn.after(ui.autoSaveBtn);
+    setMoreMenuOpen(false);
+  };
+  compact.addEventListener('change', placeAutoSave);
+  placeAutoSave();
+
   ui.moreBtn.addEventListener('click', (event) => {
     event.stopPropagation();
     setMoreMenuOpen(ui.moreGroup.dataset.open !== 'true');
