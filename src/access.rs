@@ -6,10 +6,32 @@ use axum::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
+const BASE62_ALPHABET: &[u8; 62] =
+    b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
 pub fn token<const N: usize>() -> String {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).expect("OS randomness unavailable");
     URL_SAFE_NO_PAD.encode(bytes)
+}
+
+pub fn base62<const LEN: usize>() -> String {
+    // 248 = 62 * 4，拒绝 >= 248 的字节以避免取模偏差。
+    const LIMIT: u8 = 248;
+    let mut out = String::with_capacity(LEN);
+    let mut buf = [0u8; 32];
+    while out.len() < LEN {
+        getrandom::fill(&mut buf).expect("OS randomness unavailable");
+        for &b in &buf {
+            if b < LIMIT {
+                out.push(BASE62_ALPHABET[(b % 62) as usize] as char);
+                if out.len() == LEN {
+                    break;
+                }
+            }
+        }
+    }
+    out
 }
 
 fn websocket_key(headers: &HeaderMap) -> Option<&str> {
@@ -53,4 +75,18 @@ pub async fn protect(mut response: Response) -> Response {
         .entry(header::CACHE_CONTROL)
         .or_insert("no-store".parse().unwrap());
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base62;
+
+    #[test]
+    fn base62_generates_alphanumeric_id_without_symbols() {
+        for _ in 0..64 {
+            let value = base62::<10>();
+            assert_eq!(value.len(), 10);
+            assert!(value.bytes().all(|b| b.is_ascii_alphanumeric()));
+        }
+    }
 }

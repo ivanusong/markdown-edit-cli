@@ -35,7 +35,23 @@ function envNumber(v: unknown, fallback: number): number {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
 }
+const BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const randomHex32 = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+function randomBase62(len: number): string {
+  // 248 = 62 * 4，拒绝 >= 248 的字节以避免取模偏差。
+  let out = "";
+  const buf = new Uint8Array(32);
+  while (out.length < len) {
+    crypto.getRandomValues(buf);
+    for (const b of buf) {
+      if (b < 248) {
+        out += BASE62_ALPHABET[b % 62];
+        if (out.length === len) break;
+      }
+    }
+  }
+  return out;
+}
 function forwardHeaders(pairs: [string, string][]): [string, string][] {
   const hop = new Set<string>();
   for (const [k, v] of pairs) if (k.toLowerCase() === "connection") for (const n of v.split(",")) hop.add(n.trim().toLowerCase());
@@ -508,7 +524,7 @@ async function handleRegister(request: Request, env: Env): Promise<Response> {
         const idx = resume.indexOf(":");
         if (idx <= 0) throw new Error("resume");
         id = resume.slice(0, idx); isResume = true;
-      } else { id = randomHex32(); secret = randomHex32(); }
+      } else { id = randomBase62(10); secret = randomHex32(); }
       const headers = new Headers({ Upgrade: "websocket", "x-wedit-id": id, "x-wedit-resume": isResume ? "1" : "0" });
       if (!isResume) headers.set("x-wedit-secret", secret);
       const resp = await env.TUNNEL.get(env.TUNNEL.idFromName(id)).fetch("https://do.internal/_connect", { headers });

@@ -142,7 +142,15 @@ async fn run_tunnel(mut socket: WebSocket, relay: Arc<Relay>) {
     let (id, tunnel) = {
         let mut routes = relay.routes.lock().unwrap();
         let (id, secret) = match &resume {
-            None => (random(), random()),
+            None => {
+                let id = loop {
+                    let candidate = crate::access::base62::<10>();
+                    if !routes.contains_key(&candidate) {
+                        break candidate;
+                    }
+                };
+                (id, random())
+            }
             Some(token) => {
                 let Some((id, key)) = token.split_once(':') else {
                     return;
