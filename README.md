@@ -51,11 +51,14 @@ Markdown files auto-save by default, including in source view. Toggle Auto-save 
 ## Common commands
 
 ```bash
+wedit .                               # Pick a file in the current directory
 wedit notes.md --port 8080 --no-open  # Print the URL without opening a browser
 wedit .env --no-open --json           # Emit JSONL ready/saved/done events for agents and scripts
 wedit .env -d --no-open --json        # Print one ready event with the server PID and return
 wedit draft.md --host 127.0.0.1       # Local access only
 ```
+
+Pass any directory to browse it in the terminal. Type to filter, press Enter to open an entry, choose `../` to go up, or press Esc to cancel. With `-d`, selection happens before detaching. In scripts, pass a file path.
 
 `relay` is a subcommand, so edit a file named `relay` as `wedit ./relay`.
 

@@ -258,3 +258,22 @@ async fn config_flag_creates_template_preserves_existing_and_recovers_broken_fil
     shutdown_detached(&ready);
     assert_eq!(std::fs::read_to_string(&cfg_path).unwrap(), "port = [broken\n");
 }
+
+#[test]
+fn directory_requires_a_terminal_before_startup() {
+    let dir = tempfile::tempdir().unwrap();
+    for detached in [false, true] {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_wedit"));
+        if detached {
+            command.arg("-d");
+        }
+        let output = command
+            .args(["--json", "--no-open", "--timeout", "1"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("interactive terminal"));
+    }
+}

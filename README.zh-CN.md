@@ -61,12 +61,15 @@ mise use -g github:ivanusong/web-editor-cli
 ### 📝 使用
 
 ```Shell
+wedit .                               # 从当前目录选择文件
 wedit notes.md                        # 编辑一个文件
 wedit notes.md --port 8080 --no-open  # 指定端口，只打印编辑地址，不开启浏览器
 wedit .env --no-open --json           # 输出 JSONL 就绪/保存/结束事件，便于 Agent 或脚本集成
 wedit notes.md -d                     # 后台编辑，就绪后释放 shell
 wedit draft.md --host 127.0.0.1       # 仅限本机访问
 ```
+
+传入任意目录可在终端逐层浏览。输入文字过滤，按 Enter 打开，选 `../` 返回上级，按 Esc 取消。使用 `-d` 时先选文件再转入后台。脚本中请直接指定文件路径。
 
 - **后台启动。** `-d` / `--detach` 在启动就绪后立即释放 shell，启动失败时返回非零退出码。关闭最后一个标签页后后台进程仍会退出。配合 `--json` 只输出一条 `ready`（含后台 PID），需要 `saved`/`done` 事件时使用前台模式。
 - **等待首次连接。** 后台模式默认等待 600 秒，前台默认不限时。用 `--timeout 120` 将等待时间设为 120 秒，`--timeout 0` 取消限制。超时无人连接时自动退出，首次连接后不限制编辑时长。

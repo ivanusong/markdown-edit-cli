@@ -3,12 +3,13 @@ mod assets;
 mod config;
 mod network;
 mod opener;
+mod picker;
 mod relay;
 mod server;
 mod tunnel;
 mod watcher;
 
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -43,7 +44,7 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
 
-    /// UTF-8 text file path to edit
+    /// UTF-8 text file to edit or directory to browse interactively
     #[arg(required_unless_present = "config")]
     file: Option<PathBuf>,
 
@@ -78,6 +79,9 @@ struct Cli {
 
     #[arg(long, hide = true)]
     detach_child: bool,
+
+    #[arg(long, hide = true, requires = "detach_child")]
+    picked_file: Option<PathBuf>,
 }
 
 fn fail_startup(detached: bool, message: &str) -> ! {
@@ -87,11 +91,14 @@ fn fail_startup(detached: bool, message: &str) -> ! {
     std::process::exit(1);
 }
 
-fn launch_detached() -> std::io::Result<()> {
+fn launch_detached(picked: Option<&Path>) -> std::io::Result<()> {
     use std::io::{self, BufRead};
     use std::process::{Command, Stdio};
 
     let mut cmd = Command::new(std::env::current_exe()?);
+    if let Some(path) = picked {
+        cmd.arg("--picked-file").arg(path);
+    }
     cmd.arg("--detach-child")
         .args(std::env::args_os().skip(1))
         .stdin(Stdio::null())
@@ -397,8 +404,27 @@ async fn main() {
         return;
     }
     let detach_child = cli.detach_child;
+    // The child replays the original arguments with stdin disconnected.
+    let picked = if detach_child {
+        cli.picked_file
+    } else if let Some(dir) = cli.file.as_deref().filter(|p| p.is_dir()) {
+        if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+            eprintln!("Directory selection requires an interactive terminal. Specify a file path.");
+            std::process::exit(1);
+        }
+        match picker::pick(dir) {
+            Ok(Some(path)) => Some(path),
+            Ok(None) => return,
+            Err(err) => {
+                eprintln!("Failed to select a file: {err}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
     if cli.detach && !detach_child {
-        if let Err(err) = launch_detached() {
+        if let Err(err) = launch_detached(picked.as_deref()) {
             eprintln!("Failed to start wedit: {err}");
             std::process::exit(1);
         }
@@ -430,7 +456,7 @@ async fn main() {
         }
         path
     } else {
-        cli.file.unwrap()
+        picked.or(cli.file).unwrap()
     };
 
     // When editing the config file itself (`--config`), fall back to defaults if the
