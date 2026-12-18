@@ -1,6 +1,7 @@
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame.css';
 import './styles/theme.css';
+import { shortcutRows } from './shortcuts.ts';
 import { isChinese, text } from './i18n.ts';
 import { chevronsIcon } from './icons.ts';
 
@@ -153,10 +154,17 @@ function buildShell(root: HTMLElement) {
           </div>
         </div>
       </main>
+      <div class="wedit-help" hidden>
+        <button type="button" class="wedit-btn" aria-label="${isChinese ? '键盘快捷键' : 'Keyboard shortcuts'}"
+          aria-describedby="wedit-shortcuts">?</button>
+        <div id="wedit-shortcuts" role="tooltip"><div class="wedit-shortcut-list"></div></div>
+      </div>
     </div>
   `;
 
   return {
+    help: root.querySelector<HTMLElement>('.wedit-help')!,
+    shortcuts: root.querySelector<HTMLElement>('.wedit-shortcut-list')!,
     filenameEl: root.querySelector<HTMLSpanElement>('#wedit-filename')!,
     undoBtn: root.querySelector<HTMLButtonElement>('#wedit-undo-btn')!,
     redoBtn: root.querySelector<HTMLButtonElement>('#wedit-redo-btn')!,
@@ -448,6 +456,7 @@ async function bootstrap(): Promise<void> {
     document.title = `[${text.stopped}] ${initialFile.filename} - wedit`;
     ui.saveBtn.hidden = true;
     ui.autoSaveBtn.hidden = true;
+    ui.help.hidden = true;
     ui.status.hidden = false;
     ui.status.dataset.state = 'disconnected';
     ui.status.innerHTML = DISCONNECTED_ICON + `<span>${text.disconnected}</span>`;
@@ -656,6 +665,11 @@ async function bootstrap(): Promise<void> {
     if (!composing) scheduleAfterEdit();
   };
 
+  const renderShortcuts = (mode: EditorMode) => {
+    ui.shortcuts.innerHTML = shortcutRows(mode, /Mac|iPhone|iPad/.test(navigator.platform));
+    ui.help.hidden = false;
+  };
+
   if (isMarkdown(initialFile.filename)) {
     const { MarkdownEditorController } = await import('./editor.ts');
     const markdown = new MarkdownEditorController({
@@ -683,6 +697,7 @@ async function bootstrap(): Promise<void> {
       ui.modeBtn.setAttribute('aria-label', label);
       ui.modeBtn.innerHTML = SOURCE_ICON + `<span class="wedit-menu-label">${shortLabel}</span>`;
       ui.wrapBtn.hidden = mode !== 'source';
+      renderShortcuts(mode);
     };
     renderModeButton('wysiwyg');
 
@@ -708,6 +723,7 @@ async function bootstrap(): Promise<void> {
     const { mountSourceFile } = await import('./source-file.ts');
     ui.sourceHost.hidden = false;
     ui.wrapBtn.hidden = false;
+    renderShortcuts('source');
     editor = mountSourceFile(
       ui.sourceHost,
       ui.langSlot,

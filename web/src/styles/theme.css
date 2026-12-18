@@ -2410,7 +2410,78 @@ body {
   }
 }
 
+.wedit-help { display: none; }
+
+@media screen and (hover: hover) and (pointer: fine) and (min-width: 721px) {
+  .wedit-help:not([hidden]) {
+    display: block;
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 20;
+  }
+
+  .wedit-help .wedit-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--bg-page);
+    color: var(--text-muted);
+    font-size: 15px;
+  }
+
+  #wedit-shortcuts {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    padding-bottom: 8px;
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity var(--motion-fast), transform var(--motion-fast), visibility var(--motion-fast);
+  }
+
+  .wedit-help:hover #wedit-shortcuts,
+  .wedit-help :focus-visible + #wedit-shortcuts {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+  }
+
+  .wedit-shortcut-list {
+    min-width: 228px;
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+    padding: 10px 14px;
+    background: var(--fm-glass-bg);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    backdrop-filter: blur(28px) saturate(180%);
+    border: 1px solid var(--fm-glass-border);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-menu);
+    color: var(--text-primary);
+    font-size: var(--ui-13);
+    white-space: nowrap;
+  }
+
+  .wedit-shortcut-list > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    line-height: 26px;
+  }
+
+  .wedit-shortcut-list > div:nth-child(3) {
+    border-bottom: 1px solid var(--border-subtle);
+    margin-bottom: 5px;
+    padding-bottom: 5px;
+  }
+
+  .wedit-shortcut-list kbd { font: inherit; color: var(--text-secondary); }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  #wedit-shortcuts,
   .wedit-btn,
   .wedit-dialog-close,
   .wedit-dialog-backdrop,

@@ -21,6 +21,7 @@ import {
 import { Compartment, EditorState, Transaction, type Extension } from '@codemirror/state';
 import {
   EditorView,
+  drawSelection,
   highlightActiveLine,
   highlightActiveLineGutter,
   keymap,
@@ -258,6 +259,8 @@ export class SourceEditorController {
       extensions: [
         EditorView.contentAttributes.of({ 'aria-label': useMarkdown ? text.sourceTitle : text.fileSource }),
         EditorState.phrases.of(isChinese ? chinesePhrases : {}),
+        EditorState.allowMultipleSelections.of(true),
+        drawSelection(),
         lineNumbers(),
         foldGutter(),
         highlightActiveLine(),
