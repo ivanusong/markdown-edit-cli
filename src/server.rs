@@ -68,6 +68,7 @@ pub struct AppState {
     pub watcher: Arc<Mutex<Option<RecommendedWatcher>>>,
     pub active_ws_clients: Arc<AtomicUsize>,
     pub clients_changed: Arc<Notify>,
+    pub first_connection: Arc<Notify>,
     pub shutdown_tx: watch::Sender<bool>,
     pub exit_generation: Arc<AtomicU64>,
     pub exit_pending: Arc<AtomicBool>,
@@ -1073,7 +1074,22 @@ async fn wait_for_shutdown_ack(socket: &mut WebSocket, timeout: Duration) -> Shu
     }
 }
 
+pub async fn wait_for_first_connection(state: AppState, timeout: Duration) {
+    if tokio::time::timeout(timeout, state.first_connection.notified())
+        .await
+        .is_ok()
+    {
+        return;
+    }
+    if let Ok(mut reason) = state.exit_reason.lock() {
+        reason.get_or_insert("timeout");
+    }
+    state.shutdown_tx.send_replace(true);
+}
+
 async fn handle_ws(mut socket: WebSocket, state: AppState) {
+    // notify_one retains the permit even if the timeout task hasn't started yet.
+    state.first_connection.notify_one();
     let mut rx = state.events_tx.subscribe();
     let mut shutdown_rx = state.shutdown_tx.subscribe();
     let count = state.active_ws_clients.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1384,6 +1400,7 @@ pub(crate) mod tests {
             watcher: Arc::new(Mutex::new(None)),
             active_ws_clients: Arc::new(AtomicUsize::new(0)),
             clients_changed: Arc::new(Notify::new()),
+            first_connection: Arc::new(Notify::new()),
             shutdown_tx,
             exit_generation: Arc::new(AtomicU64::new(0)),
             exit_pending: Arc::new(AtomicBool::new(false)),
@@ -2369,6 +2386,15 @@ pub(crate) mod tests {
             .unwrap()
             .unwrap();
         assert!(done);
+    }
+
+    #[tokio::test]
+    async fn first_connection_cancels_startup_timeout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, state) = spawn_test_server(tmp.path().join("note.md")).await;
+        let _ws = connect_ws(addr).await;
+        wait_for_first_connection(state.clone(), Duration::ZERO).await;
+        assert!(!*state.shutdown_tx.borrow());
     }
 
     #[tokio::test]

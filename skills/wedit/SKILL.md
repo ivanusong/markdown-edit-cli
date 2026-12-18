@@ -17,6 +17,8 @@ wedit .env -d --no-open --json
 
 With `-d` / `--detach`, stdout contains just one `ready` event with the server PID. Startup failures return a non-zero exit code.
 
+Detached links expire if no editor connects within 600 seconds. Use `--timeout <SECONDS>` to change the wait or `--timeout 0` to disable it. Foreground sessions wait indefinitely by default. The first editor connection cancels the timer.
+
 - On startup (`ready`):
   ```json
   {"event":"ready","pid":12345,"file":"/abs/path/.env","url":"http://100.64.0.1:4101/#Abcd123_","local_url":"http://127.0.0.1:4101/#Abcd123_","network_url":"http://100.64.0.1:4101/#Abcd123_"}
@@ -38,7 +40,7 @@ wedit .env --no-open --json
   ```json
   {"event":"done","file":"/abs/path/.env","saved":true,"reason":"saved"}
   ```
-  `reason` is `"saved"` (user saved and exited via the top-right close button), `"closed"` (user closed the tab or exited without saving), or `"signal"` (terminated by `SIGINT`/`SIGTERM`, e.g. `kill <pid>` to gracefully stop the session).
+  `reason` is `"saved"` (user saved and exited via the top-right close button), `"closed"` (user closed the tab or exited without saving), `"timeout"` (no editor connected before the deadline), or `"signal"` (terminated by `SIGINT`/`SIGTERM`, e.g. `kill <pid>` to gracefully stop the session).
 
 ## Useful Flags
 

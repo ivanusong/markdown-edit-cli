@@ -59,6 +59,8 @@ wedit draft.md --host 127.0.0.1       # Local access only
 
 With `-d` / `--detach`, `wedit` prints the editing URL and returns control to the shell once the server is listening. Startup failures return a non-zero exit code. Closing the last tab still stops the server. Omit `-d` if you need the `saved` and `done` events.
 
+`--timeout <SECONDS>` limits how long `wedit` waits for the first editor connection. Detached sessions default to 600 seconds. Foreground sessions wait indefinitely. Use `--timeout 0` to disable the limit. Once connected, you can edit for as long as you like.
+
 By default, `wedit` listens on `127.0.0.1` using the first free port from `4101` through `4199`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `wedit --help` for all options.
 
 In SSH and headless Linux sessions outside Rex, click the URL printed in the terminal. Alongside localhost, `wedit` listens on one additional IPv4 address. It tries Tailscale first (`tailscale ip -4`), then the private SSH server address or the private address used by the default route. It skips opening a browser on the server. Passing `--no-open` also binds Tailscale when available (unless `tailscale = "off"` or `--host` is set) so the printed URL can be shared directly.

@@ -53,6 +53,16 @@ struct Cli {
     #[arg(short, long)]
     detach: bool,
 
+    /// Seconds to wait for the first editor connection (default 600 with --detach, unlimited in foreground, 0 disables)
+    #[arg(
+        long,
+        value_name = "SECONDS",
+        hide_default_value = true,
+        default_value_t = 0,
+        default_value_if("detach", "true", "600")
+    )]
+    timeout: u64,
+
     /// Show verbose logs for debugging
     #[arg(short, long)]
     verbose: bool,
@@ -444,6 +454,7 @@ async fn main() {
         watcher: Arc::new(Mutex::new(initial_watcher)),
         active_ws_clients: Arc::new(AtomicUsize::new(0)),
         clients_changed: Arc::new(Notify::new()),
+        first_connection: Arc::new(Notify::new()),
         shutdown_tx,
         exit_generation: Arc::new(AtomicU64::new(0)),
         exit_pending: Arc::new(AtomicBool::new(false)),
@@ -524,6 +535,13 @@ async fn main() {
     #[cfg(unix)]
     let sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .expect("failed to install SIGTERM handler");
+
+    if cli.timeout > 0 {
+        tokio::spawn(server::wait_for_first_connection(
+            state.clone(),
+            Duration::from_secs(cli.timeout),
+        ));
+    }
 
     let file_display = file_path.display().to_string();
     if cli.json {
@@ -715,6 +733,13 @@ mod tests {
 
         let detached = Cli::try_parse_from(["wedit", "notes.md", "-d"]).unwrap();
         assert!(detached.detach);
+        assert_eq!(cli.timeout, 0);
+        assert_eq!(detached.timeout, 600);
+        for seconds in ["0", "30"] {
+            let cli =
+                Cli::try_parse_from(["wedit", "notes.md", "-d", "--timeout", seconds]).unwrap();
+            assert_eq!(cli.timeout.to_string(), seconds);
+        }
 
         // Removed flags should be rejected.
         for removed in [

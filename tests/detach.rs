@@ -60,3 +60,37 @@ async fn detach_reports_bind_failure() {
     assert!(output.stdout.is_empty());
     assert!(!output.stderr.is_empty());
 }
+
+#[tokio::test]
+async fn unopened_session_reports_timeout() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.toml");
+    std::fs::write(&config, "").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_wedit"));
+    command
+        .env("WEDIT_CONFIG", config)
+        .args([
+            "--timeout",
+            "1",
+            "--no-open",
+            "--json",
+            "--host",
+            "127.0.0.1",
+            "-p",
+            "0",
+        ])
+        .arg(dir.path().join("notes.md"))
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(5), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let events: Vec<_> = serde_json::Deserializer::from_slice(&output.stdout)
+        .into_iter::<serde_json::Value>()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(events[0]["event"], "ready");
+    assert_eq!(events[1]["event"], "done");
+    assert_eq!(events[1]["reason"], "timeout");
+}
