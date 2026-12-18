@@ -12,6 +12,37 @@ pub const DEFAULT_RELAY: &str = "https://relay.wedit.app";
 /// Fixed fallback used when `close_grace_ms` is unset and no ping/pong RTT sample exists yet.
 pub const DEFAULT_CLOSE_GRACE_MS: u64 = 500;
 
+/// Commented starter template written when `wedit --config` creates a new config file.
+pub const CONFIG_TEMPLATE: &str = r#"# wedit configuration file
+# Uncomment and edit the options you want to customize.
+# Precedence: CLI flags > this file > built-in defaults.
+
+# Typography & layout
+# font_family = '"Inter", "PingFang SC", sans-serif'
+# font_size = 16
+# line_height = 1.65
+# content_width = 760
+# text_align = "left"          # "left" (default) or "justify"
+# custom_css = "~/.config/wedit/custom.css"
+
+# File & image uploads (empty = same directory as the Markdown file)
+# assets_dir = ""
+
+# Behavior
+# host = "127.0.0.1"           # set explicitly to override automatic remote listening
+# tailscale = "auto"           # "auto" | "off" | "on" ("on" also tries Tailscale on desktop)
+# lan = true                   # false disables the LAN fallback
+# port = 4101                  # omit to auto-pick first available in 4101-4199 (0 for random)
+# open = true                  # false prints the URL without opening a browser
+# rex = "auto"                 # "auto" | "on" | "off"
+# auto_save = "md"             # "off" | "md" (default, both views) | "all"
+# close_grace_ms = 500         # adaptive by default; uncomment for a fixed delay in ms
+
+# Public sharing relay (used with --share)
+# relay = "https://relay.wedit.app"
+# relay_token = ""
+"#;
+
 #[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum TailscaleMode {
@@ -122,6 +153,62 @@ pub fn default_config_path_with(xdg: Option<&OsStr>, home: Option<&OsStr>) -> Op
             .join("wedit")
             .join("config.toml")
     })
+}
+
+pub fn resolve_config_path() -> Result<PathBuf, String> {
+    let env_path = std::env::var_os("WEDIT_CONFIG");
+    resolve_config_path_with(env_path.as_deref(), default_config_path())
+}
+
+pub fn resolve_config_path_with(
+    explicit_env: Option<&OsStr>,
+    default_path: Option<PathBuf>,
+) -> Result<PathBuf, String> {
+    if let Some(p) = explicit_env.filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(p));
+    }
+    default_path.ok_or_else(|| {
+        "cannot determine config path: set WEDIT_CONFIG, XDG_CONFIG_HOME, or HOME".to_string()
+    })
+}
+
+/// Ensures the config file exists at `path`, creating parent directories and writing
+/// `CONFIG_TEMPLATE` atomically when missing. Never overwrites an existing file.
+/// Returns `Ok(true)` if a new template was created, `Ok(false)` if it already existed.
+pub fn ensure_config_file(path: &Path) -> Result<bool, String> {
+    use std::io::Write;
+
+    if path.exists() {
+        return Ok(false);
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|err| {
+            format!(
+                "failed to create config directory {}: {err}",
+                parent.display()
+            )
+        })?;
+    }
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(mut file) => {
+            file.write_all(CONFIG_TEMPLATE.as_bytes()).map_err(|err| {
+                format!(
+                    "failed to write template config file {}: {err}",
+                    path.display()
+                )
+            })?;
+            Ok(true)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(err) => Err(format!(
+            "failed to create config file {}: {err}",
+            path.display()
+        )),
+    }
 }
 
 pub fn load_config() -> Result<FileConfig, String> {
@@ -618,5 +705,60 @@ mod tests {
         std::fs::write(&bad_path, "auto_save = \"sometimes\"\n").unwrap();
         let err = load_config_with_default(Some(&bad_path), None).unwrap_err();
         assert!(err.contains("failed to parse config file"));
+    }
+
+    #[test]
+    fn config_template_is_all_comments_and_uncommented_lines_parse() {
+        let parsed: FileConfig = toml::from_str(CONFIG_TEMPLATE).unwrap();
+        assert_eq!(parsed, FileConfig::default());
+
+        // Uncommenting every `key = value` example in the template must stay valid
+        // against FileConfig and merge_config.
+        let uncommented: String = CONFIG_TEMPLATE
+            .lines()
+            .filter_map(|line| {
+                let rest = line.strip_prefix("# ")?;
+                let (key, _) = rest.split_once(" = ")?;
+                (!key.is_empty() && key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+                    .then_some(rest)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let parsed_all: FileConfig = toml::from_str(&uncommented).unwrap();
+        assert!(merge_config(&CliOverrides::default(), &parsed_all).is_ok());
+    }
+
+    #[test]
+    fn resolve_config_path_prefers_wedit_config_then_default() {
+        assert_eq!(
+            resolve_config_path_with(
+                Some(OsStr::new("/tmp/custom.toml")),
+                Some(PathBuf::from("/home/u/.config/wedit/config.toml")),
+            )
+            .unwrap(),
+            PathBuf::from("/tmp/custom.toml")
+        );
+        assert_eq!(
+            resolve_config_path_with(
+                Some(OsStr::new("")),
+                Some(PathBuf::from("/home/u/.config/wedit/config.toml")),
+            )
+            .unwrap(),
+            PathBuf::from("/home/u/.config/wedit/config.toml")
+        );
+        assert!(resolve_config_path_with(None, None).is_err());
+    }
+
+    #[test]
+    fn ensure_config_file_creates_template_once_and_never_overwrites() {
+        let tmp = TempDir::new("ensure");
+        let cfg_path = tmp.path.join("nested").join("config.toml");
+
+        assert!(ensure_config_file(&cfg_path).unwrap());
+        assert_eq!(std::fs::read_to_string(&cfg_path).unwrap(), CONFIG_TEMPLATE);
+
+        std::fs::write(&cfg_path, "port = 4321\n").unwrap();
+        assert!(!ensure_config_file(&cfg_path).unwrap());
+        assert_eq!(std::fs::read_to_string(&cfg_path).unwrap(), "port = 4321\n");
     }
 }

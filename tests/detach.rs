@@ -172,3 +172,89 @@ async fn relay_config_requires_opt_in_and_failed_share_never_reports_ready() {
     assert!(output.stdout.is_empty());
     assert!(!String::from_utf8_lossy(&output.stderr).contains("private-token"));
 }
+
+fn shutdown_detached(ready: &serde_json::Value) {
+    let (addr, key) = ready["local_url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://")
+        .unwrap()
+        .split_once("/#")
+        .unwrap();
+    let mut socket = TcpStream::connect(addr).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    write!(
+        socket,
+        "POST /api/exit HTTP/1.1\r\nHost: {addr}\r\nx-wedit-key: {key}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut response = String::new();
+    socket.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 204"), "{response}");
+}
+
+#[tokio::test]
+async fn config_flag_creates_template_preserves_existing_and_recovers_broken_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg_path = dir.path().join("nested").join("config.toml");
+
+    // 1. Missing config: creates parent dir + commented template and opens it.
+    let output = tokio::time::timeout(
+        Duration::from_secs(5),
+        Command::new(env!("CARGO_BIN_EXE_wedit"))
+            .env("WEDIT_CONFIG", &cfg_path)
+            .args(["--config", "-d", "--json", "--no-open", "--host", "127.0.0.1", "-p", "0"])
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let ready: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(ready["event"], "ready");
+    assert_eq!(
+        ready["file"].as_str().unwrap(),
+        std::fs::canonicalize(&cfg_path).unwrap().to_string_lossy()
+    );
+    shutdown_detached(&ready);
+
+    let created = std::fs::read_to_string(&cfg_path).unwrap();
+    assert!(created.contains("# wedit configuration file"));
+    assert!(created.lines().all(|l| l.is_empty() || l.starts_with('#')));
+
+    // 2. Existing config: opens without overwriting user content.
+    std::fs::write(&cfg_path, "open = false\n").unwrap();
+    let output = tokio::time::timeout(
+        Duration::from_secs(5),
+        Command::new(env!("CARGO_BIN_EXE_wedit"))
+            .env("WEDIT_CONFIG", &cfg_path)
+            .args(["--config", "-d", "--json", "--no-open", "--host", "127.0.0.1", "-p", "0"])
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let ready: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    shutdown_detached(&ready);
+    assert_eq!(std::fs::read_to_string(&cfg_path).unwrap(), "open = false\n");
+
+    // 3. Broken config: falls back to defaults so the user can still open and fix it.
+    std::fs::write(&cfg_path, "port = [broken\n").unwrap();
+    let output = tokio::time::timeout(
+        Duration::from_secs(5),
+        Command::new(env!("CARGO_BIN_EXE_wedit"))
+            .env("WEDIT_CONFIG", &cfg_path)
+            .args(["--config", "-d", "--json", "--no-open", "--host", "127.0.0.1", "-p", "0"])
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let ready: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    shutdown_detached(&ready);
+    assert_eq!(std::fs::read_to_string(&cfg_path).unwrap(), "port = [broken\n");
+}

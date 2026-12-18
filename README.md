@@ -138,7 +138,7 @@ It deploys `relay-worker/` with Wrangler and creates a random `RELAY_TOKEN`, the
 
 ## Configuration
 
-`wedit` automatically loads `~/.config/wedit/config.toml` (or `$XDG_CONFIG_HOME/wedit/config.toml`) if present. CLI flags override the config file, which overrides the defaults.
+`wedit` automatically loads `~/.config/wedit/config.toml` (or `$XDG_CONFIG_HOME/wedit/config.toml`, overridden by `WEDIT_CONFIG`) if present. Run `wedit --config` to open the config file in `wedit` directly (a commented starter template is created if it does not exist yet). CLI flags override the config file, which overrides the defaults.
 
 In Markdown visual mode, **Appearance** adjusts font size, line height, text width and alignment. Changes override individual config values. **Reset typography** restores the configured layout. Theme, source line wrapping and typography share a browser cookie across ports on the same host. Font family stays in the config file.
 

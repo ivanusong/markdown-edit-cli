@@ -44,8 +44,12 @@ struct Cli {
     command: Option<Command>,
 
     /// UTF-8 text file path to edit
-    #[arg(required = true)]
+    #[arg(required_unless_present = "config")]
     file: Option<PathBuf>,
+
+    /// Edit the wedit configuration file (creates a commented template if missing)
+    #[arg(long, conflicts_with = "file")]
+    config: bool,
 
     #[command(flatten)]
     options: config::CliOverrides,
@@ -408,8 +412,35 @@ async fn main() {
     }
     init_logging(cli.verbose);
 
+    let target_input = if cli.config {
+        let path = match config::resolve_config_path() {
+            Ok(p) => p,
+            Err(err) => {
+                error!(error = %err, "failed to resolve config path");
+                fail_startup(detach_child, &err);
+            }
+        };
+        match config::ensure_config_file(&path) {
+            Ok(true) => info!(path = %path.display(), "created template configuration file"),
+            Ok(false) => {}
+            Err(err) => {
+                error!(path = %path.display(), error = %err, "failed to initialize configuration file");
+                fail_startup(detach_child, &err);
+            }
+        }
+        path
+    } else {
+        cli.file.unwrap()
+    };
+
+    // When editing the config file itself (`--config`), fall back to defaults if the
+    // existing file is broken so the user can still open and fix it in wedit.
     let file_cfg = match config::load_config() {
         Ok(cfg) => cfg,
+        Err(err) if cli.config => {
+            warn!(error = %err, "existing configuration failed to load; falling back to defaults while editing config");
+            config::FileConfig::default()
+        }
         Err(err) => {
             error!(error = %err, "failed to load configuration");
             fail_startup(
@@ -420,13 +451,23 @@ async fn main() {
     };
     let cfg = match config::merge_config(&cli.options, &file_cfg) {
         Ok(resolved) => resolved,
+        Err(err) if cli.config => {
+            warn!(error = %err, "existing configuration is invalid; falling back to defaults while editing config");
+            match config::merge_config(&cli.options, &config::FileConfig::default()) {
+                Ok(resolved) => resolved,
+                Err(default_err) => {
+                    error!(error = %default_err, "invalid configuration");
+                    fail_startup(detach_child, &format!("invalid configuration: {default_err}"));
+                }
+            }
+        }
         Err(err) => {
             error!(error = %err, "invalid configuration");
             fail_startup(detach_child, &format!("invalid configuration: {err}"));
         }
     };
 
-    let (file_path, base_dir, filename) = match resolve_target_file(&cli.file.unwrap()) {
+    let (file_path, base_dir, filename) = match resolve_target_file(&target_input) {
         Ok(res) => res,
         Err(err) => {
             error!(error = %err, "invalid target file path");
@@ -817,6 +858,15 @@ mod tests {
             assert_eq!(cli.timeout.to_string(), seconds);
         }
 
+        // `--config` edits the config file directly and conflicts with a positional file path.
+        let edit_cfg = Cli::try_parse_from(["wedit", "--config", "--no-open", "-d"]).unwrap();
+        assert!(edit_cfg.config);
+        assert!(edit_cfg.file.is_none());
+        assert!(edit_cfg.options.no_open);
+        assert!(edit_cfg.detach);
+        assert!(Cli::try_parse_from(["wedit", "README.md", "--config"]).is_err());
+        assert!(Cli::try_parse_from(["wedit"]).is_err());
+
         // Removed flags should be rejected.
         for removed in [
             "--assets-dir",
@@ -824,7 +874,6 @@ mod tests {
             "--rex",
             "--no-rex",
             "--keep-alive",
-            "--config",
         ] {
             assert!(
                 Cli::try_parse_from(["wedit", "README.md", removed]).is_err(),

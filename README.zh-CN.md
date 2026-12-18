@@ -144,7 +144,7 @@ scripts/deploy-relay.sh
 
 ### ⚙️ 配置文件
 
-默认读取 `~/.config/wedit/config.toml`（或 `$XDG_CONFIG_HOME/wedit/config.toml`），优先级：**CLI 参数 > 配置文件 > 默认值**。
+默认读取 `~/.config/wedit/config.toml`（或 `$XDG_CONFIG_HOME/wedit/config.toml`，可通过 `WEDIT_CONFIG` 覆盖），优先级：**CLI 参数 > 配置文件 > 默认值**。运行 `wedit --config` 可直接用 `wedit` 打开配置文件（若不存在会自动创建一份全注释的样板配置）。
 
 Markdown 可视化模式下，在「外观」中调整字号、行距、正文宽度和对齐方式。修改过的项目优先于配置文件，点击「恢复默认排版」可撤销这些覆盖。主题、源码自动换行和排版偏好保存在浏览器 Cookie 中，同一主机名的不同端口共用。字体仍由配置文件指定。
 
