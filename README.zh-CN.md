@@ -93,7 +93,7 @@ font_size = 16
 line_height = 1.65
 content_width = 760
 text_align = "justify"       # "left"（默认）或 "justify"（两端对齐）
-# theme = "https://example.com/theme.css"  # CSS 主题：远程 URL（用 curl 下载并缓存）或本地 .css 路径
+# theme = "~/.config/wedit/theme.css"  # 本地 CSS 文件
 # custom_css = "~/.config/wedit/custom.css"
 
 # 附件上传目录（空字符串表示文档同级目录，也可设为 "assets" 等相对子目录）

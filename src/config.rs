@@ -73,7 +73,7 @@ pub struct ResolvedConfig {
     pub line_height: Option<f32>,
     pub content_width: Option<u16>,
     pub text_align: Option<String>,
-    pub theme: Option<String>,
+    pub theme: Option<PathBuf>,
     pub custom_css: Option<PathBuf>,
     /// `None` means use adaptive pagehide grace based on measured WebSocket RTT.
     pub close_grace_ms: Option<u64>,
@@ -162,7 +162,7 @@ pub fn normalize_assets_dir(raw: &str) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
-pub(crate) fn expand_tilde(raw: &str) -> PathBuf {
+fn expand_tilde(raw: &str) -> PathBuf {
     if let Some(rest) = raw.strip_prefix("~/") {
         if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
             return PathBuf::from(home).join(rest);
@@ -220,19 +220,12 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         }
     };
 
-    let theme = file
-        .theme
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-
-    let custom_css = file
-        .custom_css
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(expand_tilde);
+    let css_path = |value: &str| {
+        let path = value.trim();
+        (!path.is_empty()).then(|| expand_tilde(path))
+    };
+    let theme = file.theme.as_deref().and_then(css_path);
+    let custom_css = file.custom_css.as_deref().and_then(css_path);
 
     let close_grace_ms = file.close_grace_ms;
 
@@ -390,7 +383,7 @@ mod tests {
             line_height: Some(1.65),
             content_width: Some(760),
             text_align: Some("justify".to_string()),
-            theme: Some("  https://example.com/theme.css  ".to_string()),
+            theme: Some("  theme.css  ".to_string()),
             custom_css: None,
             close_grace_ms: Some(0),
             ..Default::default()
@@ -411,7 +404,7 @@ mod tests {
                 line_height: Some(1.65),
                 content_width: Some(760),
                 text_align: Some("justify".to_string()),
-                theme: Some("https://example.com/theme.css".to_string()),
+                theme: Some(PathBuf::from("theme.css")),
                 custom_css: None,
                 close_grace_ms: Some(0),
             }
@@ -435,7 +428,7 @@ mod tests {
             line_height: None,
             content_width: None,
             text_align: None,
-            theme: Some("https://example.com/theme.css".to_string()),
+            theme: Some("theme.css".to_string()),
             custom_css: None,
             close_grace_ms: Some(250),
             ..Default::default()
@@ -456,7 +449,7 @@ mod tests {
                 line_height: None,
                 content_width: None,
                 text_align: None,
-                theme: Some("https://example.com/theme.css".to_string()),
+                theme: Some(PathBuf::from("theme.css")),
                 custom_css: None,
                 close_grace_ms: Some(250),
             }

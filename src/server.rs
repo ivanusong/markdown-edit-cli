@@ -97,7 +97,7 @@ pub struct AppState {
     pub line_height: Option<f32>,
     pub content_width: Option<u16>,
     pub text_align: Option<String>,
-    pub theme: Option<String>,
+    pub theme: Option<PathBuf>,
     pub custom_css: Option<PathBuf>,
 }
 
@@ -326,26 +326,21 @@ fn css_response(css: String) -> Response {
 }
 
 async fn get_theme_css(State(state): State<AppState>) -> Response {
-    let Some(spec) = state.theme.as_deref() else {
-        return css_response(String::new());
-    };
-    match crate::theme::load_theme_css(spec).await {
-        Ok(css) => css_response(css),
-        Err(err) => {
-            warn!(theme = %spec, error = %err, "failed to load theme");
-            css_response(String::new())
-        }
-    }
+    local_css(state.theme.as_deref()).await
 }
 
 async fn get_custom_css(State(state): State<AppState>) -> Response {
-    let Some(path) = state.custom_css.as_ref() else {
+    local_css(state.custom_css.as_deref()).await
+}
+
+async fn local_css(path: Option<&Path>) -> Response {
+    let Some(path) = path else {
         return css_response(String::new());
     };
     match tokio::fs::read_to_string(path).await {
         Ok(css) => css_response(css),
         Err(err) => {
-            warn!(path = %path.display(), error = %err, "failed to read custom_css");
+            warn!(path = %path.display(), error = %err, "failed to read CSS file");
             css_response(String::new())
         }
     }

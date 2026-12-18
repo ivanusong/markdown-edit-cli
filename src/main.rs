@@ -2,7 +2,6 @@ mod config;
 mod network;
 mod opener;
 mod server;
-mod theme;
 mod watcher;
 
 use std::io::Write;
