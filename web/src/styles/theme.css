@@ -1123,6 +1123,14 @@ body {
   background-color: transparent !important;
 }
 
+.wedit-editor-host .milkdown .milkdown-code-block .cm-scroller {
+  scrollbar-width: none;
+}
+
+.wedit-editor-host .milkdown .milkdown-code-block .cm-scroller::-webkit-scrollbar {
+  display: none;
+}
+
 /* Hide line numbers in WYSIWYG code blocks so code aligns cleanly to the left edge */
 .wedit-editor-host .milkdown .milkdown-code-block .cm-gutters {
   display: none !important;
