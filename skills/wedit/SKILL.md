@@ -19,9 +19,9 @@ It emits JSONL events on `stdout`:
 
 - On startup (`ready`):
   ```json
-  {"event":"ready","pid":12345,"file":"/abs/path/.env","url":"http://100.64.0.1:4101","local_url":"http://127.0.0.1:4101","network_url":"http://100.64.0.1:4101"}
+  {"event":"ready","pid":12345,"file":"/abs/path/.env","url":"http://100.64.0.1:4101/#Abcd123_","local_url":"http://127.0.0.1:4101/#Abcd123_","network_url":"http://100.64.0.1:4101/#Abcd123_"}
   ```
-  Send `url` to the user (it prefers Tailscale/LAN when available, otherwise `local_url`).
+  Send `url` to the user (it prefers Tailscale/LAN when available, otherwise `local_url`). Keep the complete link, including the `#...` suffix.
 
 - On save (`saved`):
   ```json

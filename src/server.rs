@@ -34,19 +34,6 @@ const SHUTDOWN_MESSAGE: &str = r#"{"type":"shutdown"}"#;
 
 static WEB_DIST: Dir<'_> = include_dir!("$OUT_DIR/web_dist_embedded");
 
-pub fn new_session_id() -> String {
-    use std::collections::hash_map::RandomState;
-    use std::hash::{BuildHasher, Hasher};
-    static COUNTER: AtomicUsize = AtomicUsize::new(0);
-    let mut h1 = RandomState::new().build_hasher();
-    h1.write_u32(std::process::id());
-    h1.write_usize(COUNTER.fetch_add(1, Ordering::Relaxed));
-    h1.write_u64(system_time_to_ms(SystemTime::now()));
-    let mut h2 = RandomState::new().build_hasher();
-    h2.write_u64(h1.finish());
-    format!("{:016x}{:016x}", h1.finish(), h2.finish())
-}
-
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsEvent {
@@ -70,6 +57,8 @@ struct PostCursorRequest {
 
 #[derive(Clone)]
 pub struct AppState {
+    pub access: crate::access::Access,
+    pub uploads: Arc<Mutex<std::collections::HashSet<PathBuf>>>,
     pub session_id: String,
     pub file_path: PathBuf,
     pub base_dir: PathBuf,
@@ -182,13 +171,18 @@ pub fn router(state: AppState) -> Router {
             "/api/upload",
             post(upload_asset).layer(DefaultBodyLimit::max(MAX_BODY_BYTES)),
         )
-        .route("/api/assets/{*path}", get(get_asset))
         .route("/api/cursor", post(post_cursor))
         .route("/api/exit", post(post_exit))
-        .route("/api/custom.css", get(get_custom_css))
         .route("/ws", get(ws_handler))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.access.clone(),
+            crate::access::authorize,
+        ))
+        .route("/api/assets/{*path}", get(get_asset))
+        .route("/api/custom.css", get(get_custom_css))
         .route("/", get(serve_index))
         .route("/{*path}", get(serve_static))
+        .layer(axum::middleware::map_response(crate::access::protect))
         .with_state(state)
 }
 
@@ -321,7 +315,13 @@ fn css_response(css: String) -> Response {
         .into_response()
 }
 
-async fn get_custom_css(State(state): State<AppState>) -> Response {
+async fn get_custom_css(
+    State(state): State<AppState>,
+    Query(query): Query<AssetQuery>,
+) -> Response {
+    if query.s.as_deref() != Some(&state.session_id) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     let Some(path) = state.custom_css.as_ref() else {
         return css_response(String::new());
     };
@@ -539,6 +539,17 @@ fn sanitize_upload_filename(
     (format!("image-{now_ms}"), content_type_ext.to_string())
 }
 
+fn is_markdown(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|v| v.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "md" | "markdown" | "mkd" | "mkdn" | "mdown" | "mdwn" | "mdtxt" | "mdtext" | "markdn"
+    )
+}
+
 async fn upload_asset(
     State(state): State<AppState>,
     Query(query): Query<UploadQuery>,
@@ -549,6 +560,9 @@ async fn upload_asset(
         return resp;
     }
 
+    if !is_markdown(&state.file_path) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     let rel_dir = match crate::config::normalize_assets_dir(&state.assets_dir) {
         Ok(dir) => dir,
         Err(err) => {
@@ -619,6 +633,7 @@ async fn upload_asset(
                     error!(path = %candidate_path.display(), error = %err, "failed to flush uploaded asset");
                     return json_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
                 }
+                state.uploads.lock().unwrap().insert(candidate_path);
                 break candidate_name;
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -706,11 +721,9 @@ async fn get_asset(
     headers: HeaderMap,
     AxumPath(rel_path): AxumPath<String>,
 ) -> Response {
-    let cache_control = match query.s.as_deref() {
-        Some(s) if s == state.session_id => "private, max-age=3600",
-        Some(_) => return json_error(StatusCode::GONE, "session mismatch"),
-        None => "no-store",
-    };
+    if query.s.as_deref() != Some(&state.session_id) || !is_markdown(&state.file_path) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
 
     if rel_path.is_empty() || rel_path.contains('\0') {
         return (StatusCode::BAD_REQUEST, "invalid asset path").into_response();
@@ -759,14 +772,33 @@ async fn get_asset(
         return (StatusCode::FORBIDDEN, "path traversal denied").into_response();
     }
 
+    let mime = mime_guess::from_path(&canonical).first_or_octet_stream();
+    let media = matches!(mime.type_().as_str(), "image" | "audio" | "video");
+    if !media && !state.uploads.lock().unwrap().contains(&canonical) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     let file_len = match tokio::fs::metadata(&canonical).await {
         Ok(meta) if meta.is_file() => meta.len(),
         Ok(_) => return (StatusCode::NOT_FOUND, "asset not found").into_response(),
         Err(_) => return (StatusCode::NOT_FOUND, "asset not found").into_response(),
     };
 
-    let mime = mime_guess::from_path(&canonical).first_or_octet_stream();
-
+    let mut asset_headers = HeaderMap::new();
+    asset_headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+            .parse()
+            .unwrap(),
+    );
+    if media {
+        asset_headers.insert(header::CONTENT_TYPE, mime.as_ref().parse().unwrap());
+    } else {
+        asset_headers.insert(
+            header::CONTENT_TYPE,
+            "application/octet-stream".parse().unwrap(),
+        );
+        asset_headers.insert(header::CONTENT_DISPOSITION, "attachment".parse().unwrap());
+    }
     if let Some(range_val) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
         let Some((start, end)) = parse_byte_range(range_val, file_len) else {
             return (
@@ -799,9 +831,8 @@ async fn get_asset(
 
         return (
             StatusCode::PARTIAL_CONTENT,
+            asset_headers,
             [
-                (header::CONTENT_TYPE, mime.as_ref().to_string()),
-                (header::CACHE_CONTROL, cache_control.to_string()),
                 (header::ACCEPT_RANGES, "bytes".to_string()),
                 (
                     header::CONTENT_RANGE,
@@ -824,11 +855,8 @@ async fn get_asset(
 
     (
         StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, mime.as_ref().to_string()),
-            (header::CACHE_CONTROL, cache_control.to_string()),
-            (header::ACCEPT_RANGES, "bytes".to_string()),
-        ],
+        asset_headers,
+        [(header::ACCEPT_RANGES, "bytes")],
         bytes,
     )
         .into_response()
@@ -839,6 +867,7 @@ async fn ws_handler(
     Query(query): Query<WsQuery>,
     State(state): State<AppState>,
 ) -> Response {
+    let ws = ws.protocols(["wedit"]);
     let mismatched = query
         .session
         .as_deref()
@@ -1333,6 +1362,8 @@ pub(crate) mod tests {
         let (events_tx, _) = broadcast::channel(16);
         let (shutdown_tx, _) = watch::channel(false);
         let state = AppState {
+            uploads: Default::default(),
+            access: crate::access::Access::new("test-key".into()),
             session_id: "test-session".to_string(),
             file_path,
             base_dir,
@@ -1367,7 +1398,12 @@ pub(crate) mod tests {
         let addr = listener.local_addr().unwrap();
         let app = router(state.clone());
         tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await
+            .unwrap();
         });
         (addr, state)
     }
@@ -1404,11 +1440,11 @@ pub(crate) mod tests {
     ) -> (u16, String, Vec<u8>) {
         let req = match body {
             Some(b) => format!(
-                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Session: test-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nX-Wedit-Session: test-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
                 b.len()
             ),
             None => format!(
-                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nConnection: close\r\n\r\n"
             ),
         };
         http_raw(addr, req.as_bytes()).await
@@ -1424,7 +1460,7 @@ pub(crate) mod tests {
             .map(|ct| format!("Content-Type: {ct}\r\n"))
             .unwrap_or_default();
         let head = format!(
-            "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Session: test-session\r\n{ct_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nX-Wedit-Session: test-session\r\n{ct_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         );
         let mut req = head.into_bytes();
@@ -1566,13 +1602,34 @@ pub(crate) mod tests {
         let md_file = docs_dir.join("README.md");
         let (addr, _) = spawn_test_server(md_file).await;
 
-        let (status, headers, body) =
-            http_request(addr, "GET", "/api/assets/images/pic.svg", None).await;
+        std::fs::write(docs_dir.join(".env"), "private").unwrap();
+        for target in [
+            "/api/assets/images/pic.svg",
+            "/api/assets/.env?s=test-session",
+            "/api/custom.css",
+        ] {
+            assert_eq!(http_request(addr, "GET", target, None).await.0, 403);
+        }
+        assert_eq!(
+            http_request(addr, "GET", "/api/custom.css?s=test-session", None)
+                .await
+                .0,
+            200
+        );
+        let (status, _, _) = http_upload(
+            addr,
+            "/api/upload?filename=note.html",
+            Some("text/html"),
+            b"example",
+        )
+        .await;
         assert_eq!(status, 200);
-        let lower_headers = headers.to_ascii_lowercase();
-        assert!(lower_headers.contains("image/svg+xml"));
-        assert!(lower_headers.contains("cache-control: no-store"));
-        assert_eq!(body, b"<svg></svg>");
+        let (status, headers, _) =
+            http_request(addr, "GET", "/api/assets/note.html?s=test-session", None).await;
+        assert_eq!(status, 200);
+        assert!(headers
+            .to_lowercase()
+            .contains("content-disposition: attachment"));
 
         let (status, headers, body) = http_request(
             addr,
@@ -1584,7 +1641,11 @@ pub(crate) mod tests {
         assert_eq!(status, 200);
         assert!(headers
             .to_ascii_lowercase()
-            .contains("cache-control: private, max-age=3600"));
+            .contains("cache-control: no-store"));
+        assert!(headers
+            .to_lowercase()
+            .contains("content-security-policy: sandbox"));
+        assert!(headers.to_lowercase().contains("image/svg+xml"));
         assert_eq!(body, b"<svg></svg>");
 
         let (status, _, _) = http_request(
@@ -1594,17 +1655,30 @@ pub(crate) mod tests {
             None,
         )
         .await;
-        assert_eq!(status, 410);
-
-        let (status, _, _) = http_request(addr, "GET", "/api/assets/../secret.txt", None).await;
         assert_eq!(status, 403);
 
-        let (status, _, _) = http_request(addr, "GET", "/api/assets/%2e%2e/secret.txt", None).await;
+        let (status, _, _) = http_request(
+            addr,
+            "GET",
+            "/api/assets/../secret.txt?s=test-session",
+            None,
+        )
+        .await;
+        assert_eq!(status, 403);
+
+        let (status, _, _) = http_request(
+            addr,
+            "GET",
+            "/api/assets/%2e%2e/secret.txt?s=test-session",
+            None,
+        )
+        .await;
         assert_eq!(status, 403);
 
         #[cfg(unix)]
         {
-            let (status, _, _) = http_request(addr, "GET", "/api/assets/escape.txt", None).await;
+            let (status, _, _) =
+                http_request(addr, "GET", "/api/assets/escape.txt?s=test-session", None).await;
             assert_eq!(status, 403);
         }
     }
@@ -1737,8 +1811,13 @@ pub(crate) mod tests {
             b"webp-bytes"
         );
 
-        let (get_status, _, get_body) =
-            http_request(addr, "GET", "/api/assets/assets/images/diagram.webp", None).await;
+        let (get_status, _, get_body) = http_request(
+            addr,
+            "GET",
+            "/api/assets/assets/images/diagram.webp?s=test-session",
+            None,
+        )
+        .await;
         assert_eq!(get_status, 200);
         assert_eq!(get_body, b"webp-bytes");
     }
@@ -1867,7 +1946,7 @@ pub(crate) mod tests {
         assert!(String::from_utf8_lossy(&plain_body).contains("<!doctype html>"));
 
         // Request with Accept-Encoding: gzip gets gzipped bytes that decode identically
-        let req = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip, br\r\nConnection: close\r\n\r\n";
+        let req = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nAccept-Encoding: gzip, br\r\nConnection: close\r\n\r\n";
         let (status, gz_headers, gz_body) = http_raw(addr, req.as_bytes()).await;
         assert_eq!(status, 200);
         let lower_gz = gz_headers.to_ascii_lowercase();
@@ -1888,7 +1967,7 @@ pub(crate) mod tests {
         let end = rest.find('"').expect("asset url closing quote");
         let asset_url = &rest[..end];
         let asset_req = format!(
-            "GET {asset_url} HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n"
+            "GET {asset_url} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n"
         );
         let (status, asset_headers, _) = http_raw(addr, asset_req.as_bytes()).await;
         assert_eq!(status, 200);
@@ -1935,15 +2014,15 @@ pub(crate) mod tests {
             disconnect_grace_ms(Some(500), false, false, &rtt),
             UNEXPECTED_DISCONNECT_GRACE_MS
         );
-        assert_eq!(disconnect_grace_ms(Some(20_000), false, false, &rtt), 20_000);
+        assert_eq!(
+            disconnect_grace_ms(Some(20_000), false, false, &rtt),
+            20_000
+        );
         assert_eq!(disconnect_grace_ms(Some(0), true, false, &rtt), 0);
         assert_eq!(disconnect_grace_ms(Some(0), true, true, &rtt), 0);
         assert_eq!(disconnect_grace_ms(Some(0), false, false, &rtt), 0);
         assert_eq!(disconnect_grace_ms(None, true, false, &rtt), 600);
-        assert_eq!(
-            disconnect_grace_ms(None, true, true, &rtt),
-            RELOAD_GRACE_MS
-        );
+        assert_eq!(disconnect_grace_ms(None, true, true, &rtt), RELOAD_GRACE_MS);
         let no_samples = RttStats::default();
         assert_eq!(
             disconnect_grace_ms(None, true, false, &no_samples),
@@ -1962,11 +2041,21 @@ pub(crate) mod tests {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::{client_async, tungstenite::Message as Frame, WebSocketStream};
 
+    fn ws_request(addr: std::net::SocketAddr) -> axum::http::Request<()> {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let mut req = format!("ws://{addr}/ws").into_client_request().unwrap();
+        req.headers_mut()
+            .insert(header::ORIGIN, format!("http://{addr}").parse().unwrap());
+        req.headers_mut().insert(
+            header::SEC_WEBSOCKET_PROTOCOL,
+            "wedit, key.test-key".parse().unwrap(),
+        );
+        req
+    }
+
     async fn connect_ws(addr: std::net::SocketAddr) -> WebSocketStream<TcpStream> {
         let stream = TcpStream::connect(addr).await.unwrap();
-        let (mut ws, _) = client_async(format!("ws://{addr}/ws"), stream)
-            .await
-            .unwrap();
+        let (mut ws, _) = client_async(ws_request(addr), stream).await.unwrap();
         let initial = next_frame(&mut ws).await.into_text().unwrap();
         let msg: serde_json::Value = serde_json::from_str(&initial).unwrap();
         assert_eq!(msg["type"], "file_changed");
@@ -2082,6 +2171,66 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn access_is_required_before_reading_or_upgrading() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (addr, state) = spawn_test_server(tmp.path().join(".env")).await;
+        for route in [
+            "GET /api/file",
+            "PUT /api/file",
+            "POST /api/upload",
+            "POST /api/exit",
+            "POST /api/cursor",
+        ] {
+            let req = format!("{route} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+            assert_eq!(http_raw(addr, req.as_bytes()).await.0, 403);
+        }
+        for (name, value) in [
+            (header::ORIGIN, "https://other.example"),
+            (header::SEC_WEBSOCKET_PROTOCOL, "wedit, key.wrongkey"),
+        ] {
+            let mut req = ws_request(addr);
+            req.headers_mut().insert(name, value.parse().unwrap());
+            let error = client_async(req, TcpStream::connect(addr).await.unwrap())
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(error, tokio_tungstenite::tungstenite::Error::Http(res) if res.status() == 403)
+            );
+        }
+        assert_eq!(state.active_ws_clients.load(Ordering::SeqCst), 0);
+        std::fs::write(tmp.path().join("a.png"), b"x").unwrap();
+        assert_eq!(
+            http_request(addr, "GET", "/api/assets/a.png?s=test-session", None)
+                .await
+                .0,
+            403
+        );
+        assert_eq!(
+            http_upload(addr, "/api/upload?filename=a.png", None, b"x")
+                .await
+                .0,
+            403
+        );
+        let (status, headers, _) = http_request(addr, "GET", "/api/file", None).await;
+        assert_eq!(status, 200);
+        let headers = headers.to_lowercase();
+        for field in [
+            "cache-control: no-store",
+            "referrer-policy: no-referrer",
+            "frame-ancestors 'none'",
+            "nosniff",
+        ] {
+            assert!(headers.contains(field));
+        }
+        // The rejected socket already consumed one of the ten attempts.
+        for _ in 0..9 {
+            let req = format!("GET /api/file HTTP/1.1\r\nHost: {addr}\r\nX-Wedit-Key: wrongkey\r\nConnection: close\r\n\r\n");
+            assert_eq!(http_raw(addr, req.as_bytes()).await.0, 403);
+        }
+        assert_eq!(http_request(addr, "GET", "/api/file", None).await.0, 429);
+    }
+
+    #[tokio::test]
     async fn session_id_prevents_cross_instance_writes_and_reads() {
         let tmp = tempfile::tempdir().unwrap();
         let file_b = tmp.path().join("b.md");
@@ -2093,7 +2242,7 @@ pub(crate) mod tests {
         assert_eq!(parsed["session_id"], "test-session");
 
         // Stale session header on GET /api/file returns 410 Gone
-        let stale_get = "GET /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Session: old-session\r\nConnection: close\r\n\r\n";
+        let stale_get = "GET /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nX-Wedit-Session: old-session\r\nConnection: close\r\n\r\n";
         let (status, _, _) = http_raw(addr, stale_get.as_bytes()).await;
         assert_eq!(status, 410);
 
@@ -2101,7 +2250,7 @@ pub(crate) mod tests {
         let payload =
             serde_json::json!({ "base_version": "missing", "content": "from a.md" }).to_string();
         let stale_put = format!(
-            "PUT /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Session: old-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            "PUT /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nX-Wedit-Session: old-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
             payload.len()
         );
         let (status, _, _) = http_raw(addr, stale_put.as_bytes()).await;
@@ -2109,7 +2258,7 @@ pub(crate) mod tests {
         assert!(!file_b.exists());
 
         let missing_put = format!(
-            "PUT /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            "PUT /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
             payload.len()
         );
         let (status, _, _) = http_raw(addr, missing_put.as_bytes()).await;
@@ -2117,7 +2266,7 @@ pub(crate) mod tests {
         assert!(!file_b.exists());
 
         // Stale session header on POST /api/upload returns 410 Gone
-        let stale_upload = "POST /api/upload?filename=a.png HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Session: old-session\r\nContent-Type: image/png\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx";
+        let stale_upload = "POST /api/upload?filename=a.png HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nX-Wedit-Session: old-session\r\nContent-Type: image/png\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx";
         let (status, _, _) = http_raw(addr, stale_upload.as_bytes()).await;
         assert_eq!(status, 410);
     }
@@ -2232,10 +2381,10 @@ pub(crate) mod tests {
 
         let mut ws = connect_ws(addr).await;
         let prefetch_req =
-            "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Purpose: prefetch\r\nConnection: close\r\n\r\n";
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nSec-Purpose: prefetch\r\nConnection: close\r\n\r\n";
         let (status, _, _) = http_raw(addr, prefetch_req.as_bytes()).await;
         assert_eq!(status, 200);
-        let head_req = "HEAD / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        let head_req = "HEAD / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nConnection: close\r\n\r\n";
         let (status, _, _) = http_raw(addr, head_req.as_bytes()).await;
         assert_eq!(status, 200);
 
@@ -2260,9 +2409,7 @@ pub(crate) mod tests {
         state.shutdown_tx.send_replace(true);
 
         let stream = TcpStream::connect(addr).await.unwrap();
-        let (mut ws, _) = client_async(format!("ws://{addr}/ws"), stream)
-            .await
-            .unwrap();
+        let (mut ws, _) = client_async(ws_request(addr), stream).await.unwrap();
         let next = tokio::time::timeout(Duration::from_secs(1), ws.next())
             .await
             .unwrap();
@@ -2280,7 +2427,7 @@ pub(crate) mod tests {
         // Missing session header must be rejected.
         let body = r#"{"reason":"saved"}"#;
         let missing_session_raw = format!(
-            "POST /api/exit HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            "POST /api/exit HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
             body.len(),
             body
         );
@@ -2290,7 +2437,7 @@ pub(crate) mod tests {
 
         // Valid session triggers graceful shutdown with the requested reason.
         let raw = format!(
-            "POST /api/exit HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Wedit-Session: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            "POST /api/exit HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nContent-Type: application/json\r\nX-Wedit-Session: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
             state.session_id,
             body.len(),
             body

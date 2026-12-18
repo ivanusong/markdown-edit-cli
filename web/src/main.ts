@@ -7,8 +7,10 @@ import { isChinese, text } from './i18n.ts';
 import { chevronsIcon } from './icons.ts';
 
 import {
+  AccessKeyError,
   SessionMismatchError,
   abortFileSocket,
+  customCssUrl,
   connectFileSocket,
   exitSession,
   fetchFile,
@@ -321,6 +323,11 @@ async function bootstrap(): Promise<void> {
     initialFile = await fetchFile();
   } catch (err) {
     abortFileSocket();
+    if (err instanceof AccessKeyError) {
+      ui.loadingEl.setAttribute('role', 'alert');
+      ui.loadingEl.textContent = err.message;
+      return;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     ui.loadingEl.textContent = `${text.loadFailed}${msg}`;
     return;
@@ -335,7 +342,7 @@ async function bootstrap(): Promise<void> {
   if (initialFile.config?.has_custom_css) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = 'api/custom.css';
+    link.href = customCssUrl();
     document.head.appendChild(link);
   }
 

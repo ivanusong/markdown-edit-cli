@@ -1,3 +1,4 @@
+mod access;
 mod config;
 mod network;
 mod opener;
@@ -356,7 +357,9 @@ async fn main() {
 
     let (shutdown_tx, _) = watch::channel(false);
     let state = AppState {
-        session_id: server::new_session_id(),
+        uploads: Default::default(),
+        access: access::Access::new(access::token::<6>()),
+        session_id: access::token::<16>(),
         file_path: file_path.clone(),
         base_dir,
         filename: filename.clone(),
@@ -402,7 +405,8 @@ async fn main() {
         }
     };
     let actual_port = local_addr.port();
-    let url = format_browser_url(&cfg.host, actual_port);
+    let key = &state.access.key;
+    let url = format!("{}/#{key}", format_browser_url(&cfg.host, actual_port));
 
     let use_rex = cfg.open && resolve_rex_mode(cfg.rex);
 
@@ -430,10 +434,10 @@ async fn main() {
 
     let network_info = extra.as_ref().map(|(label, socket)| {
         let addr = socket.local_addr().expect("bound network listener");
-        (*label, format!("http://{addr}"))
+        (*label, format!("http://{addr}/#{key}"))
     });
-    if let Some((label, network_url)) = &network_info {
-        info!(%label, url = %network_url, "network listener ready");
+    if let Some((label, _)) = &network_info {
+        info!(%label, "network listener ready");
     }
 
     // Install SIGTERM handler before emitting the ready line so immediate signals after ready
@@ -457,6 +461,9 @@ async fn main() {
         println!("{filename}  →  {url}");
         if let Some((label, network_url)) = &network_info {
             println!("{label}  →  {network_url}");
+            if *label == "Network" {
+                eprintln!("LAN HTTP is unencrypted. Use SSH or Tailscale for private files.");
+            }
         }
         let _ = std::io::stdout().flush();
     }
@@ -467,7 +474,6 @@ async fn main() {
     };
 
     info!(
-        url = %url,
         bind = %local_addr,
         file = %file_display,
         "server started"
@@ -482,11 +488,14 @@ async fn main() {
     let network_app = app.clone();
     let network_server = async move {
         if let Some((_, socket)) = extra {
-            axum::serve(socket, network_app)
-                .with_graceful_shutdown(async move {
-                    let _ = shutdown.wait_for(|stopped| *stopped).await;
-                })
-                .await?;
+            axum::serve(
+                socket,
+                network_app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .with_graceful_shutdown(async move {
+                let _ = shutdown.wait_for(|stopped| *stopped).await;
+            })
+            .await?;
         }
         Ok::<_, std::io::Error>(())
     };
@@ -494,7 +503,11 @@ async fn main() {
     let shutdown_fut = shutdown_signal(state, opened_rex_port, shutdown_reason.clone(), sigterm);
     #[cfg(not(unix))]
     let shutdown_fut = shutdown_signal(state, opened_rex_port, shutdown_reason.clone());
-    let local_server = axum::serve(listener, app).with_graceful_shutdown(shutdown_fut);
+    let local_server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_fut);
     if let Err(err) = tokio::try_join!(
         std::future::IntoFuture::into_future(local_server),
         network_server
@@ -566,7 +579,12 @@ mod tests {
         let task = {
             let sigterm =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
-            tokio::spawn(shutdown_signal(state.clone(), None, reason.clone(), sigterm))
+            tokio::spawn(shutdown_signal(
+                state.clone(),
+                None,
+                reason.clone(),
+                sigterm,
+            ))
         };
         #[cfg(not(unix))]
         let task = tokio::spawn(shutdown_signal(state.clone(), None, reason.clone()));
@@ -607,7 +625,14 @@ mod tests {
         assert!(cli.verbose);
 
         // Removed flags should be rejected.
-        for removed in ["--assets-dir", "--theme", "--rex", "--no-rex", "--keep-alive", "--config"] {
+        for removed in [
+            "--assets-dir",
+            "--theme",
+            "--rex",
+            "--no-rex",
+            "--keep-alive",
+            "--config",
+        ] {
             assert!(
                 Cli::try_parse_from(["wedit", "README.md", removed]).is_err(),
                 "expected removed flag {removed} to be rejected"

@@ -57,7 +57,7 @@ fn is_executable_file(path: &Path) -> bool {
 /// Opens `url` in the browser (via `rex open` or the OS default opener).
 /// Returns `Some(port)` if opened via Rex so the caller can clean up forwards on exit.
 pub fn open_browser(url: &str, port: u16, use_rex: bool) -> Option<u16> {
-    info!(url, port, use_rex, "opening browser");
+    info!(port, use_rex, "opening browser");
 
     let (program, args): (&str, Vec<String>) = if use_rex {
         ("rex", vec!["open".to_string(), url.to_string()])
@@ -88,7 +88,7 @@ pub fn open_browser(url: &str, port: u16, use_rex: bool) -> Option<u16> {
         .args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
     {
         Ok(child) => child,
@@ -104,12 +104,10 @@ pub fn open_browser(url: &str, port: u16, use_rex: bool) -> Option<u16> {
     tokio::spawn(async move {
         match child.wait_with_output().await {
             Ok(out) if !out.status.success() => {
-                let stderr = String::from_utf8_lossy(&out.stderr);
                 eprintln!("Could not open the browser. Open {url} manually.");
                 debug!(
                     program = %program_name,
                     exit_code = ?out.status.code(),
-                    stderr = %stderr.trim(),
                     "browser opener exited with non-zero status"
                 );
             }

@@ -1,7 +1,19 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { abortFileSocket, connectFileSocket, resolveAssetUrl, setSessionId } from '../src/api.ts';
+import {
+  AccessKeyError,
+  abortFileSocket,
+  connectFileSocket,
+  customCssUrl,
+  exitSession,
+  fetchFile,
+  resolveAssetUrl,
+  saveFile,
+  setSessionId,
+  uploadFile,
+} from '../src/api.ts';
+import { text } from '../src/i18n.ts';
 
-const original = { window: globalThis.window, WebSocket: globalThis.WebSocket };
+const original = { window: globalThis.window, WebSocket: globalThis.WebSocket, fetch: globalThis.fetch };
 const html = await Bun.file(new URL('../index.html', import.meta.url)).text();
 const preload = new Function('fetch', html.split('<script>')[1].split('</script>')[0]);
 let actions: string[];
@@ -13,8 +25,10 @@ class Socket extends EventTarget {
   readyState = 1;
   onmessage?: (event: MessageEvent) => void;
   onclose?: (event: CloseEvent) => void;
-  constructor(public url: string) {
+  protocols?: string[];
+  constructor(public url: string, protocols?: string | string[]) {
     super();
+    this.protocols = typeof protocols === 'string' ? [protocols] : protocols;
     sockets.push(this);
   }
   receive(msg: object) {
@@ -34,7 +48,7 @@ beforeEach(() => {
   Object.assign(globalThis, {
     WebSocket: Socket,
     window: Object.assign(new EventTarget(), {
-      location: new URL('http://localhost:4101/'),
+      location: new URL('http://localhost:4101/#abcdefgh'),
       setTimeout(cb: () => void) { reconnect = cb; },
       clearTimeout() { reconnect = undefined; },
       close() { actions.push('window.close'); },
@@ -65,6 +79,7 @@ test('reuses early connection and only replays latest updates', () => {
   ws.receive({ type: 'file_changed', version: 'v2' });
   attach();
   expect(sockets).toHaveLength(1);
+  expect(sockets[0].protocols).toEqual(['wedit', 'key.abcdefgh']);
   expect(actions).toEqual(['v2', '3']);
   window.dispatchEvent(new Event('pagehide'));
   expect(actions.at(-1)).toBe('pagehide-dirty');
@@ -95,6 +110,7 @@ test('reconnects with session after early network failure', () => {
   attach();
   reconnect?.();
   expect(sockets[1].url).toBe('ws://localhost:4101/ws?session=current');
+  expect(sockets[1].protocols).toEqual(['wedit', 'key.abcdefgh']);
 });
 
 test('rejects an early socket from a different session', () => {
@@ -113,7 +129,7 @@ test('resolves API, asset and WebSocket URLs relative to a reverse-proxy subpath
   sockets = [];
   const fetched: string[] = [];
   Object.assign(window, {
-    location: new URL('https://edit.example.com/s/abc123/'),
+    location: new URL('https://edit.example.com/s/abc123/#zyxwvuts'),
   });
   preload((url: string) => {
     fetched.push(url);
@@ -122,6 +138,7 @@ test('resolves API, asset and WebSocket URLs relative to a reverse-proxy subpath
 
   expect(fetched).toEqual(['api/file']);
   expect(sockets[0].url).toBe('wss://edit.example.com/s/abc123/ws');
+  expect(sockets[0].protocols).toEqual(['wedit', 'key.zyxwvuts']);
 
   sockets[0].onclose?.({ code: 1006 } as CloseEvent);
   attach();
@@ -132,4 +149,90 @@ test('resolves API, asset and WebSocket URLs relative to a reverse-proxy subpath
   expect(resolveAssetUrl('img/demo.png#top')).toBe('api/assets/img/demo.png?s=current#top');
   expect(resolveAssetUrl('https://cdn.example.com/a.png')).toBe('https://cdn.example.com/a.png');
   expect(resolveAssetUrl('/abs/a.png')).toBe('/abs/a.png');
+});
+
+test('prefetches with the startup key header, keeps the fragment, and captures the key', () => {
+  sockets = [];
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  window.location.hash = '#Ab12_-9Z';
+  preload((url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    return Promise.resolve(null);
+  });
+  expect(calls).toHaveLength(1);
+  expect(calls[0].url).toBe('api/file');
+  expect(new Headers(calls[0].init?.headers).get('X-Wedit-Key')).toBe('Ab12_-9Z');
+  expect(window.location.hash).toBe('#Ab12_-9Z');
+  expect(sockets[0].protocols).toEqual(['wedit', 'key.Ab12_-9Z']);
+
+  window.location.hash = '#changed1';
+  sockets[0].onclose?.({ code: 1006 } as CloseEvent);
+  attach();
+  reconnect?.();
+  expect(sockets[1].protocols).toEqual(['wedit', 'key.Ab12_-9Z']);
+});
+
+test('shows safe no-request state when the launch key is missing or malformed', async () => {
+  sockets = [];
+  const calls: string[] = [];
+  window.location.hash = '';
+  preload((url: string) => {
+    calls.push(url);
+    return Promise.resolve(null);
+  });
+  expect(calls).toEqual([]);
+  expect(sockets).toEqual([]);
+  expect(window.weditAccessKey).toBeNull();
+  delete window.weditInitialFile;
+  await expect(fetchFile()).rejects.toBeInstanceOf(AccessKeyError);
+  await expect(fetchFile()).rejects.toThrow(text.missingAccessKey);
+});
+
+test('rejects a server access-key failure with a friendly error', async () => {
+  delete window.weditInitialFile;
+  Object.assign(globalThis, {
+    fetch: async () => new Response('{}', { status: 403 }),
+  });
+  await expect(fetchFile()).rejects.toBeInstanceOf(AccessKeyError);
+  await expect(fetchFile()).rejects.toThrow(text.invalidAccessKey);
+});
+
+test('sends X-Wedit-Key on every API fetch and adds session only to local asset/navigation URLs', async () => {
+  setSessionId('current');
+  delete window.weditInitialFile;
+  const requests: Array<{ url: string; init?: RequestInit }> = [];
+  Object.assign(globalThis, {
+    fetch: async (url: string, init?: RequestInit) => {
+      requests.push({ url, init });
+      if (url === 'api/exit') return new Response(null, { status: 204 });
+      if (url.startsWith('api/upload')) {
+        return new Response(JSON.stringify({ url: 'a.png', filename: 'a.png', bytes: 1 }), { status: 200 });
+      }
+      if (init?.method === 'PUT') {
+        return new Response(JSON.stringify({ version: 'v2', ok: true, mtime_ms: 1, bytes: 1 }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        version: 'v1', path: '/a.md', filename: 'a.md', content: '', mtime_ms: 0, session_id: 'current',
+      }), { status: 200 });
+    },
+  });
+
+  await fetchFile();
+  await saveFile('x', 'v1');
+  await exitSession();
+  await uploadFile(new File(['x'], 'a.png', { type: 'image/png' }));
+
+  expect(requests.map(r => r.url)).toEqual([
+    'api/file',
+    'api/file',
+    'api/exit',
+    'api/upload?filename=a.png',
+  ]);
+  for (const request of requests) {
+    expect(new Headers(request.init?.headers).get('X-Wedit-Key')).toBe('abcdefgh');
+    expect(request.url).not.toContain('abcdefgh');
+  }
+  expect(customCssUrl()).toBe('api/custom.css?s=current');
+  expect(resolveAssetUrl('https://cdn.example.com/a.png')).toBe('https://cdn.example.com/a.png');
+  expect(resolveAssetUrl('api/assets/a.png')).not.toContain('abcdefgh');
 });

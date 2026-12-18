@@ -1243,9 +1243,11 @@ name = "web-editor-cli"
 version = "0.0.0-dev"
 dependencies = [
  "axum",
+ "base64",
  "clap",
  "flate2",
  "futures-util",
+ "getrandom",
  "include_dir",
  "mime_guess",
  "notify",

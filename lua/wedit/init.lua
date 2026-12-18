@@ -15,6 +15,7 @@ local config = {
 ---@field file string
 ---@field host? string
 ---@field port? integer
+---@field key? string
 ---@field stopping boolean
 ---@field stderr string[]
 ---@field fs_event any
@@ -52,7 +53,7 @@ local function cleanup_session(bufnr)
   close_handle(session.fs_event)
 end
 
-local function post_cursor(host, port, line, total_lines, text)
+local function post_cursor(host, port, key, line, total_lines, text)
   local tcp = uv.new_tcp()
   if not tcp then
     return
@@ -62,15 +63,19 @@ local function post_cursor(host, port, line, total_lines, text)
     total_lines = total_lines,
     text = text,
   })
-  local req = table.concat({
+  local headers = {
     "POST /api/cursor HTTP/1.1",
     ("Host: %s:%d"):format(host, port),
-    "Content-Type: application/json",
-    ("Content-Length: %d"):format(#body),
-    "Connection: close",
-    "",
-    body,
-  }, "\r\n")
+  }
+  if key then
+    table.insert(headers, "X-Wedit-Key: " .. key)
+  end
+  table.insert(headers, "Content-Type: application/json")
+  table.insert(headers, ("Content-Length: %d"):format(#body))
+  table.insert(headers, "Connection: close")
+  table.insert(headers, "")
+  table.insert(headers, body)
+  local req = table.concat(headers, "\r\n")
 
   local addr = host == "localhost" and "127.0.0.1" or host
   tcp:connect(addr, port, function(err)
@@ -118,7 +123,7 @@ local function schedule_cursor_sync(bufnr)
       cur.last_line = line
       local total_lines = vim.api.nvim_buf_line_count(bufnr)
       local text = vim.api.nvim_buf_get_lines(bufnr, line - 1, line, false)[1] or ""
-      post_cursor(cur.host, cur.port, line, total_lines, text)
+      post_cursor(cur.host, cur.port, cur.key, line, total_lines, text)
     end)
   )
 end
@@ -231,6 +236,7 @@ function M.open(file)
     file = target,
     host = nil,
     port = nil,
+    key = nil,
     stopping = false,
     stderr = {},
     fs_event = nil,
@@ -247,10 +253,14 @@ function M.open(file)
         return
       end
       for _, line in ipairs(data) do
-        local host, port = line:match("http://([^:/%s]+):(%d+)")
+        local host, port, key = line:match("http://([^:/%s]+):(%d+)/?#([A-Za-z0-9_-]+)")
+        if not host then
+          host, port = line:match("http://([^:/%s]+):(%d+)")
+        end
         if host and port then
           session.host = host
           session.port = tonumber(port)
+          session.key = key and #key == 8 and key or nil
           schedule_cursor_sync(bufnr)
           break
         end

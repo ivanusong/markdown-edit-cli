@@ -11,14 +11,23 @@
     <title>wedit</title>
     <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png" />
     <script>
-      // Start the document request and live-update socket while the browser downloads the editor.
-      window.weditInitialFile = fetch('api/file', { cache: 'no-store' }).catch(() => null);
+      // Capture the launch key once; keep the fragment so refresh and copy keep working.
       (function () {
+        var hash = window.location.hash || '';
+        var raw = hash.charAt(0) === '#' ? hash.slice(1) : '';
+        var key = /^[A-Za-z0-9_-]{8}$/.test(raw) ? raw : null;
+        window.weditAccessKey = key;
+        if (!key) return;
+        // Start the document request and live-update socket while the browser downloads the editor.
+        window.weditInitialFile = fetch('api/file', {
+          cache: 'no-store',
+          headers: { 'X-Wedit-Key': key },
+        }).catch(() => null);
         var socket;
         try {
           var wsUrl = new URL('ws', window.location.href);
           wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
-          socket = new WebSocket(wsUrl.toString());
+          socket = new WebSocket(wsUrl.toString(), ['wedit', 'key.' + key]);
         } catch (_) {
           return;
         }

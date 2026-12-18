@@ -37,6 +37,31 @@ function sessionHeaders(): Record<string, string> {
   return activeSessionId ? { 'X-Wedit-Session': activeSessionId } : {};
 }
 
+export class AccessKeyError extends Error {
+  constructor(kind: 'missing' | 'invalid') {
+    super(kind === 'missing' ? text.missingAccessKey : text.invalidAccessKey);
+    this.name = 'AccessKeyError';
+  }
+}
+
+function accessKeyHeaders(): Record<string, string> {
+  const key = window.weditAccessKey;
+  if (!key) throw new AccessKeyError('missing');
+  return { 'X-Wedit-Key': key };
+}
+
+function checkAccessStatus(res: Response): void {
+  if (res.status === 401 || res.status === 403) {
+    throw new AccessKeyError('invalid');
+  }
+}
+
+export function customCssUrl(): string {
+  return activeSessionId
+    ? `api/custom.css?s=${encodeURIComponent(activeSessionId)}`
+    : 'api/custom.css';
+}
+
 export interface UploadResult {
   url: string;
   filename: string;
@@ -62,6 +87,7 @@ interface PrefetchedSocketState {
 
 declare global {
   interface Window {
+    weditAccessKey?: string | null;
     weditInitialFile?: Promise<Response | null>;
     weditInitialSocket?: PrefetchedSocketState;
   }
@@ -83,9 +109,10 @@ export async function fetchFile(): Promise<FilePayload> {
   delete window.weditInitialFile;
   const res = (await initial) ?? await fetch('api/file', {
     method: 'GET',
-    headers: { Accept: 'application/json', ...sessionHeaders() },
+    headers: { Accept: 'application/json', ...sessionHeaders(), ...accessKeyHeaders() },
     cache: 'no-store',
   });
+  checkAccessStatus(res);
   if (res.status === 410) {
     throw new SessionMismatchError();
   }
@@ -106,9 +133,11 @@ export async function saveFile(
       'Content-Type': 'application/json',
       Accept: 'application/json',
       ...sessionHeaders(),
+      ...accessKeyHeaders(),
     },
     body: JSON.stringify({ content, base_version: baseVersion, manual }),
   });
+  checkAccessStatus(res);
   if (res.status === 410) {
     throw new SessionMismatchError();
   }
@@ -130,9 +159,11 @@ export async function exitSession(reason: 'saved' | 'closed' = 'closed'): Promis
     headers: {
       'Content-Type': 'application/json',
       ...sessionHeaders(),
+      ...accessKeyHeaders(),
     },
     body: JSON.stringify({ reason }),
   });
+  checkAccessStatus(res);
   if (res.status === 410) {
     throw new SessionMismatchError();
   }
@@ -149,9 +180,11 @@ export async function uploadFile(file: File): Promise<UploadResult> {
       'Content-Type': file.type || 'application/octet-stream',
       Accept: 'application/json',
       ...sessionHeaders(),
+      ...accessKeyHeaders(),
     },
     body: file,
   });
+  checkAccessStatus(res);
   if (res.status === 410) {
     throw new SessionMismatchError();
   }
@@ -277,12 +310,15 @@ export function connectFileSocket(handlers: SocketHandlers): (reason?: string) =
 
   const connect = (initial?: PrefetchedSocketState) => {
     if (closed) return;
+    const key = window.weditAccessKey;
+    if (!key) return shutdown();
     const wsUrl = new URL('ws', window.location.href);
     wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
     if (activeSessionId) {
       wsUrl.searchParams.set('session', activeSessionId);
     }
-    socket = initial?.socket ?? new WebSocket(wsUrl.toString());
+    socket = initial?.socket
+      ?? new WebSocket(wsUrl.toString(), ['wedit', `key.${key}`]);
     if (initial?.pageHidden) return stop();
     if (initial?.stopped || (initial?.sessionId && activeSessionId && initial.sessionId !== activeSessionId)) {
       return shutdown();
