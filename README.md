@@ -91,7 +91,6 @@ font_size = 16
 line_height = 1.65
 content_width = 760
 text_align = "justify"       # "left" (default) or "justify"
-# theme = "~/.config/wedit/theme.css"  # Local CSS file
 # custom_css = "~/.config/wedit/custom.css"
 
 # File & image uploads (empty = same directory as the Markdown file)

@@ -322,14 +322,12 @@ async function bootstrap(): Promise<void> {
       initialFile.config.text_align,
     );
   }
-  const loadStylesheet = (path: string) => {
+  if (initialFile.config?.has_custom_css) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = path;
+    link.href = '/api/custom.css';
     document.head.appendChild(link);
-  };
-  if (initialFile.config?.has_theme) loadStylesheet('/api/theme.css');
-  if (initialFile.config?.has_custom_css) loadStylesheet('/api/custom.css');
+  }
 
   ui.filenameEl.textContent = initialFile.filename;
   ui.filenameEl.title = initialFile.path;

@@ -47,7 +47,6 @@ pub struct FileConfig {
     pub line_height: Option<f32>,
     pub content_width: Option<u16>,
     pub text_align: Option<String>,
-    pub theme: Option<String>,
     pub custom_css: Option<String>,
     pub close_grace_ms: Option<u64>,
 }
@@ -73,7 +72,6 @@ pub struct ResolvedConfig {
     pub line_height: Option<f32>,
     pub content_width: Option<u16>,
     pub text_align: Option<String>,
-    pub theme: Option<PathBuf>,
     pub custom_css: Option<PathBuf>,
     /// `None` means use adaptive pagehide grace based on measured WebSocket RTT.
     pub close_grace_ms: Option<u64>,
@@ -220,12 +218,12 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         }
     };
 
-    let css_path = |value: &str| {
-        let path = value.trim();
-        (!path.is_empty()).then(|| expand_tilde(path))
-    };
-    let theme = file.theme.as_deref().and_then(css_path);
-    let custom_css = file.custom_css.as_deref().and_then(css_path);
+    let custom_css = file
+        .custom_css
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(expand_tilde);
 
     let close_grace_ms = file.close_grace_ms;
 
@@ -242,7 +240,6 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
         line_height: file.line_height,
         content_width: file.content_width,
         text_align,
-        theme,
         custom_css,
         close_grace_ms,
     })
@@ -363,7 +360,6 @@ mod tests {
                 line_height: None,
                 content_width: None,
                 text_align: None,
-                theme: None,
                 custom_css: None,
                 close_grace_ms: None,
             }
@@ -383,8 +379,7 @@ mod tests {
             line_height: Some(1.65),
             content_width: Some(760),
             text_align: Some("justify".to_string()),
-            theme: Some("  theme.css  ".to_string()),
-            custom_css: None,
+            custom_css: Some("  custom.css  ".to_string()),
             close_grace_ms: Some(0),
             ..Default::default()
         };
@@ -404,8 +399,7 @@ mod tests {
                 line_height: Some(1.65),
                 content_width: Some(760),
                 text_align: Some("justify".to_string()),
-                theme: Some(PathBuf::from("theme.css")),
-                custom_css: None,
+                custom_css: Some(PathBuf::from("custom.css")),
                 close_grace_ms: Some(0),
             }
         );
@@ -428,8 +422,7 @@ mod tests {
             line_height: None,
             content_width: None,
             text_align: None,
-            theme: Some("theme.css".to_string()),
-            custom_css: None,
+            custom_css: Some("custom.css".to_string()),
             close_grace_ms: Some(250),
             ..Default::default()
         };
@@ -449,8 +442,7 @@ mod tests {
                 line_height: None,
                 content_width: None,
                 text_align: None,
-                theme: Some(PathBuf::from("theme.css")),
-                custom_css: None,
+                custom_css: Some(PathBuf::from("custom.css")),
                 close_grace_ms: Some(250),
             }
         );

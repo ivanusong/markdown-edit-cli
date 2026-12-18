@@ -383,7 +383,6 @@ async fn main() {
         line_height: cfg.line_height,
         content_width: cfg.content_width,
         text_align: cfg.text_align.clone(),
-        theme: cfg.theme.clone(),
         custom_css: cfg.custom_css.clone(),
     };
 

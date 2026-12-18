@@ -97,7 +97,6 @@ pub struct AppState {
     pub line_height: Option<f32>,
     pub content_width: Option<u16>,
     pub text_align: Option<String>,
-    pub theme: Option<PathBuf>,
     pub custom_css: Option<PathBuf>,
 }
 
@@ -109,7 +108,6 @@ pub struct FileConfigResponse {
     pub line_height: Option<f32>,
     pub content_width: Option<u16>,
     pub text_align: Option<String>,
-    pub has_theme: bool,
     pub has_custom_css: bool,
 }
 
@@ -187,7 +185,6 @@ pub fn router(state: AppState) -> Router {
         .route("/api/assets/{*path}", get(get_asset))
         .route("/api/cursor", post(post_cursor))
         .route("/api/exit", post(post_exit))
-        .route("/api/theme.css", get(get_theme_css))
         .route("/api/custom.css", get(get_custom_css))
         .route("/ws", get(ws_handler))
         .route("/", get(serve_index))
@@ -271,7 +268,6 @@ async fn get_file(State(state): State<AppState>, headers: HeaderMap) -> Response
             line_height: state.line_height,
             content_width: state.content_width,
             text_align: state.text_align,
-            has_theme: state.theme.is_some(),
             has_custom_css: state.custom_css.is_some(),
         },
     })
@@ -325,16 +321,8 @@ fn css_response(css: String) -> Response {
         .into_response()
 }
 
-async fn get_theme_css(State(state): State<AppState>) -> Response {
-    local_css(state.theme.as_deref()).await
-}
-
 async fn get_custom_css(State(state): State<AppState>) -> Response {
-    local_css(state.custom_css.as_deref()).await
-}
-
-async fn local_css(path: Option<&Path>) -> Response {
-    let Some(path) = path else {
+    let Some(path) = state.custom_css.as_ref() else {
         return css_response(String::new());
     };
     match tokio::fs::read_to_string(path).await {
@@ -1372,7 +1360,6 @@ pub(crate) mod tests {
             line_height: None,
             content_width: None,
             text_align: None,
-            theme: None,
             custom_css: None,
         };
 
