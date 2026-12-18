@@ -233,6 +233,8 @@ html[data-theme='dark'] .milkdown {
   --crepe-color-hover: var(--bg-hover);
   --crepe-color-selected: var(--bg-active);
   --crepe-color-inline-area: var(--inline-code-bg);
+  --crepe-shadow-1: 0 0 0 1px var(--border-subtle), 0 3px 10px rgb(0 0 0 / 10%);
+  --crepe-shadow-2: var(--crepe-shadow-1);
 }
 
 html[data-theme='dark'] .milkdown {
@@ -240,12 +242,6 @@ html[data-theme='dark'] .milkdown {
   --crepe-color-on-secondary: #d6d6d6;
   --crepe-color-inverse: #e5e5e5;
   --crepe-color-on-inverse: #2a2a2a;
-  --crepe-shadow-1:
-    0px 1px 2px 0px rgba(255, 255, 255, 0.3),
-    0px 1px 3px 1px rgba(255, 255, 255, 0.15);
-  --crepe-shadow-2:
-    0px 1px 2px 0px rgba(255, 255, 255, 0.3),
-    0px 2px 6px 2px rgba(255, 255, 255, 0.15);
 }
 
 *,
@@ -848,15 +844,35 @@ body {
   overflow-anchor: none;
 }
 
-.wedit-editor-host .milkdown .milkdown-toolbar {
+.wedit-editor-host .milkdown :is(.milkdown-toolbar, .milkdown-link-edit, .milkdown-link-preview) {
+  --crepe-color-surface: var(--bg-page);
   --crepe-color-outline: var(--text-primary);
+}
+
+.wedit-editor-host .milkdown :is(.link-edit, .link-preview) {
+  align-items: center;
+  height: 36px;
+  padding: 3px 6px 3px 10px;
+  gap: 4px;
+  max-width: calc(100vw - 18px);
+
+  :is(.input-area, .link-display) {
+    min-width: 0;
+    font-size: var(--ui-13);
+  }
+
+  .button {
+    display: grid;
+    place-items: center;
+    border-radius: 4px;
+  }
+}
+
+.wedit-editor-host .milkdown .milkdown-toolbar {
   --crepe-color-primary: var(--accent-blue);
   align-items: center;
   gap: 2px;
   padding: 3px;
-  background: var(--bg-page);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-menu);
 
   .toolbar-item {
     display: grid;
