@@ -282,6 +282,18 @@ async fn stalled_upload(addr: std::net::SocketAddr, url: &str, key: &str) -> Tcp
     stream
 }
 
+fn external_relay_addr() -> Option<std::net::SocketAddr> {
+    let url = std::env::var("WEDIT_TEST_RELAY_URL").ok()?;
+    let rest = url
+        .strip_prefix("http://")
+        .unwrap_or_else(|| panic!("WEDIT_TEST_RELAY_URL must be http://<host>:<port>"));
+    Some(
+        rest.trim_end_matches('/')
+            .parse()
+            .expect("WEDIT_TEST_RELAY_URL must be http://127.0.0.1:<port>"),
+    )
+}
+
 #[tokio::test]
 async fn relay_end_to_end() {
     let bin = relay_bin();
@@ -293,7 +305,12 @@ async fn relay_end_to_end() {
 async fn exercise_relay(bin: &std::path::Path) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("notes.md"), "# Hello\n").unwrap();
-    let (mut relay, addr) = spawn_relay(bin, &[]).await;
+    let (addr, mut relay) = if let Some(addr) = external_relay_addr() {
+        (addr, None)
+    } else {
+        let (relay, addr) = spawn_relay(bin, &[]).await;
+        (addr, Some(relay))
+    };
     let relay_port = addr.port();
 
     // A stalled request must not keep an unopened share alive past its timeout.
@@ -552,7 +569,9 @@ async fn exercise_relay(bin: &std::path::Path) {
         .unwrap();
     assert!(status.success(), "wedit exit status: {status}");
     wait_gone(relay_port, page_path).await;
-    relay.kill().await.ok();
+    if let Some(relay) = relay.as_mut() {
+        relay.kill().await.ok();
+    }
 }
 
 #[tokio::test]
