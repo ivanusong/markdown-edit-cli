@@ -116,7 +116,9 @@ async fn check_live_takeover(port: u16, local_html: Option<&str>) {
     };
     let (mut old, id, resume) = connect(None).await;
     assert_eq!(id.len(), 10);
-    assert!(id.bytes().all(|b| b.is_ascii_alphanumeric()));
+    assert!(id
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
     let (mut new, resumed_id, _) = connect(Some(resume)).await;
     assert_eq!(id, resumed_id);
     assert!(matches!(next_frame(&mut old).await, Frame::Goodbye));

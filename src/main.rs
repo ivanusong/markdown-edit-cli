@@ -509,7 +509,7 @@ async fn main() {
     let (shutdown_tx, _) = watch::channel(false);
     let state = AppState {
         uploads: Default::default(),
-        access_key: access::base62::<10>(),
+        access_key: access::base36::<10>(),
         asset_key: access::token::<16>(),
         file_path: file_path.clone(),
         base_dir,

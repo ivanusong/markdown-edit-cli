@@ -6,8 +6,7 @@ use axum::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
-const BASE62_ALPHABET: &[u8; 62] =
-    b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const BASE36_ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
 pub fn token<const N: usize>() -> String {
     let mut bytes = [0; N];
@@ -15,16 +14,16 @@ pub fn token<const N: usize>() -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-pub fn base62<const LEN: usize>() -> String {
-    // 248 = 62 * 4，拒绝 >= 248 的字节以避免取模偏差。
-    const LIMIT: u8 = 248;
+pub fn base36<const LEN: usize>() -> String {
+    // 252 = 36 * 7，拒绝 >= 252 的字节以避免取模偏差。
+    const LIMIT: u8 = 252;
     let mut out = String::with_capacity(LEN);
     let mut buf = [0u8; 32];
     while out.len() < LEN {
         getrandom::fill(&mut buf).expect("OS randomness unavailable");
         for &b in &buf {
             if b < LIMIT {
-                out.push(BASE62_ALPHABET[(b % 62) as usize] as char);
+                out.push(BASE36_ALPHABET[(b % 36) as usize] as char);
                 if out.len() == LEN {
                     break;
                 }
@@ -79,14 +78,16 @@ pub async fn protect(mut response: Response) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::base62;
+    use super::base36;
 
     #[test]
-    fn base62_generates_alphanumeric_id_without_symbols() {
+    fn base36_generates_lowercase_alphanumeric_id() {
         for _ in 0..64 {
-            let value = base62::<10>();
+            let value = base36::<10>();
             assert_eq!(value.len(), 10);
-            assert!(value.bytes().all(|b| b.is_ascii_alphanumeric()));
+            assert!(value
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
         }
     }
 }

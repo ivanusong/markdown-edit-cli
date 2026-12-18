@@ -144,7 +144,7 @@ async fn run_tunnel(mut socket: WebSocket, relay: Arc<Relay>) {
         let (id, secret) = match &resume {
             None => {
                 let id = loop {
-                    let candidate = crate::access::base62::<10>();
+                    let candidate = crate::access::base36::<10>();
                     if !routes.contains_key(&candidate) {
                         break candidate;
                     }
