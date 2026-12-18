@@ -13,12 +13,10 @@ function getSystemTheme(): ThemeMode {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
-export function getSavedPreference(): ThemePreference | null {
-  return getThemeField();
-}
+export { getThemeField as getSavedPreference, setThemeField as saveThemePreference };
 
 export function getInitialPreference(): ThemePreference {
-  return getSavedPreference() ?? 'auto';
+  return getThemeField() ?? 'auto';
 }
 
 export function resolveTheme(preference: ThemePreference): ThemeMode {
@@ -33,15 +31,11 @@ export function applyTheme(theme: ThemeMode): void {
   }
 }
 
-export function saveThemePreference(preference: ThemePreference): void {
-  setThemeField(preference);
-}
-
 export function watchSystemTheme(onChange: (theme: ThemeMode) => void): () => void {
   const media = window.matchMedia('(prefers-color-scheme: dark)');
   const listener = (event: MediaQueryListEvent) => {
     // Explicit light/dark choices pin the theme; only auto (or unset) follows the system.
-    const saved = getSavedPreference();
+    const saved = getThemeField();
     if (saved === 'light' || saved === 'dark') return;
     onChange(event.matches ? 'dark' : 'light');
   };

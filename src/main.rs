@@ -358,7 +358,7 @@ async fn main() {
     let (shutdown_tx, _) = watch::channel(false);
     let state = AppState {
         uploads: Default::default(),
-        access: access::Access::new(access::token::<6>()),
+        access_key: access::token::<6>(),
         session_id: access::token::<16>(),
         file_path: file_path.clone(),
         base_dir,
@@ -404,7 +404,7 @@ async fn main() {
         }
     };
     let actual_port = local_addr.port();
-    let key = &state.access.key;
+    let key = &state.access_key;
     let url = format!("{}/#{key}", format_browser_url(&cfg.host, actual_port));
 
     let use_rex = cfg.open && resolve_rex_mode(cfg.rex);

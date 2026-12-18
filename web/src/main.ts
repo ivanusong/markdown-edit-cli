@@ -8,7 +8,6 @@ import { chevronsIcon } from './icons.ts';
 
 import {
   AccessKeyError,
-  SessionMismatchError,
   abortFileSocket,
   customCssUrl,
   connectFileSocket,
@@ -569,12 +568,11 @@ async function bootstrap(): Promise<void> {
           scheduleAfterEdit();
         }
       } else {
-        isDirty = false;
         setSaveStatus('saved');
       }
     } catch (err) {
       isDirty = true;
-      if (err instanceof SessionMismatchError) {
+      if (err instanceof AccessKeyError) {
         stopForDisconnect(false);
         return false;
       }
@@ -610,11 +608,7 @@ async function bootstrap(): Promise<void> {
       }
       void exitSession(mode === 'save' ? 'saved' : 'closed').catch(() => {});
       stopForDisconnect(true, 'exit-saved');
-    } catch (err) {
-      if (err instanceof SessionMismatchError) {
-        stopForDisconnect(false);
-        return;
-      }
+    } catch {
       setSaveStatus('error');
     } finally {
       exiting = false;
@@ -916,7 +910,7 @@ async function bootstrap(): Promise<void> {
     try {
       disk = await fetchFile();
     } catch (err) {
-      if (err instanceof SessionMismatchError) {
+      if (err instanceof AccessKeyError) {
         stopForDisconnect(false);
         return;
       }

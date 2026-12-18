@@ -12,17 +12,6 @@ pub fn token<const N: usize>() -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-#[derive(Clone)]
-pub struct Access {
-    pub key: String,
-}
-
-impl Access {
-    pub fn new(key: String) -> Self {
-        Self { key }
-    }
-}
-
 fn websocket_key(headers: &HeaderMap) -> Option<&str> {
     let mut protocols = headers
         .get(header::SEC_WEBSOCKET_PROTOCOL)?
@@ -36,7 +25,7 @@ fn websocket_key(headers: &HeaderMap) -> Option<&str> {
     protocols.next()?.strip_prefix("key.")
 }
 
-pub async fn authorize(State(access): State<Access>, req: Request, next: Next) -> Response {
+pub async fn authorize(State(expected): State<String>, req: Request, next: Next) -> Response {
     let key = if req.uri().path() == "/ws" {
         websocket_key(req.headers())
     } else {
@@ -44,7 +33,7 @@ pub async fn authorize(State(access): State<Access>, req: Request, next: Next) -
             .get("x-wedit-key")
             .and_then(|v| v.to_str().ok())
     };
-    if key == Some(access.key.as_str()) {
+    if key == Some(expected.as_str()) {
         next.run(req).await
     } else {
         StatusCode::FORBIDDEN.into_response()

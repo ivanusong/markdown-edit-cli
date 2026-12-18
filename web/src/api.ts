@@ -20,21 +20,10 @@ export interface FilePayload {
   config?: FileConfig;
 }
 
-export class SessionMismatchError extends Error {
-  constructor() {
-    super('Session mismatch');
-    this.name = 'SessionMismatchError';
-  }
-}
-
 let activeSessionId: string | null = null;
 
 export function setSessionId(id: string | null): void {
   activeSessionId = id;
-}
-
-function sessionHeaders(): Record<string, string> {
-  return activeSessionId ? { 'X-Wedit-Session': activeSessionId } : {};
 }
 
 export class AccessKeyError extends Error {
@@ -44,14 +33,16 @@ export class AccessKeyError extends Error {
   }
 }
 
-function accessKeyHeaders(): Record<string, string> {
+function requestHeaders(): Record<string, string> {
   const key = window.weditAccessKey;
   if (!key) throw new AccessKeyError('missing');
-  return { 'X-Wedit-Key': key };
+  const headers: Record<string, string> = { 'X-Wedit-Key': key };
+  if (activeSessionId) headers['X-Wedit-Session'] = activeSessionId;
+  return headers;
 }
 
 function checkAccessStatus(res: Response): void {
-  if (res.status === 401 || res.status === 403) {
+  if (res.status === 401 || res.status === 403 || res.status === 410) {
     throw new AccessKeyError('invalid');
   }
 }
@@ -109,13 +100,10 @@ export async function fetchFile(): Promise<FilePayload> {
   delete window.weditInitialFile;
   const res = (await initial) ?? await fetch('api/file', {
     method: 'GET',
-    headers: { Accept: 'application/json', ...sessionHeaders(), ...accessKeyHeaders() },
+    headers: { Accept: 'application/json', ...requestHeaders() },
     cache: 'no-store',
   });
   checkAccessStatus(res);
-  if (res.status === 410) {
-    throw new SessionMismatchError();
-  }
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
@@ -132,15 +120,11 @@ export async function saveFile(
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
-      ...sessionHeaders(),
-      ...accessKeyHeaders(),
+      ...requestHeaders(),
     },
     body: JSON.stringify({ content, base_version: baseVersion, manual }),
   });
   checkAccessStatus(res);
-  if (res.status === 410) {
-    throw new SessionMismatchError();
-  }
   if (res.status === 409) return null;
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -158,15 +142,11 @@ export async function exitSession(reason: 'saved' | 'closed' = 'closed'): Promis
     keepalive: true,
     headers: {
       'Content-Type': 'application/json',
-      ...sessionHeaders(),
-      ...accessKeyHeaders(),
+      ...requestHeaders(),
     },
     body: JSON.stringify({ reason }),
   });
   checkAccessStatus(res);
-  if (res.status === 410) {
-    throw new SessionMismatchError();
-  }
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
@@ -179,15 +159,11 @@ export async function uploadFile(file: File): Promise<UploadResult> {
     headers: {
       'Content-Type': file.type || 'application/octet-stream',
       Accept: 'application/json',
-      ...sessionHeaders(),
-      ...accessKeyHeaders(),
+      ...requestHeaders(),
     },
     body: file,
   });
   checkAccessStatus(res);
-  if (res.status === 410) {
-    throw new SessionMismatchError();
-  }
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
     try {
@@ -300,10 +276,22 @@ export function connectFileSocket(handlers: SocketHandlers): (reason?: string) =
     }
   };
 
-  const disconnected = (code: number) => {
+  const disconnected = async (code: number) => {
     socket = null;
     if (closed) return;
     if (code === 4001) return shutdown();
+    // Only probe after a reconnect failed. A transient outage must remain retryable.
+    if (attempt > 0 && code === 1006) {
+      try {
+        const res = await fetch('api/file', {
+          method: 'HEAD', headers: requestHeaders(), cache: 'no-store', signal: AbortSignal.timeout(3000),
+        });
+        checkAccessStatus(res);
+      } catch (err) {
+        if (!closed && err instanceof AccessKeyError) return shutdown();
+      }
+      if (closed) return;
+    }
     const delay = Math.min(200 * Math.pow(1.5, attempt++), 10_000);
     reconnectTimer = window.setTimeout(() => connect(), delay);
   };

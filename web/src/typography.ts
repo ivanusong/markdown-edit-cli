@@ -3,24 +3,32 @@ import { isTouchDevice } from './editor-preferences.ts';
 import { text } from './i18n.ts';
 import { readTypography, resetTypography, saveTypography, type Typography } from './preferences.ts';
 
-export function resolveTypography(config: FileConfig, prefs: Typography, touch: boolean) {
+export function resolveTypography(config: FileConfig, prefs: Typography, touch: boolean, defaults: Required<Typography>) {
   return {
-    font_size: Math.max(touch ? 16 : 1, prefs.font_size ?? (config.font_size || (touch ? 17 : 16))),
-    line_height: prefs.line_height ?? (config.line_height && config.line_height > 0 ? config.line_height : 1.65),
-    content_width: prefs.content_width ?? (config.content_width || 760),
-    text_align: prefs.text_align ?? config.text_align ?? 'left',
+    font_size: Math.max(touch ? 16 : 1, prefs.font_size ?? (config.font_size || (touch ? 17 : defaults.font_size))),
+    line_height: prefs.line_height ?? (config.line_height && config.line_height > 0 ? config.line_height : defaults.line_height),
+    content_width: prefs.content_width ?? (config.content_width || defaults.content_width),
+    text_align: prefs.text_align ?? config.text_align ?? defaults.text_align,
   };
 }
 
 export function mountTypography(panel: HTMLElement, config: FileConfig = {}) {
   const touch = isTouchDevice();
+  // Snapshot before applying preferences so reset never reads our own inline overrides.
+  const css = getComputedStyle(document.documentElement);
+  const defaults: Required<Typography> = {
+    font_size: parseFloat(css.getPropertyValue('--wedit-font-size')),
+    line_height: parseFloat(css.getPropertyValue('--wedit-line-height')),
+    content_width: parseFloat(css.getPropertyValue('--editor-max-width')),
+    text_align: css.getPropertyValue('--wedit-text-align').trim() === 'justify' ? 'justify' : 'left',
+  };
   const controls = [
     ['font_size', text.fontSize, touch ? 16 : 12, 36, 1],
     ['line_height', text.lineHeight, 1, 3, 0.05],
     ['content_width', text.contentWidth, 400, 1600, 40],
   ] as const;
   let prefs = readTypography();
-  let values = resolveTypography(config, prefs, touch);
+  let values = resolveTypography(config, prefs, touch, defaults);
   panel.innerHTML = controls.map(([key, label]) => `
     <div class="wedit-setting">
       <span>${label}</span>
@@ -70,7 +78,7 @@ export function mountTypography(panel: HTMLElement, config: FileConfig = {}) {
   panel.querySelector<HTMLButtonElement>('.wedit-reset')!.onclick = () => {
     resetTypography();
     prefs = {};
-    values = resolveTypography(config, prefs, touch);
+    values = resolveTypography(config, prefs, touch, defaults);
     render();
   };
 

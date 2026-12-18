@@ -20,6 +20,4 @@ export function loadWrapPreference(): boolean {
   return isTouchDevice();
 }
 
-export function saveWrapPreference(enabled: boolean): void {
-  setWrapField(enabled);
-}
+export { setWrapField as saveWrapPreference };

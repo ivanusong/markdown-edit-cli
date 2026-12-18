@@ -57,7 +57,7 @@ struct PostCursorRequest {
 
 #[derive(Clone)]
 pub struct AppState {
-    pub access: crate::access::Access,
+    pub access_key: String,
     pub uploads: Arc<Mutex<std::collections::HashSet<PathBuf>>>,
     pub session_id: String,
     pub file_path: PathBuf,
@@ -174,7 +174,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/exit", post(post_exit))
         .route("/ws", get(ws_handler))
         .route_layer(axum::middleware::from_fn_with_state(
-            state.access.clone(),
+            state.access_key.clone(),
             crate::access::authorize,
         ))
         .route("/api/assets/{*path}", get(get_asset))
@@ -223,9 +223,14 @@ fn check_session_header(
     }
 }
 
-async fn get_file(State(state): State<AppState>, headers: HeaderMap) -> Response {
+async fn get_file(State(state): State<AppState>, method: Method, headers: HeaderMap) -> Response {
     if let Err(resp) = check_session_header(&headers, &state.session_id, false) {
         return resp;
+    }
+
+    // A failed WebSocket handshake hides the HTTP status from the browser.
+    if method == Method::HEAD {
+        return StatusCode::OK.into_response();
     }
 
     let (content, mtime_ms, version) = match read_file_with_mtime(&state.file_path).await {
@@ -303,15 +308,7 @@ async fn post_exit(
 }
 
 fn css_response(css: String) -> Response {
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        css,
-    )
-        .into_response()
+    ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], css).into_response()
 }
 
 async fn get_custom_css(
@@ -1359,7 +1356,7 @@ pub(crate) mod tests {
         let (shutdown_tx, _) = watch::channel(false);
         let state = AppState {
             uploads: Default::default(),
-            access: crate::access::Access::new("test-key".into()),
+            access_key: "test-key".into(),
             session_id: "test-session".to_string(),
             file_path,
             base_dir,
@@ -1393,9 +1390,7 @@ pub(crate) mod tests {
         let addr = listener.local_addr().unwrap();
         let app = router(state.clone());
         tokio::spawn(async move {
-            axum::serve(listener, app)
-            .await
-            .unwrap();
+            axum::serve(listener, app).await.unwrap();
         });
         (addr, state)
     }
@@ -2166,6 +2161,7 @@ pub(crate) mod tests {
         let (addr, state) = spawn_test_server(tmp.path().join(".env")).await;
         for route in [
             "GET /api/file",
+            "HEAD /api/file",
             "PUT /api/file",
             "POST /api/upload",
             "POST /api/exit",
@@ -2190,10 +2186,9 @@ pub(crate) mod tests {
 
         // Reverse proxy rewriting Host (Origin != Host) still works with a valid key.
         let mut proxied_req = ws_request(addr);
-        proxied_req.headers_mut().insert(
-            header::ORIGIN,
-            "https://edit.example.com".parse().unwrap(),
-        );
+        proxied_req
+            .headers_mut()
+            .insert(header::ORIGIN, "https://edit.example.com".parse().unwrap());
         let (mut ws, _) = client_async(proxied_req, TcpStream::connect(addr).await.unwrap())
             .await
             .expect("proxied websocket with valid key should succeed");
@@ -2236,6 +2231,7 @@ pub(crate) mod tests {
         let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(parsed["session_id"], "test-session");
 
+        assert_eq!(http_request(addr, "HEAD", "/api/file", None).await.0, 200);
         // Stale session header on GET /api/file returns 410 Gone
         let stale_get = "GET /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nX-Wedit-Session: old-session\r\nConnection: close\r\n\r\n";
         let (status, _, _) = http_raw(addr, stale_get.as_bytes()).await;

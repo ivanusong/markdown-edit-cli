@@ -236,3 +236,34 @@ test('sends X-Wedit-Key on every API fetch and adds session only to local asset/
   expect(resolveAssetUrl('https://cdn.example.com/a.png')).toBe('https://cdn.example.com/a.png');
   expect(resolveAssetUrl('api/assets/a.png')).not.toContain('abcdefgh');
 });
+
+test('a failed reconnect retries offline but stops when the port belongs to a new instance', async () => {
+  const probes: RequestInit[] = [];
+  Object.assign(globalThis, {
+    fetch: async (_url: string, init: RequestInit) => {
+      probes.push(init);
+      if (probes.length === 1) throw new TypeError('offline');
+      return new Response(null, { status: 403 });
+    },
+  });
+  attach();
+  for (let i = 0; i < 3; i++) {
+    sockets[i].dispatchEvent(new CloseEvent('close', { code: 1006 }));
+    await Bun.sleep(0);
+    reconnect?.();
+  }
+  expect(sockets).toHaveLength(3);
+  expect(probes.map(p => p.method)).toEqual(['HEAD', 'HEAD']);
+  expect(new Headers(probes[1].headers).get('X-Wedit-Key')).toBe('abcdefgh');
+  expect(actions).toEqual(['shutdown']);
+  expect(reconnect).toBeUndefined();
+});
+
+test('saving with a stale key or session signals lost access, conflicts remain recoverable', async () => {
+  for (const status of [403, 410, 409]) {
+    Object.assign(globalThis, { fetch: async () => new Response(null, { status }) });
+    const result = saveFile('unsaved', 'old');
+    if (status === 409) expect(await result).toBeNull();
+    else await expect(result).rejects.toBeInstanceOf(AccessKeyError);
+  }
+});
