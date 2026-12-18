@@ -15,6 +15,19 @@ export interface SaveBaseline<TDoc extends ComparableDoc = ComparableDoc> {
   fmState: FrontmatterParts | null;
 }
 
+// Check the editor before serializing: untouched Markdown may serialize differently.
+export function captureChanges<T extends { content: string }>(
+  editor: { isUnchanged(saved: string): boolean; captureSaveBaseline(): T },
+  saved: string,
+  version: string,
+  manual: boolean,
+): T | null {
+  const creating = manual && version === 'missing';
+  if (!creating && editor.isUnchanged(saved)) return null;
+  const baseline = editor.captureSaveBaseline();
+  return !creating && baseline.content === saved ? null : baseline;
+}
+
 function frontmatterMetaEqual(a: FrontmatterParts, b: FrontmatterParts): boolean {
   return (
     a.hasFrontmatter === b.hasFrontmatter &&

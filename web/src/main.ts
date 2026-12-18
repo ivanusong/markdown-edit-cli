@@ -16,6 +16,7 @@ import {
   saveFile,
   type FilePayload,
 } from './api.ts';
+import { captureChanges } from './dirty-baseline.ts';
 import { copyText } from './clipboard.ts';
 import { isTouchDevice, shouldAutoSave } from './editor-preferences.ts';
 import { isMarkdown } from './languages.ts';
@@ -518,16 +519,11 @@ async function bootstrap(): Promise<void> {
       return false;
     }
 
-    if (!force && editor.isUnchanged(lastSavedContent)) {
-      isDirty = false;
-      setSaveStatus('saved');
-      return true;
-    }
-
-    const saveBaseline = snapshot === undefined ? editor.captureSaveBaseline() : null;
-    const contentToSave = snapshot ?? saveBaseline?.content ?? editor.getContent();
-
-    if (!force && contentToSave === lastSavedContent) {
+    const saveBaseline = snapshot === undefined
+      ? captureChanges(editor, lastSavedContent, baseVersion, force)
+      : null;
+    const contentToSave = snapshot ?? saveBaseline?.content;
+    if (contentToSave === undefined) {
       isDirty = false;
       setSaveStatus('saved');
       return true;

@@ -50,9 +50,20 @@
           socket.close(1000, 'pagehide-saved');
         };
         window.addEventListener('pagehide', hide);
+        // Vite may move the entry module into <head>; ignore unrelated resource errors.
+        const onModuleError = (event) => {
+          const script = event.target;
+          if (script?.tagName !== 'SCRIPT' || script.type !== 'module' || script.src.includes('/@vite/')) return;
+          if (window.weditInitialSocket !== state) return;
+          delete window.weditInitialSocket;
+          state.detach();
+          socket.close(1000, 'init-failed');
+        };
+        window.addEventListener('error', onModuleError, true);
         state.detach = () => {
           socket.onmessage = socket.onclose = null;
           window.removeEventListener('pagehide', hide);
+          window.removeEventListener('error', onModuleError, true);
         };
         window.weditInitialSocket = state;
       })();

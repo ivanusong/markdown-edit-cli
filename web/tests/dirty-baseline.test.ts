@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { MarkdownDirtyTracker, type ComparableDoc } from '../src/dirty-baseline.ts';
+import { captureChanges, MarkdownDirtyTracker, type ComparableDoc } from '../src/dirty-baseline.ts';
 import { splitFrontmatter } from '../src/frontmatter.ts';
 
 class FakeDoc implements ComparableDoc {
@@ -124,4 +124,23 @@ describe('MarkdownDirtyTracker', () => {
       tracker.isWysiwygUnchanged(new FakeDoc('list(item)'), fm, rawDisk, () => '* item\n'),
     ).toBe(true);
   });
+});
+
+test('manual save skips unchanged Markdown before lossy serialization', () => {
+  const editor = {
+    isUnchanged: () => true,
+    captureSaveBaseline: () => { throw new Error('should not serialize'); },
+  };
+  expect(captureChanges(editor, '- item\n', 'v1', true)).toBeNull();
+});
+
+test('only explicit saves create empty files, and edits still save against the disk baseline', () => {
+  const editor = {
+    isUnchanged: (saved: string) => saved === '',
+    captureSaveBaseline: () => ({ content: '' }),
+  };
+  expect(captureChanges(editor, '', 'missing', true)).toEqual({ content: '' });
+  expect(captureChanges(editor, '', 'missing', false)).toBeNull();
+  expect(captureChanges(editor, 'external', 'v2', true)).toEqual({ content: '' });
+  expect(captureChanges({ ...editor, isUnchanged: () => false }, '', 'v2', true)).toBeNull();
 });

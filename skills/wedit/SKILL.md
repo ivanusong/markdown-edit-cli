@@ -31,7 +31,7 @@ To track saves and completion, omit `-d` and keep reading the JSONL stream after
 wedit .env --no-open --json
 ```
 
-- On save (`saved`):
+- On save (`saved`). Saving an unchanged existing document or retrying an already applied change emits no additional event.
   ```json
   {"event":"saved","file":"/abs/path/.env","version":"0123456789abcdef","bytes":128,"mtime_ms":1700000000000,"manual":true}
   ```

@@ -115,7 +115,14 @@ fn launch_detached() -> std::io::Result<()> {
         )));
     }
     output.pop();
-    io::stdout().write_all(&output)
+    let mut stdout = io::stdout().lock();
+    if let Err(err) = stdout.write_all(&output).and_then(|_| stdout.flush()) {
+        // The caller never received a usable launch result and may retry.
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(err);
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]

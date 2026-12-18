@@ -368,14 +368,21 @@ fn save_content(path: &Path, req: PutFileRequest) -> Result<(String, usize, bool
         _ => return Err(Invalid("expected content or patch with target_hash")),
     };
     let next = version(&content);
-    if !replace_file(path, base, &content)? {
-        return Err(Conflict);
+    match replace_file(path, base, &content)? {
+        ReplaceResult::Written => Ok((next, content.len(), true)),
+        ReplaceResult::Unchanged => Ok((next, content.len(), false)),
+        ReplaceResult::Conflict => Err(Conflict),
     }
-    Ok((next, content.len(), true))
+}
+
+enum ReplaceResult {
+    Written,
+    Unchanged,
+    Conflict,
 }
 
 // Prepare the replacement before checking the base so a slow sync cannot hide an external edit.
-fn replace_file(path: &Path, base_version: &str, content: &str) -> std::io::Result<bool> {
+fn replace_file(path: &Path, base_version: &str, content: &str) -> std::io::Result<ReplaceResult> {
     use std::io::{ErrorKind, Write};
     let target = match std::fs::canonicalize(path) {
         Ok(target) => target,
@@ -386,7 +393,7 @@ fn replace_file(path: &Path, base_version: &str, content: &str) -> std::io::Resu
     if base_version == "missing" {
         std::fs::create_dir_all(parent)?;
     } else if !parent.exists() {
-        return Ok(false);
+        return Ok(ReplaceResult::Conflict);
     }
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     tmp.write_all(content.as_bytes())?;
@@ -403,18 +410,26 @@ fn replace_file(path: &Path, base_version: &str, content: &str) -> std::io::Resu
     tmp.as_file().sync_all()?;
     if base_version == "missing" {
         return match tmp.persist_noclobber(&target) {
-            Ok(_) => Ok(true),
-            Err(err) if err.error.kind() == ErrorKind::AlreadyExists => Ok(false),
+            Ok(_) => Ok(ReplaceResult::Written),
+            Err(err) if err.error.kind() == ErrorKind::AlreadyExists => {
+                match std::fs::read_to_string(&target) {
+                    Ok(current) if current == content => Ok(ReplaceResult::Unchanged),
+                    Ok(_) => Ok(ReplaceResult::Conflict),
+                    Err(err) if err.kind() == ErrorKind::NotFound => Ok(ReplaceResult::Conflict),
+                    Err(err) => Err(err),
+                }
+            }
             Err(err) => Err(err.error),
         };
     }
     match std::fs::read_to_string(&target) {
-        Ok(content) if version(&content) == base_version => {
+        Ok(current) if version(&current) == base_version => {
             tmp.persist(&target)?;
-            Ok(true)
+            Ok(ReplaceResult::Written)
         }
-        Ok(_) => Ok(false),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(false),
+        Ok(current) if current == content => Ok(ReplaceResult::Unchanged),
+        Ok(_) => Ok(ReplaceResult::Conflict),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(ReplaceResult::Conflict),
         Err(err) => Err(err),
     }
 }
@@ -1735,6 +1750,54 @@ pub(crate) mod tests {
         {
             use std::os::unix::fs::MetadataExt;
             assert_eq!(std::fs::metadata(&path).unwrap().ino(), inode);
+        }
+    }
+
+    #[tokio::test]
+    async fn replay_full_put_after_create_or_update_does_not_replace_or_notify_twice() {
+        for creating in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let path = tmp.path().join("note.md");
+            let base = if creating {
+                "missing".to_owned()
+            } else {
+                std::fs::write(&path, "old").unwrap();
+                version("old")
+            };
+            let (addr, state) = spawn_test_server(path.clone()).await;
+            let mut events = state.events_tx.subscribe();
+
+            assert_eq!(save(addr, &base, "new").await, 200);
+            assert!(matches!(
+                events.try_recv().unwrap(),
+                WsEvent::FileChanged { version: event_version } if event_version == version("new")
+            ));
+            #[cfg(unix)]
+            let inode = {
+                use std::os::unix::fs::MetadataExt;
+                std::fs::metadata(&path).unwrap().ino()
+            };
+            assert!(state.saved_changes.load(Ordering::Relaxed));
+
+            let payload = serde_json::json!({"base_version": base, "content": "new"}).to_string();
+            let (status, _, body) = http_request(addr, "PUT", "/api/file", Some(&payload)).await;
+            assert_eq!(status, 200);
+            let res: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(res["ok"], true);
+            assert_eq!(res["version"], version("new"));
+            assert_eq!(res["bytes"], 3);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                assert_eq!(std::fs::metadata(&path).unwrap().ino(), inode);
+            }
+            assert!(events.try_recv().is_err());
+            assert!(state.saved_changes.load(Ordering::Relaxed));
+
+            assert_eq!(save(addr, &base, "other").await, 409);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+            assert!(events.try_recv().is_err());
         }
     }
 

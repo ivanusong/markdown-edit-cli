@@ -94,3 +94,48 @@ async fn unopened_session_reports_timeout() {
     assert_eq!(events[1]["event"], "done");
     assert_eq!(events[1]["reason"], "timeout");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn detach_reaps_server_if_ready_output_fails() {
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.toml");
+    std::fs::write(&config, "").unwrap();
+    let addr = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let (reader, writer) = UnixStream::pair().unwrap();
+    drop(reader);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_wedit"));
+    command
+        .env("WEDIT_CONFIG", config)
+        .args([
+            "-d",
+            "--json",
+            "--no-open",
+            "--timeout",
+            "10",
+            "--host",
+            "127.0.0.1",
+            "-p",
+        ])
+        .arg(addr.port().to_string())
+        .arg(dir.path().join("notes.md"))
+        .stdout(OwnedFd::from(writer))
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(
+        Duration::from_secs(5),
+        command.spawn().unwrap().wait_with_output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(!output.stderr.is_empty());
+    TcpListener::bind(addr).expect("detached server still owns the port after failed output");
+}
