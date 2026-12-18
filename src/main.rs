@@ -359,7 +359,7 @@ async fn main() {
     let state = AppState {
         uploads: Default::default(),
         access_key: access::token::<6>(),
-        session_id: access::token::<16>(),
+        asset_key: access::token::<16>(),
         file_path: file_path.clone(),
         base_dir,
         filename: filename.clone(),

@@ -41,7 +41,6 @@
             state.stopped = true;
             window.close();
           } else if (msg.type === 'file_changed' || msg.type === 'cursor') {
-            if (msg.session_id) state.sessionId = msg.session_id;
             state.messages.set(msg.type, data);
           }
         };

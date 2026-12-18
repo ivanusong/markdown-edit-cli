@@ -8,7 +8,6 @@ import {
   fetchFile,
   resolveAssetUrl,
   saveFile,
-  setSessionId,
   uploadFile,
 } from '../src/api.ts';
 import { text } from '../src/i18n.ts';
@@ -41,7 +40,6 @@ class Socket extends EventTarget {
 }
 
 beforeEach(() => {
-  setSessionId('current');
   actions = [];
   sockets = [];
   reconnect = undefined;
@@ -58,7 +56,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  setSessionId(null);
   Object.assign(globalThis, original);
 });
 
@@ -73,7 +70,7 @@ function attach(dirty = true) {
 
 test('reuses early connection and only replays latest updates', () => {
   const ws = sockets[0];
-  ws.receive({ type: 'file_changed', session_id: 'current' });
+  ws.receive({ type: 'file_changed' });
   ws.receive({ type: 'cursor', line: 1, total_lines: 9 });
   ws.receive({ type: 'cursor', line: 3, total_lines: 9 });
   ws.receive({ type: 'file_changed', version: 'v2' });
@@ -84,6 +81,14 @@ test('reuses early connection and only replays latest updates', () => {
   window.dispatchEvent(new Event('pagehide'));
   expect(actions.at(-1)).toBe('pagehide-dirty');
   expect(reconnect).toBeUndefined();
+});
+
+test('handles the initial bare file_changed', () => {
+  attach();
+  sockets[0].receive({ type: 'file_changed' });
+  expect(actions).toEqual(['undefined']);
+  sockets[0].receive({ type: 'file_changed', version: 'v2' });
+  expect(actions).toEqual(['undefined', 'v2']);
 });
 
 test('acknowledges shutdown immediately even before the editor loads', () => {
@@ -105,18 +110,12 @@ test('acknowledges shutdown cleanly when editor has no unsaved work', () => {
   expect(actions).toEqual(['shutdown_ack', 'shutdown', 'close']);
 });
 
-test('reconnects with session after early network failure', () => {
+test('reconnects after early network failure with only the startup key', () => {
   sockets[0].onclose?.({ code: 1006 } as CloseEvent);
   attach();
   reconnect?.();
-  expect(sockets[1].url).toBe('ws://localhost:4101/ws?session=current');
+  expect(sockets[1].url).toBe('ws://localhost:4101/ws');
   expect(sockets[1].protocols).toEqual(['wedit', 'key.abcdefgh']);
-});
-
-test('rejects an early socket from a different session', () => {
-  sockets[0].receive({ type: 'file_changed', session_id: 'previous' });
-  attach();
-  expect(actions).toEqual(['shutdown', 'close']);
 });
 
 test('cleans up preconnection on init failure', () => {
@@ -125,7 +124,7 @@ test('cleans up preconnection on init failure', () => {
   expect(window.weditInitialSocket).toBeUndefined();
 });
 
-test('resolves API, asset and WebSocket URLs relative to a reverse-proxy subpath', () => {
+test('resolves API, asset and WebSocket URLs relative to a reverse-proxy subpath', async () => {
   sockets = [];
   const fetched: string[] = [];
   Object.assign(window, {
@@ -133,20 +132,24 @@ test('resolves API, asset and WebSocket URLs relative to a reverse-proxy subpath
   });
   preload((url: string) => {
     fetched.push(url);
-    return Promise.resolve(null);
+    return Promise.resolve(new Response(JSON.stringify({
+      asset_key: 'asset-key', version: 'v1', path: '/a.md', filename: 'a.md', content: '', mtime_ms: 0,
+    }), { status: 200 }));
   });
 
   expect(fetched).toEqual(['api/file']);
+  await fetchFile();
   expect(sockets[0].url).toBe('wss://edit.example.com/s/abc123/ws');
   expect(sockets[0].protocols).toEqual(['wedit', 'key.zyxwvuts']);
 
   sockets[0].onclose?.({ code: 1006 } as CloseEvent);
   attach();
   reconnect?.();
-  expect(sockets[1].url).toBe('wss://edit.example.com/s/abc123/ws?session=current');
+  expect(sockets[1].url).toBe('wss://edit.example.com/s/abc123/ws');
 
-  expect(resolveAssetUrl('./img/demo.png')).toBe('api/assets/img/demo.png?s=current');
-  expect(resolveAssetUrl('img/demo.png#top')).toBe('api/assets/img/demo.png?s=current#top');
+  expect(resolveAssetUrl('./img/demo.png')).toBe('api/assets/img/demo.png?s=asset-key');
+  expect(resolveAssetUrl('img/demo.png#top')).toBe('api/assets/img/demo.png?s=asset-key#top');
+  expect(resolveAssetUrl('img/demo.png?v=2#top')).toBe('api/assets/img/demo.png?v=2&s=asset-key#top');
   expect(resolveAssetUrl('https://cdn.example.com/a.png')).toBe('https://cdn.example.com/a.png');
   expect(resolveAssetUrl('/abs/a.png')).toBe('/abs/a.png');
 });
@@ -189,16 +192,17 @@ test('shows safe no-request state when the launch key is missing or malformed', 
 });
 
 test('rejects a server access-key failure with a friendly error', async () => {
-  delete window.weditInitialFile;
-  Object.assign(globalThis, {
-    fetch: async () => new Response('{}', { status: 403 }),
-  });
-  await expect(fetchFile()).rejects.toBeInstanceOf(AccessKeyError);
-  await expect(fetchFile()).rejects.toThrow(text.invalidAccessKey);
+  for (const status of [401, 403]) {
+    delete window.weditInitialFile;
+    Object.assign(globalThis, {
+      fetch: async () => new Response('{}', { status }),
+    });
+    await expect(fetchFile()).rejects.toBeInstanceOf(AccessKeyError);
+    await expect(fetchFile()).rejects.toThrow(text.invalidAccessKey);
+  }
 });
 
-test('sends X-Wedit-Key on every API fetch and adds session only to local asset/navigation URLs', async () => {
-  setSessionId('current');
+test('sends only X-Wedit-Key on API requests and uses asset_key for asset and custom CSS URLs', async () => {
   delete window.weditInitialFile;
   const requests: Array<{ url: string; init?: RequestInit }> = [];
   Object.assign(globalThis, {
@@ -212,7 +216,7 @@ test('sends X-Wedit-Key on every API fetch and adds session only to local asset/
         return new Response(JSON.stringify({ version: 'v2', ok: true, mtime_ms: 1, bytes: 1 }), { status: 200 });
       }
       return new Response(JSON.stringify({
-        version: 'v1', path: '/a.md', filename: 'a.md', content: '', mtime_ms: 0, session_id: 'current',
+        asset_key: 'asset-key', version: 'v1', path: '/a.md', filename: 'a.md', content: '', mtime_ms: 0,
       }), { status: 200 });
     },
   });
@@ -232,7 +236,9 @@ test('sends X-Wedit-Key on every API fetch and adds session only to local asset/
     expect(new Headers(request.init?.headers).get('X-Wedit-Key')).toBe('abcdefgh');
     expect(request.url).not.toContain('abcdefgh');
   }
-  expect(customCssUrl()).toBe('api/custom.css?s=current');
+  expect(customCssUrl()).toBe('api/custom.css?s=asset-key');
+  expect(resolveAssetUrl('img/a.png')).toBe('api/assets/img/a.png?s=asset-key');
+  expect(resolveAssetUrl('img/a.png?v=2#top')).toBe('api/assets/img/a.png?v=2&s=asset-key#top');
   expect(resolveAssetUrl('https://cdn.example.com/a.png')).toBe('https://cdn.example.com/a.png');
   expect(resolveAssetUrl('api/assets/a.png')).not.toContain('abcdefgh');
 });
@@ -259,8 +265,8 @@ test('a failed reconnect retries offline but stops when the port belongs to a ne
   expect(reconnect).toBeUndefined();
 });
 
-test('saving with a stale key or session signals lost access, conflicts remain recoverable', async () => {
-  for (const status of [403, 410, 409]) {
+test('saving with a stale key signals lost access, conflicts remain recoverable', async () => {
+  for (const status of [401, 403, 409]) {
     Object.assign(globalThis, { fetch: async () => new Response(null, { status }) });
     const result = saveFile('unsaved', 'old');
     if (status === 409) expect(await result).toBeNull();

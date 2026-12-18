@@ -11,7 +11,7 @@ export interface FileConfig {
 }
 
 export interface FilePayload {
-  session_id?: string;
+  asset_key: string;
   version: string;
   path: string;
   filename: string;
@@ -20,11 +20,7 @@ export interface FilePayload {
   config?: FileConfig;
 }
 
-let activeSessionId: string | null = null;
-
-export function setSessionId(id: string | null): void {
-  activeSessionId = id;
-}
+let assetKey = '';
 
 export class AccessKeyError extends Error {
   constructor(kind: 'missing' | 'invalid') {
@@ -36,21 +32,17 @@ export class AccessKeyError extends Error {
 function requestHeaders(): Record<string, string> {
   const key = window.weditAccessKey;
   if (!key) throw new AccessKeyError('missing');
-  const headers: Record<string, string> = { 'X-Wedit-Key': key };
-  if (activeSessionId) headers['X-Wedit-Session'] = activeSessionId;
-  return headers;
+  return { 'X-Wedit-Key': key };
 }
 
 function checkAccessStatus(res: Response): void {
-  if (res.status === 401 || res.status === 403 || res.status === 410) {
+  if (res.status === 401 || res.status === 403) {
     throw new AccessKeyError('invalid');
   }
 }
 
 export function customCssUrl(): string {
-  return activeSessionId
-    ? `api/custom.css?s=${encodeURIComponent(activeSessionId)}`
-    : 'api/custom.css';
+  return `api/custom.css?s=${encodeURIComponent(assetKey)}`;
 }
 
 export interface UploadResult {
@@ -69,7 +61,6 @@ export interface SaveResult {
 interface PrefetchedSocketState {
   socket: WebSocket;
   messages: Map<string, string>;
-  sessionId?: string;
   closeCode?: number;
   stopped?: boolean;
   pageHidden?: boolean;
@@ -107,7 +98,9 @@ export async function fetchFile(): Promise<FilePayload> {
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
-  return (await res.json()) as FilePayload;
+  const file = (await res.json()) as FilePayload;
+  assetKey = file.asset_key;
+  return file;
 }
 
 export async function saveFile(
@@ -201,14 +194,11 @@ export function resolveAssetUrl(rawUrl: string): string {
     return rawUrl;
   }
   const normalized = url.replace(/^\.\//, '');
-  if (!activeSessionId) {
-    return `api/assets/${normalized}`;
-  }
   const hashIdx = normalized.indexOf('#');
   const base = hashIdx >= 0 ? normalized.slice(0, hashIdx) : normalized;
   const hash = hashIdx >= 0 ? normalized.slice(hashIdx) : '';
   const sep = base.includes('?') ? '&' : '?';
-  return `api/assets/${base}${sep}s=${encodeURIComponent(activeSessionId)}${hash}`;
+  return `api/assets/${base}${sep}s=${encodeURIComponent(assetKey)}${hash}`;
 }
 
 export interface WsCursorMessage {
@@ -250,11 +240,10 @@ export function connectFileSocket(handlers: SocketHandlers): (reason?: string) =
     let msg;
     try { msg = JSON.parse(data); } catch { return; }
     if (!msg) return;
-    if (msg.type === 'shutdown' && socket?.readyState === WebSocket.OPEN) {
-      socket.send(handlers.hasUnsavedChanges() ? 'shutdown_ack_dirty' : 'shutdown_ack');
-    }
-    if (msg.type === 'shutdown' || msg.type === 'session_mismatch' ||
-        (msg.session_id && activeSessionId && msg.session_id !== activeSessionId)) {
+    if (msg.type === 'shutdown') {
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(handlers.hasUnsavedChanges() ? 'shutdown_ack_dirty' : 'shutdown_ack');
+      }
       shutdown();
       return;
     }
@@ -279,7 +268,6 @@ export function connectFileSocket(handlers: SocketHandlers): (reason?: string) =
   const disconnected = async (code: number) => {
     socket = null;
     if (closed) return;
-    if (code === 4001) return shutdown();
     // Only probe after a reconnect failed. A transient outage must remain retryable.
     if (attempt > 0 && code === 1006) {
       try {
@@ -302,15 +290,10 @@ export function connectFileSocket(handlers: SocketHandlers): (reason?: string) =
     if (!key) return shutdown();
     const wsUrl = new URL('ws', window.location.href);
     wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
-    if (activeSessionId) {
-      wsUrl.searchParams.set('session', activeSessionId);
-    }
     socket = initial?.socket
       ?? new WebSocket(wsUrl.toString(), ['wedit', `key.${key}`]);
     if (initial?.pageHidden) return stop();
-    if (initial?.stopped || (initial?.sessionId && activeSessionId && initial.sessionId !== activeSessionId)) {
-      return shutdown();
-    }
+    if (initial?.stopped) return shutdown();
     socket.addEventListener('open', () => { attempt = 0; });
     socket.addEventListener('message', event => handleMessage(event.data));
     socket.addEventListener('close', event => disconnected(event.code));

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use axum::body::Bytes;
-use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -19,11 +19,9 @@ use tokio::sync::{broadcast, watch, Notify, RwLock};
 use tracing::{debug, error, info, warn};
 
 const MAX_BODY_BYTES: usize = 100 * 1024 * 1024;
-const SESSION_HEADER: &str = "x-wedit-session";
 const UNEXPECTED_DISCONNECT_GRACE_MS: u64 = 15_000;
 const RELOAD_GRACE_MS: u64 = 3_000;
 const PENDING_NAV_TTL: Duration = Duration::from_secs(5);
-const WS_CLOSE_SESSION_MISMATCH: u16 = 4001;
 const WS_PING_INTERVAL: Duration = Duration::from_secs(2);
 const MIN_PAGEHIDE_GRACE_MS: u64 = 150;
 const RTT_GRACE_MULTIPLIER: f64 = 6.0;
@@ -59,7 +57,7 @@ struct PostCursorRequest {
 pub struct AppState {
     pub access_key: String,
     pub uploads: Arc<Mutex<std::collections::HashSet<PathBuf>>>,
-    pub session_id: String,
+    pub asset_key: String,
     pub file_path: PathBuf,
     pub base_dir: PathBuf,
     pub filename: String,
@@ -101,18 +99,13 @@ pub struct FileConfigResponse {
 
 #[derive(Serialize)]
 struct GetFileResponse {
-    session_id: String,
+    asset_key: String,
     version: String,
     path: String,
     filename: String,
     content: String,
     mtime_ms: u64,
     config: FileConfigResponse,
-}
-
-#[derive(Deserialize)]
-struct WsQuery {
-    session: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -163,6 +156,8 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/file",
             get(get_file)
+                // Probe the key after a failed WebSocket handshake without reading the file.
+                .head(|| async { StatusCode::OK })
                 .put(put_file)
                 .layer(DefaultBodyLimit::max(MAX_BODY_BYTES)),
         )
@@ -210,29 +205,7 @@ fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(ErrorResponse { error: msg.into() })).into_response()
 }
 
-fn check_session_header(
-    headers: &HeaderMap,
-    expected: &str,
-    required: bool,
-) -> Result<(), Response> {
-    match headers.get(SESSION_HEADER).and_then(|v| v.to_str().ok()) {
-        Some(actual) if actual == expected => Ok(()),
-        Some(_) => Err(json_error(StatusCode::GONE, "session mismatch")),
-        None if required => Err(json_error(StatusCode::GONE, "missing session id")),
-        None => Ok(()),
-    }
-}
-
-async fn get_file(State(state): State<AppState>, method: Method, headers: HeaderMap) -> Response {
-    if let Err(resp) = check_session_header(&headers, &state.session_id, false) {
-        return resp;
-    }
-
-    // A failed WebSocket handshake hides the HTTP status from the browser.
-    if method == Method::HEAD {
-        return StatusCode::OK.into_response();
-    }
-
+async fn get_file(State(state): State<AppState>) -> Response {
     let (content, mtime_ms, version) = match read_file_with_mtime(&state.file_path).await {
         Ok(Some((content, mtime))) => {
             let version = version(&content);
@@ -253,7 +226,7 @@ async fn get_file(State(state): State<AppState>, method: Method, headers: Header
     );
 
     Json(GetFileResponse {
-        session_id: state.session_id,
+        asset_key: state.asset_key,
         version,
         path: state.file_path.display().to_string(),
         filename: state.filename,
@@ -284,14 +257,7 @@ async fn post_cursor(
     StatusCode::NO_CONTENT
 }
 
-async fn post_exit(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    body: Option<Json<PostExitRequest>>,
-) -> Response {
-    if let Err(resp) = check_session_header(&headers, &state.session_id, true) {
-        return resp;
-    }
+async fn post_exit(State(state): State<AppState>, body: Option<Json<PostExitRequest>>) -> Response {
     let reason = match body.as_ref().and_then(|b| b.reason.as_deref()) {
         Some("saved") => "saved",
         _ => "closed",
@@ -315,7 +281,7 @@ async fn get_custom_css(
     State(state): State<AppState>,
     Query(query): Query<AssetQuery>,
 ) -> Response {
-    if query.s.as_deref() != Some(&state.session_id) {
+    if query.s.as_deref() != Some(&state.asset_key) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let Some(path) = state.custom_css.as_ref() else {
@@ -382,15 +348,7 @@ fn replace_file(path: &Path, req: &PutFileRequest) -> std::io::Result<bool> {
     }
 }
 
-async fn put_file(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(req): Json<PutFileRequest>,
-) -> Response {
-    if let Err(resp) = check_session_header(&headers, &state.session_id, true) {
-        return resp;
-    }
-
+async fn put_file(State(state): State<AppState>, Json(req): Json<PutFileRequest>) -> Response {
     let mut guard = state.last_version.clone().write_owned().await;
     let writer = state.clone();
     let bytes = req.content.len();
@@ -552,10 +510,6 @@ async fn upload_asset(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(resp) = check_session_header(&headers, &state.session_id, true) {
-        return resp;
-    }
-
     if !is_markdown(&state.file_path) {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -717,7 +671,7 @@ async fn get_asset(
     headers: HeaderMap,
     AxumPath(rel_path): AxumPath<String>,
 ) -> Response {
-    if query.s.as_deref() != Some(&state.session_id) || !is_markdown(&state.file_path) {
+    if query.s.as_deref() != Some(&state.asset_key) || !is_markdown(&state.file_path) {
         return StatusCode::FORBIDDEN.into_response();
     }
 
@@ -858,30 +812,9 @@ async fn get_asset(
         .into_response()
 }
 
-async fn ws_handler(
-    ws: WebSocketUpgrade,
-    Query(query): Query<WsQuery>,
-    State(state): State<AppState>,
-) -> Response {
-    let ws = ws.protocols(["wedit"]);
-    let mismatched = query
-        .session
-        .as_deref()
-        .is_some_and(|s| s != state.session_id);
-    if mismatched {
-        return ws.on_upgrade(|mut socket| async move {
-            let _ = socket
-                .send(Message::Text(r#"{"type":"session_mismatch"}"#.into()))
-                .await;
-            let _ = socket
-                .send(Message::Close(Some(CloseFrame {
-                    code: WS_CLOSE_SESSION_MISMATCH,
-                    reason: "session-mismatch".into(),
-                })))
-                .await;
-        });
-    }
-    ws.on_upgrade(move |socket| handle_ws(socket, state))
+async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+    ws.protocols(["wedit"])
+        .on_upgrade(move |socket| handle_ws(socket, state))
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -1081,9 +1014,9 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
 
     if !*shutdown_rx.borrow() {
         // Subscribe first so changes during the client's initial refresh are queued.
-        // The HTML preconnect races the first file response, so it cannot supply a session yet.
-        let initial = serde_json::json!({"type": "file_changed", "session_id": state.session_id});
-        let _ = socket.send(Message::Text(initial.to_string().into())).await;
+        let _ = socket
+            .send(Message::Text(r#"{"type":"file_changed"}"#.into()))
+            .await;
     }
 
     let mut ping_timer = tokio::time::interval(WS_PING_INTERVAL);
@@ -1357,7 +1290,7 @@ pub(crate) mod tests {
         let state = AppState {
             uploads: Default::default(),
             access_key: "test-key".into(),
-            session_id: "test-session".to_string(),
+            asset_key: "test-asset".to_string(),
             file_path,
             base_dir,
             filename,
@@ -1427,7 +1360,7 @@ pub(crate) mod tests {
     ) -> (u16, String, Vec<u8>) {
         let req = match body {
             Some(b) => format!(
-                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nX-Wedit-Session: test-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
                 b.len()
             ),
             None => format!(
@@ -1447,7 +1380,7 @@ pub(crate) mod tests {
             .map(|ct| format!("Content-Type: {ct}\r\n"))
             .unwrap_or_default();
         let head = format!(
-            "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nX-Wedit-Session: test-session\r\n{ct_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\n{ct_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         );
         let mut req = head.into_bytes();
@@ -1592,13 +1525,13 @@ pub(crate) mod tests {
         std::fs::write(docs_dir.join(".env"), "private").unwrap();
         for target in [
             "/api/assets/images/pic.svg",
-            "/api/assets/.env?s=test-session",
+            "/api/assets/.env?s=test-asset",
             "/api/custom.css",
         ] {
             assert_eq!(http_request(addr, "GET", target, None).await.0, 403);
         }
         assert_eq!(
-            http_request(addr, "GET", "/api/custom.css?s=test-session", None)
+            http_request(addr, "GET", "/api/custom.css?s=test-asset", None)
                 .await
                 .0,
             200
@@ -1612,19 +1545,14 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, 200);
         let (status, headers, _) =
-            http_request(addr, "GET", "/api/assets/note.html?s=test-session", None).await;
+            http_request(addr, "GET", "/api/assets/note.html?s=test-asset", None).await;
         assert_eq!(status, 200);
         assert!(headers
             .to_lowercase()
             .contains("content-disposition: attachment"));
 
-        let (status, headers, body) = http_request(
-            addr,
-            "GET",
-            "/api/assets/images/pic.svg?s=test-session",
-            None,
-        )
-        .await;
+        let (status, headers, body) =
+            http_request(addr, "GET", "/api/assets/images/pic.svg?s=test-asset", None).await;
         assert_eq!(status, 200);
         assert!(headers
             .to_ascii_lowercase()
@@ -1635,28 +1563,18 @@ pub(crate) mod tests {
         assert!(headers.to_lowercase().contains("image/svg+xml"));
         assert_eq!(body, b"<svg></svg>");
 
-        let (status, _, _) = http_request(
-            addr,
-            "GET",
-            "/api/assets/images/pic.svg?s=old-session",
-            None,
-        )
-        .await;
+        let (status, _, _) =
+            http_request(addr, "GET", "/api/assets/images/pic.svg?s=old-asset", None).await;
+        assert_eq!(status, 403);
+
+        let (status, _, _) =
+            http_request(addr, "GET", "/api/assets/../secret.txt?s=test-asset", None).await;
         assert_eq!(status, 403);
 
         let (status, _, _) = http_request(
             addr,
             "GET",
-            "/api/assets/../secret.txt?s=test-session",
-            None,
-        )
-        .await;
-        assert_eq!(status, 403);
-
-        let (status, _, _) = http_request(
-            addr,
-            "GET",
-            "/api/assets/%2e%2e/secret.txt?s=test-session",
+            "/api/assets/%2e%2e/secret.txt?s=test-asset",
             None,
         )
         .await;
@@ -1665,7 +1583,7 @@ pub(crate) mod tests {
         #[cfg(unix)]
         {
             let (status, _, _) =
-                http_request(addr, "GET", "/api/assets/escape.txt?s=test-session", None).await;
+                http_request(addr, "GET", "/api/assets/escape.txt?s=test-asset", None).await;
             assert_eq!(status, 403);
         }
     }
@@ -1800,7 +1718,7 @@ pub(crate) mod tests {
         let (get_status, _, get_body) = http_request(
             addr,
             "GET",
-            "/api/assets/assets/images/diagram.webp?s=test-session",
+            "/api/assets/assets/images/diagram.webp?s=test-asset",
             None,
         )
         .await;
@@ -2044,8 +1962,7 @@ pub(crate) mod tests {
         let (mut ws, _) = client_async(ws_request(addr), stream).await.unwrap();
         let initial = next_frame(&mut ws).await.into_text().unwrap();
         let msg: serde_json::Value = serde_json::from_str(&initial).unwrap();
-        assert_eq!(msg["type"], "file_changed");
-        assert_eq!(msg["session_id"], "test-session");
+        assert_eq!(msg, serde_json::json!({"type":"file_changed"}));
         ws
     }
 
@@ -2167,11 +2084,14 @@ pub(crate) mod tests {
             "POST /api/exit",
             "POST /api/cursor",
         ] {
-            let req = format!("{route} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
-            assert_eq!(http_raw(addr, req.as_bytes()).await.0, 403);
+            for key in ["", "X-Wedit-Key: test-asset\r\n"] {
+                let req =
+                    format!("{route} HTTP/1.1\r\nHost: {addr}\r\n{key}Connection: close\r\n\r\n");
+                assert_eq!(http_raw(addr, req.as_bytes()).await.0, 403);
+            }
         }
         // WebSocket without valid key is rejected, even when Origin matches.
-        for protocol in ["wedit", "wedit, key.wrongkey"] {
+        for protocol in ["wedit", "wedit, key.test-asset"] {
             let mut req = ws_request(addr);
             req.headers_mut()
                 .insert(header::SEC_WEBSOCKET_PROTOCOL, protocol.parse().unwrap());
@@ -2196,7 +2116,7 @@ pub(crate) mod tests {
 
         std::fs::write(tmp.path().join("a.png"), b"x").unwrap();
         assert_eq!(
-            http_request(addr, "GET", "/api/assets/a.png?s=test-session", None)
+            http_request(addr, "GET", "/api/assets/a.png?s=test-asset", None)
                 .await
                 .0,
             403
@@ -2221,45 +2141,20 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn session_id_prevents_cross_instance_writes_and_reads() {
+    async fn resource_urls_work_without_the_edit_key() {
         let tmp = tempfile::tempdir().unwrap();
-        let file_b = tmp.path().join("b.md");
-        let (addr, _) = spawn_test_server(file_b.clone()).await;
-
-        let (status, _, body) = http_request(addr, "GET", "/api/file", None).await;
-        assert_eq!(status, 200);
-        let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(parsed["session_id"], "test-session");
-
+        std::fs::write(tmp.path().join("a.png"), b"pic").unwrap();
+        let (addr, _) = spawn_test_server(tmp.path().join("note.md")).await;
         assert_eq!(http_request(addr, "HEAD", "/api/file", None).await.0, 200);
-        // Stale session header on GET /api/file returns 410 Gone
-        let stale_get = "GET /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nX-Wedit-Session: old-session\r\nConnection: close\r\n\r\n";
-        let (status, _, _) = http_raw(addr, stale_get.as_bytes()).await;
-        assert_eq!(status, 410);
-
-        // Stale or missing session header on PUT /api/file returns 410 Gone without writing file_b
-        let payload =
-            serde_json::json!({ "base_version": "missing", "content": "from a.md" }).to_string();
-        let stale_put = format!(
-            "PUT /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nX-Wedit-Session: old-session\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-            payload.len()
-        );
-        let (status, _, _) = http_raw(addr, stale_put.as_bytes()).await;
-        assert_eq!(status, 410);
-        assert!(!file_b.exists());
-
-        let missing_put = format!(
-            "PUT /api/file HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-            payload.len()
-        );
-        let (status, _, _) = http_raw(addr, missing_put.as_bytes()).await;
-        assert_eq!(status, 410);
-        assert!(!file_b.exists());
-
-        // Stale session header on POST /api/upload returns 410 Gone
-        let stale_upload = "POST /api/upload?filename=a.png HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nX-Wedit-Session: old-session\r\nContent-Type: image/png\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx";
-        let (status, _, _) = http_raw(addr, stale_upload.as_bytes()).await;
-        assert_eq!(status, 410);
+        let (_, _, body) = http_request(addr, "GET", "/api/file", None).await;
+        let file: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let key = file["asset_key"].as_str().unwrap();
+        for path in ["assets/a.png", "custom.css"] {
+            let req = format!(
+                "GET /api/{path}?s={key} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+            );
+            assert_eq!(http_raw(addr, req.as_bytes()).await.0, 200);
+        }
     }
 
     #[tokio::test]
@@ -2408,29 +2303,12 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn post_exit_validates_session_and_triggers_shutdown_with_reason() {
+    async fn post_exit_triggers_shutdown_with_reason() {
         let tmp = tempfile::tempdir().unwrap();
         let (addr, state) = spawn_test_server(tmp.path().join("note.md")).await;
 
-        // Missing session header must be rejected.
-        let body = r#"{"reason":"saved"}"#;
-        let missing_session_raw = format!(
-            "POST /api/exit HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            body.len(),
-            body
-        );
-        let (status, _, _) = http_raw(addr, missing_session_raw.as_bytes()).await;
-        assert_eq!(status, 410);
-        assert!(!*state.shutdown_tx.borrow());
-
-        // Valid session triggers graceful shutdown with the requested reason.
-        let raw = format!(
-            "POST /api/exit HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wedit-Key: test-key\r\nContent-Type: application/json\r\nX-Wedit-Session: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            state.session_id,
-            body.len(),
-            body
-        );
-        let (status, _, _) = http_raw(addr, raw.as_bytes()).await;
+        let (status, _, _) =
+            http_request(addr, "POST", "/api/exit", Some(r#"{"reason":"saved"}"#)).await;
         assert_eq!(status, 204);
         assert!(*state.shutdown_tx.borrow());
         assert_eq!(*state.exit_reason.lock().unwrap(), Some("saved"));

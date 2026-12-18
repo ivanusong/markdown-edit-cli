@@ -14,7 +14,6 @@ import {
   exitSession,
   fetchFile,
   saveFile,
-  setSessionId,
   type FilePayload,
 } from './api.ts';
 import { copyText } from './clipboard.ts';
@@ -331,7 +330,6 @@ async function bootstrap(): Promise<void> {
     ui.loadingEl.textContent = `${text.loadFailed}${msg}`;
     return;
   }
-  setSessionId(initialFile.session_id ?? null);
 
   const customFontFamily = initialFile.config?.font_family?.trim();
   if (customFontFamily) {
