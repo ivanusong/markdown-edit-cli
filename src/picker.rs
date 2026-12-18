@@ -1,28 +1,18 @@
-use std::fmt;
+mod input;
+mod view;
+
+use crossterm::event::{self, Event};
+use fuzzy_matcher::{skim::SkimMatcherV2, FuzzyMatcher};
+use input::Action;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-
-use inquire::{InquireError, Select};
-
-const HELP_MESSAGE: &str = "Type to filter, Up/Down move, Enter open, Esc cancel";
-const PAGE_SIZE: usize = 10;
 
 #[derive(Debug)]
 struct Item {
     label: String,
     path: PathBuf,
     is_dir: bool,
-}
-
-impl fmt::Display for Item {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.label)
-    }
-}
-
-// Keep the listing order stable while filtering, so directories stay first.
-fn by_index(options: &mut [(usize, i64)]) {
-    options.sort_unstable_by_key(|(index, _)| *index);
 }
 
 fn list(dir: &Path) -> Result<Vec<Item>, String> {
@@ -46,7 +36,10 @@ fn list(dir: &Path) -> Result<Vec<Item>, String> {
             continue;
         }
         let is_dir = kind.is_dir();
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let name = entry
+            .file_name()
+            .to_string_lossy()
+            .replace(char::is_control, "�");
         let label = if is_dir { format!("{name}/") } else { name };
         items.push(Item {
             label,
@@ -76,42 +69,68 @@ fn cursor_index(items: &[Item], previous: Option<&Path>) -> usize {
 }
 
 pub fn pick(dir: &Path) -> Result<Option<PathBuf>, String> {
-    let mut current =
-        fs::canonicalize(dir).map_err(|err| format!("failed to open {}: {err}", dir.display()))?;
-    if !current.is_dir() {
-        return Err(format!("not a directory: {}", dir.display()));
-    }
-
-    let mut restore = None;
-    loop {
+    let mut current = fs::canonicalize(dir).map_err(|err| err.to_string())?;
+    let matcher = SkimMatcherV2::default();
+    let mut screen = view::Screen::new().map_err(|err| err.to_string())?;
+    let mut previous = None;
+    'browse: loop {
         let items = list(&current)?;
-        if items.is_empty() {
-            return Err(format!("directory is empty: {}", current.display()));
-        }
-        let start = cursor_index(&items, restore.take().as_deref());
-        let prompt = current.display().to_string();
-        let answer = Select::new(&prompt, items)
-            .with_help_message(HELP_MESSAGE)
-            .with_page_size(PAGE_SIZE)
-            .with_starting_cursor(start)
-            .with_sorter(&by_index)
-            .prompt();
-
-        match answer {
-            Ok(item) if item.is_dir => {
-                restore = (current.parent() == Some(item.path.as_path())).then(|| current.clone());
-                current = item.path;
+        let mut index = cursor_index(&items, previous.take().as_deref());
+        let mut visible: Vec<_> = items.iter().collect();
+        let mut query = String::new();
+        let mut editing = false;
+        let mut top = 0;
+        let path = current.to_string_lossy().replace(char::is_control, "�");
+        loop {
+            let cols = screen
+                .draw(&path, &visible, index, &mut top, &query, editing)
+                .map_err(|err| err.to_string())?;
+            let Event::Key(key) = event::read().map_err(|err| err.to_string())? else {
+                continue;
+            };
+            match input::handle(
+                key,
+                &mut index,
+                visible.len(),
+                cols,
+                &mut query,
+                &mut editing,
+            ) {
+                Action::Quit => return Ok(None),
+                Action::Redraw => (),
+                Action::FilterChanged => {
+                    visible.clear();
+                    visible.extend(items.iter().filter(|item| {
+                        query.is_empty() || matcher.fuzzy_match(&item.label, &query).is_some()
+                    }));
+                    index = 0;
+                    top = 0;
+                }
+                Action::Open => {
+                    let Some(item) = visible.get(index) else {
+                        continue;
+                    };
+                    if !item.is_dir {
+                        return Ok(Some(item.path.clone()));
+                    }
+                    previous = Some(current);
+                    current = item.path.clone();
+                    continue 'browse;
+                }
+                Action::Parent => {
+                    if let Some(parent) = current.parent() {
+                        previous = Some(current.clone());
+                        current = parent.to_owned();
+                        continue 'browse;
+                    }
+                }
             }
-            Ok(item) => return Ok(Some(item.path)),
-            Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => {
-                return Ok(None)
-            }
-            Err(err) => return Err(format!("picker failed: {err}")),
         }
     }
 }
 
 #[cfg(test)]
+
 mod tests {
     use super::*;
 

@@ -58,7 +58,7 @@ wedit .env -d --no-open --json        # Print one ready event with the server PI
 wedit draft.md --host 127.0.0.1       # Local access only
 ```
 
-Pass any directory to browse it in the terminal. Type to filter, press Enter to open an entry, choose `../` to go up, or press Esc to cancel. With `-d`, selection happens before detaching. In scripts, pass a file path.
+Pass any directory to browse it in the terminal. Move with the arrow keys or `hjkl`, open with Enter or `o`, go up with Backspace or `-`, and quit with `q`. Press `/` to filter. Esc returns to navigation with the filter applied, then clears it on the next press. With `-d`, selection happens before detaching. In scripts, pass a file path.
 
 `relay` is a subcommand, so edit a file named `relay` as `wedit ./relay`.
 
