@@ -177,7 +177,7 @@ fn init_logging(verbose: bool) {
     use tracing_subscriber::{filter::Targets, prelude::*};
 
     let default_level = if verbose { "debug" } else { "warn" };
-    // 使用 Targets 替代 EnvFilter，避免为未使用的正则字段过滤引入 regex-automata（约 420 KiB）。
+    // Use Targets instead of EnvFilter to avoid pulling in regex-automata (~420 KiB) for unused regex field filtering.
     let filter: Targets = std::env::var("RUST_LOG")
         .ok()
         .and_then(|s| s.parse().ok())

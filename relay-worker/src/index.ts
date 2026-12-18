@@ -38,7 +38,7 @@ function envNumber(v: unknown, fallback: number): number {
 const BASE36_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
 const randomHex32 = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 function randomBase36(len: number): string {
-  // 252 = 36 * 7，拒绝 >= 252 的字节以避免取模偏差。
+  // 252 = 36 * 7; reject bytes >= 252 to avoid modulo bias.
   let out = "";
   const buf = new Uint8Array(32);
   while (out.length < len) {

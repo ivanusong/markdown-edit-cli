@@ -118,15 +118,16 @@ fn copy_and_compress_dir(src_root: &Path, current: &Path, dst_root: &Path) {
     }
 }
 
-/// 注入二进制版本号，唯一事实源是 git tag，仓库里的 `Cargo.toml` version 只是占位值。
+/// Injects the binary version; git tags are the single source of truth and `Cargo.toml`'s
+/// version is only a placeholder.
 ///
-/// 优先级：
-/// 1. `WEDIT_VERSION` —— CI 在 tag 构建时注入（release.yml），避免回写 Cargo.toml。
-/// 2. `git describe --tags` —— 本地 `cargo build` / `build.sh` 用，带 `-dirty` 后缀。
-/// 3. `CARGO_PKG_VERSION` —— 没有 git 的环境（源码 tarball），此时只有占位值 0.0.0-dev。
+/// Precedence:
+/// 1. `WEDIT_VERSION` -- injected by CI on tag builds (release.yml) without mutating Cargo.toml.
+/// 2. `git describe --tags` -- used by local `cargo build` / `build.sh`, with `-dirty` suffix.
+/// 3. `CARGO_PKG_VERSION` -- fallback when git is unavailable (source tarball), yielding 0.0.0-dev.
 fn emit_version() {
     println!("cargo:rerun-if-env-changed=WEDIT_VERSION");
-    // 切分支/切到 tag 时让版本号跟着变；worktree 里 .git 是文件，没有 HEAD 可跟踪。
+    // Re-evaluate version when switching branches or tags; in git worktrees `.git` is a file, so `.git/HEAD` does not exist.
     if Path::new(".git/HEAD").exists() {
         println!("cargo:rerun-if-changed=.git/HEAD");
     }

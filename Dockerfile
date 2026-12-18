@@ -1,5 +1,5 @@
-FROM harbor.a.yunfeiyun.com/library/node:24-slim AS node
-FROM harbor.a.yunfeiyun.com/library/bun:1.4.4-debian AS web
+FROM node:24-slim AS node
+FROM bun:1.4.4-debian AS web
 WORKDIR /web
 COPY web/package.json web/bun.lock ./
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
@@ -8,7 +8,7 @@ COPY web/ ./
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 RUN bun run build
 
-FROM harbor.a.yunfeiyun.com/library/rust:1.100-alpine3.22 AS builder
+FROM rust:1.100-alpine3.22 AS builder
 WORKDIR /build
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src src
@@ -21,9 +21,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked --bin wedit && cp target/release/wedit /wedit
 
 FROM scratch
-ENV TZ=Asia/Shanghai
-# scratch 没有 tzdata，只放上海一份让 TZ 生效。
-COPY --from=web /usr/share/zoneinfo/Asia/Shanghai /usr/share/zoneinfo/Asia/Shanghai
 COPY --from=builder /wedit /wedit
 USER 65534:65534
 EXPOSE 4201

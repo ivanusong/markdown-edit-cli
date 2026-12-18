@@ -15,7 +15,7 @@ pub fn token<const N: usize>() -> String {
 }
 
 pub fn base36<const LEN: usize>() -> String {
-    // 252 = 36 * 7，拒绝 >= 252 的字节以避免取模偏差。
+    // 252 = 36 * 7; reject bytes >= 252 to avoid modulo bias.
     const LIMIT: u8 = 252;
     let mut out = String::with_capacity(LEN);
     let mut buf = [0u8; 32];

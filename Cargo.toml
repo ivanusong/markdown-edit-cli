@@ -1,6 +1,6 @@
 [package]
 name = "web-editor-cli"
-# 占位值：真实版本号由 build.rs 从 git tag 推导并注入 WEDIT_VERSION，发版时无需改这里。
+# Placeholder: build.rs derives the real version from git tags and injects WEDIT_VERSION; no need to edit on release.
 version = "0.0.0-dev"
 edition = "2021"
 description = "Single-binary live web editor CLI for Markdown, code, and config files"

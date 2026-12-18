@@ -50,7 +50,7 @@ async fn tailscale_ipv4() -> Option<Ipv4Addr> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    // 命令不存在、卡住或返回非零时都静默回退，不能阻塞启动。
+    // Silently fall back if the command is missing, hangs, or exits non-zero; never block startup.
     let output = tokio::time::timeout(TAILSCALE_TIMEOUT, command.output())
         .await
         .ok()?
@@ -69,7 +69,7 @@ fn parse_tailscale_ipv4(output: &str) -> Option<Ipv4Addr> {
 }
 
 fn is_tailscale_ipv4(ip: Ipv4Addr) -> bool {
-    // Tailscale 使用 100.64.0.0/10（CGNAT），不属于公网地址。
+    // Tailscale uses 100.64.0.0/10 (CGNAT), which is not a public address range.
     let [first, second, _, _] = ip.octets();
     first == 100 && (64..=127).contains(&second)
 }
@@ -93,7 +93,7 @@ fn parse_ssh_server_ipv4(value: &str) -> Option<Ipv4Addr> {
 }
 
 async fn route_probe_ipv4() -> Option<Ipv4Addr> {
-    // UDP connect 不发送数据包，只让内核按默认路由选出本机出口地址。
+    // UDP connect sends no packets; it only asks the kernel to pick the default outbound interface address.
     let socket = UdpSocket::bind("0.0.0.0:0").await.ok()?;
     socket.connect("1.1.1.1:53").await.ok()?;
     match socket.local_addr().ok()?.ip() {

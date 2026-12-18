@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# 幂等部署 Cloudflare Workers 版 wedit 中继。默认设置随机 RELAY_TOKEN；
-# --public 开放注册并限制每条隧道 1 小时（删除已有令牌），--rotate 强制换新令牌，
-# --name <worker名>，--domain <主机名> 绑定同账号 Custom Domain，--ttl <秒> 覆盖隧道最长存活时间。
+# Idempotently deploy the Cloudflare Workers wedit relay. Sets a random RELAY_TOKEN by default;
+# --public enables open registration with a 1-hour tunnel TTL (removing any existing token),
+# --rotate replaces the token, --name <worker>, --domain <host> binds a Custom Domain in the same account,
+# and --ttl <seconds> overrides the maximum tunnel lifetime.
 set -euo pipefail
 
 PUBLIC=0
@@ -14,37 +15,37 @@ while [ $# -gt 0 ]; do
     --public) PUBLIC=1 ;;
     --rotate) ROTATE=1 ;;
     --name)
-      [ $# -ge 2 ] || { echo "--name 需要参数" >&2; exit 1; }
+      [ $# -ge 2 ] || { echo "--name requires a value" >&2; exit 1; }
       NAME="$2"
       shift
       ;;
     --name=*) NAME="${1#--name=}" ;;
     --domain)
-      [ $# -ge 2 ] || { echo "--domain 需要参数" >&2; exit 1; }
+      [ $# -ge 2 ] || { echo "--domain requires a value" >&2; exit 1; }
       DOMAIN="$2"
       shift
       ;;
     --domain=*) DOMAIN="${1#--domain=}" ;;
     --ttl)
-      [ $# -ge 2 ] || { echo "--ttl 需要参数" >&2; exit 1; }
+      [ $# -ge 2 ] || { echo "--ttl requires a value" >&2; exit 1; }
       TTL="$2"
       shift
       ;;
     --ttl=*) TTL="${1#--ttl=}" ;;
     -h|--help)
-      sed -n '2,4p' "$0" | sed 's/^# //'
+      sed -n '2,5p' "$0" | sed 's/^# //'
       exit 0
       ;;
-    *) echo "未知参数: $1" >&2; exit 1 ;;
+    *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
   shift
 done
 if [ -n "$TTL" ] && ! [[ "$TTL" =~ ^[0-9]+$ ]]; then
-  echo "--ttl 需要非负整数" >&2
+  echo "--ttl requires a non-negative integer" >&2
   exit 1
 fi
 if [ "$PUBLIC" = 1 ] && [ "$ROTATE" = 1 ]; then
-  echo "--public 与 --rotate 不能同时使用" >&2
+  echo "--public and --rotate cannot be used together" >&2
   exit 1
 fi
 if [ "$PUBLIC" = 1 ] && [ -z "$TTL" ]; then
@@ -63,7 +64,7 @@ else
 fi
 
 if ! "${WRANGLER[@]}" whoami >/dev/null 2>&1; then
-  echo "尚未登录 Cloudflare，开始登录..."
+  echo "Not logged in to Cloudflare; starting login..."
   "${WRANGLER[@]}" login
 fi
 
@@ -109,21 +110,21 @@ NEW_TOKEN=""
 if [ "$PUBLIC" = 1 ]; then
   if has_token; then
     printf 'y\n' | "${WRANGLER[@]}" secret delete RELAY_TOKEN "${NAME_ARGS[@]}" >/dev/null
-    echo "已删除 RELAY_TOKEN，实例为公开开放注册。"
+    echo "Deleted RELAY_TOKEN; this relay now allows open registration."
   else
-    echo "实例为公开开放注册（未设置 RELAY_TOKEN）。"
+    echo "This relay allows open registration (no RELAY_TOKEN set)."
   fi
 elif [ "$ROTATE" = 1 ] || ! has_token; then
   NEW_TOKEN="$(openssl rand -hex 24)"
   printf '%s' "$NEW_TOKEN" | "${WRANGLER[@]}" secret put RELAY_TOKEN "${NAME_ARGS[@]}" >/dev/null
-  echo "已设置新的 RELAY_TOKEN。"
+  echo "Set a new RELAY_TOKEN."
 fi
 
 echo
-echo "在 ~/.config/wedit/config.toml 中加入："
+echo "Add to ~/.config/wedit/config.toml:"
 echo "relay = \"${RELAY_URL}\""
 if [ -n "$NEW_TOKEN" ]; then
   echo "relay_token = \"${NEW_TOKEN}\""
 elif [ "$PUBLIC" = 0 ]; then
-  echo "# RELAY_TOKEN 已存在且未轮换，无法读回旧令牌；需要新令牌请加 --rotate"
+  echo "# RELAY_TOKEN already exists and was not rotated (existing secrets cannot be read back); pass --rotate to replace it"
 fi

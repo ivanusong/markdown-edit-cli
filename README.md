@@ -144,7 +144,7 @@ In Markdown visual mode, **Appearance** adjusts font size, line height, text wid
 
 ```toml
 # Typography & layout
-font_family = '"Inter", "PingFang SC", sans-serif'
+font_family = '"Inter", system-ui, sans-serif'
 font_size = 16
 line_height = 1.65
 content_width = 760
