@@ -21,8 +21,7 @@ html[data-theme='light'] {
   --accent: #37352f;
 
   --status-saved: #15773b;
-  --status-saving: #2563eb;
-  --toolbar-active: #2563eb;
+  --accent-blue: #2563eb;
   --status-error: #dc2626;
   --status-disconnected-bg: rgba(180, 84, 74, 0.1);
   --status-disconnected-border: rgba(180, 84, 74, 0.22);
@@ -150,8 +149,7 @@ html[data-theme='dark'] {
   --accent: rgba(255, 255, 255, 0.88);
 
   --status-saved: #22c55e;
-  --status-saving: #60a5fa;
-  --toolbar-active: #60a5fa;
+  --accent-blue: #60a5fa;
   --status-error: #f87171;
   --status-disconnected-bg: rgba(248, 113, 113, 0.12);
   --status-disconnected-border: rgba(248, 113, 113, 0.24);
@@ -630,7 +628,7 @@ body {
 }
 
 .wedit-status[data-state='saving'] svg {
-  color: var(--status-saving);
+  color: var(--accent-blue);
 }
 
 .wedit-topbar .wedit-status[data-state='error'] {
@@ -849,12 +847,13 @@ body {
 }
 
 .wedit-editor-host .milkdown .milkdown-toolbar {
+  --crepe-color-outline: var(--text-primary);
+  --crepe-color-primary: var(--accent-blue);
   align-items: center;
   gap: 2px;
   padding: 3px;
   background: var(--bg-page);
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
   box-shadow: var(--shadow-menu);
 
   .toolbar-item {
@@ -865,26 +864,14 @@ body {
     height: 30px;
     margin: 0;
     padding: 0;
-    color: var(--text-primary);
 
     svg {
       width: 18px;
       height: 18px;
-      color: inherit;
-      fill: currentColor;
     }
 
-    &:hover {
-      background: var(--bg-hover);
-    }
-
-    &.active {
-      color: var(--toolbar-active);
+    &.active:not(:active) {
       background: var(--source-selection-bg);
-    }
-
-    &:active {
-      background: var(--bg-active);
     }
   }
 
@@ -893,13 +880,6 @@ body {
     height: 18px;
     margin: 0 4px;
     background: var(--border-subtle);
-  }
-}
-
-@media (pointer: coarse), (hover: none) {
-  .wedit-editor-host .milkdown .milkdown-toolbar .toolbar-item {
-    width: 38px;
-    height: 38px;
   }
 }
 
@@ -1384,6 +1364,11 @@ body {
 }
 
 @media (pointer: coarse), (hover: none) {
+  .wedit-editor-host .milkdown .milkdown-toolbar .toolbar-item {
+    width: 38px;
+    height: 38px;
+  }
+
   :root {
     --editor-pad-top: 20px;
     --editor-pad-right: max(18px, env(safe-area-inset-right, 0px));
