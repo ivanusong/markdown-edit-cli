@@ -24,7 +24,7 @@ use tokio::{
     sync::mpsc,
     time::{sleep, timeout},
 };
-use wedit_protocol::{Fragments, Frame, Kind, MAX_FRAME, RESUME_GRACE, STREAM_STALL};
+use wedit_protocol::{flow, Fragments, Frame, Inbox, Kind, Outbox, Route, MAX_FRAME, RESUME_GRACE};
 
 #[derive(Parser)]
 struct Args {
@@ -51,13 +51,14 @@ struct Relay {
 struct Tunnel {
     secret: String,
     tx: mpsc::Sender<Frame>,
-    streams: Mutex<HashMap<u32, mpsc::Sender<Frame>>>,
+    streams: Mutex<HashMap<u32, Route>>,
     next: AtomicU32,
 }
 struct Stream {
     tunnel: Arc<Tunnel>,
     id: u32,
-    rx: mpsc::Receiver<Frame>,
+    rx: Inbox,
+    out: Outbox,
 }
 
 impl Drop for Stream {
@@ -68,26 +69,18 @@ impl Drop for Stream {
             .lock()
             .unwrap()
             .remove(&self.id)
-            .is_some()
+            .is_none()
         {
-            let _ = self.tunnel.tx.try_send(Frame::Cancel { stream: self.id });
+            return;
         }
-    }
-}
-
-impl Stream {
-    async fn send(&self, frame: Frame) -> Result<(), Status> {
-        self.tunnel
-            .tx
-            .send(frame)
-            .await
-            .map_err(|_| Status::BAD_GATEWAY)
-    }
-    async fn data(&self, kind: Kind, bytes: bytes::Bytes) -> Result<(), Status> {
-        for frame in Frame::data(self.id, kind, bytes) {
-            self.send(frame).await?;
+        // A lost cancel would leave the peer waiting forever on an exhausted window.
+        let cancel = Frame::Cancel { stream: self.id };
+        if let Err(mpsc::error::TrySendError::Full(frame)) = self.tunnel.tx.try_send(cancel) {
+            let tx = self.tunnel.tx.clone();
+            tokio::spawn(async move {
+                let _ = tx.send(frame).await;
+            });
         }
-        Ok(())
     }
 }
 
@@ -205,17 +198,12 @@ async fn run(mut socket: WebSocket, relay: Arc<Relay>) {
                     Ok(Frame::Pong) => continue,
                     Ok(frame) => {
                         let Some(key) = frame.stream() else { break };
-                        let tx = {
-                            let mut streams = tunnel.streams.lock().unwrap();
-                            if matches!(frame, Frame::End { .. } | Frame::Cancel { .. }) {
-                                streams.remove(&key)
-                            } else {
-                                streams.get(&key).cloned()
-                            }
-                        };
-                        let Some(tx) = tx else { continue };
-                        if matches!(timeout(STREAM_STALL, tx.send(frame)).await, Ok(Ok(()))) { continue }
-                        tunnel.streams.lock().unwrap().remove(&key);
+                        let mut streams = tunnel.streams.lock().unwrap();
+                        let Some(route) = streams.get(&key) else { continue };
+                        let finished = matches!(frame, Frame::End { .. } | Frame::Cancel { .. });
+                        let delivered = route.dispatch(frame);
+                        if finished || !delivered { streams.remove(&key); }
+                        if delivered { continue }
                         Frame::Cancel { stream: key }
                     }
                     Err(_) => break,
@@ -314,53 +302,60 @@ async fn forward(State(relay): State<Arc<Relay>>, req: Request) -> Result<Respon
         })
         .collect();
     let stream = tunnel.next.fetch_add(1, Ordering::Relaxed);
-    let (tx, rx) = mpsc::channel(8);
-    tunnel.streams.lock().unwrap().insert(stream, tx);
+    let (route, out, rx) = flow(stream, &tunnel.tx);
+    tunnel.streams.lock().unwrap().insert(stream, route);
     let mut channel = Stream {
         tunnel,
         id: stream,
         rx,
+        out,
     };
-    channel
-        .send(Frame::Request {
-            stream,
-            method: parts.method.to_string(),
-            path,
-            headers,
-            ws: ws.is_some(),
-        })
-        .await?;
-    if ws.is_none() {
+    let tx = &channel.tunnel.tx;
+    tx.send(Frame::Request {
+        stream,
+        method: parts.method.to_string(),
+        path,
+        headers,
+        ws: ws.is_some(),
+    })
+    .await
+    .map_err(|_| Status::BAD_GATEWAY)?;
+    let idle = Duration::from_secs(relay.args.idle_timeout);
+    let upload = async {
         let mut data = body.into_data_stream();
         let mut remaining = limit;
-        loop {
-            let chunk = tokio::select! {
-                _ = channel.tunnel.tx.closed() => return Err(Status::BAD_GATEWAY),
-                chunk = data.next() => chunk,
-            };
-            let Some(chunk) = chunk else { break };
+        while let Some(chunk) = data.next().await {
             let bytes = chunk.map_err(|_| Status::BAD_REQUEST)?;
             remaining = remaining
                 .checked_sub(bytes.len())
                 .ok_or(Status::PAYLOAD_TOO_LARGE)?;
-            channel.data(Kind::Body, bytes).await?;
+            channel
+                .out
+                .data(Kind::Body, bytes)
+                .await
+                .map_err(|_| Status::BAD_GATEWAY)?;
         }
-        channel
-            .send(Frame::End {
-                stream,
-                code: None,
-                reason: String::new(),
-            })
-            .await?;
-    }
+        tx.send(Frame::End {
+            stream,
+            code: None,
+            reason: String::new(),
+        })
+        .await
+        .map_err(|_| Status::BAD_GATEWAY)
+    };
+    // Local wedit may reject an upload before consuming any of its body.
+    let response = tokio::select! {
+        biased;
+        response = channel.rx.recv() => response,
+        _ = sleep(idle), if ws.is_some() => return Err(Status::GATEWAY_TIMEOUT),
+        result = upload, if ws.is_none() => {
+            result?;
+            timeout(idle, channel.rx.recv()).await.map_err(|_| Status::GATEWAY_TIMEOUT)?
+        }
+    };
     let Some(Frame::Response {
         status, headers, ..
-    }) = timeout(
-        Duration::from_secs(relay.args.idle_timeout),
-        channel.rx.recv(),
-    )
-    .await
-    .map_err(|_| Status::GATEWAY_TIMEOUT)?
+    }) = response
     else {
         return Err(Status::BAD_GATEWAY);
     };
@@ -417,23 +412,26 @@ async fn bridge(mut ws: WebSocket, channel: Stream) {
 }
 async fn bridge_messages(ws: &mut WebSocket, mut channel: Stream) -> Result<(), Status> {
     let mut fragments = Fragments::default();
+    // Poll one outbound message alongside incoming frames to avoid duplex deadlock.
+    let mut pending = stream::FuturesUnordered::new();
     loop {
         tokio::select! {
-            msg = ws.recv() => match msg {
-                Some(Ok(Message::Text(text))) => channel.data(Kind::Text, text.into()).await?,
-                Some(Ok(Message::Binary(data))) => channel.data(Kind::Binary, data).await?,
+            msg = ws.recv(), if pending.is_empty() => match msg {
+                Some(Ok(Message::Text(text))) => pending.push(channel.out.data(Kind::Text,text.into())),
+                Some(Ok(Message::Binary(data))) => pending.push(channel.out.data(Kind::Binary,data)),
                 Some(Ok(Message::Close(close))) => {
                     // Reading Close queues an automatic reply. Flush it before dropping the socket.
                     let _ = ws.flush().await;
                     let code = close.as_ref().map(|c| c.code);
                     let reason = close.map(|c| c.reason.to_string()).unwrap_or_default();
-                    channel.send(Frame::End { stream: channel.id, code, reason }).await?;
+                    channel.tunnel.tx.send(Frame::End { stream: channel.id, code, reason }).await.map_err(|_|Status::BAD_GATEWAY)?;
                     channel.tunnel.streams.lock().unwrap().remove(&channel.id);
                     break;
                 }
                 Some(Ok(_)) => continue,
                 _ => break,
             },
+            Some(result) = pending.next() => result.map_err(|_| Status::BAD_GATEWAY)?,
             frame = channel.rx.recv() => {
                 let message = match frame {
                     Some(Frame::Data(_, kind, bytes)) => {

@@ -1,5 +1,5 @@
 use axum::body::Body;
-use bytes::Bytes;
+
 use futures_util::{stream, SinkExt, StreamExt};
 use http_body_util::BodyExt;
 use hyper::{header, HeaderMap, Request, Uri};
@@ -20,7 +20,7 @@ use tokio_tungstenite::{
     },
     MaybeTlsStream, WebSocketStream,
 };
-use wedit_protocol::{Fragments, Frame, Kind, MAX_FRAME, RESUME_GRACE, STREAM_STALL};
+use wedit_protocol::{flow, Fragments, Frame, Inbox, Kind, Outbox, MAX_FRAME, RESUME_GRACE};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -189,11 +189,15 @@ impl Tunnel {
                     headers,
                     ws,
                 } => {
-                    let (send, recv) = mpsc::channel(8);
+                    let (route, window, recv) = flow(stream, &tx);
                     let local = self.local;
                     let out = tx.clone();
                     let abort = tasks.spawn(async move {
-                        let channel = Channel { stream, out };
+                        let channel = Channel {
+                            stream,
+                            out,
+                            window,
+                        };
                         let result = if ws {
                             channel.websocket(local, path, headers, recv).await
                         } else {
@@ -205,16 +209,15 @@ impl Tunnel {
                         }
                         stream
                     });
-                    streams.insert(stream, (send, abort));
+                    streams.insert(stream, (route, abort));
                 }
                 frame => {
                     let id = frame.stream().ok_or("invalid tunnel frame")?;
-                    let Some((send, _)) = streams.get(&id) else {
+                    let Some((route, _)) = streams.get(&id) else {
                         continue;
                     };
-                    // Leave room for scheduling bursts without stalling every other stream.
                     let cancelled = matches!(frame, Frame::Cancel { .. });
-                    if cancelled || timeout(STREAM_STALL, send.send(frame)).await.is_err() {
+                    if cancelled || !route.dispatch(frame) {
                         if let Some((_, task)) = streams.remove(&id) {
                             task.abort();
                         }
@@ -246,6 +249,7 @@ impl Tunnel {
 struct Channel {
     stream: u32,
     out: mpsc::Sender<Frame>,
+    window: Outbox,
 }
 impl Channel {
     async fn response(&self, status: u16, headers: &HeaderMap) -> Result<()> {
@@ -268,12 +272,6 @@ impl Channel {
         Ok(())
     }
 
-    async fn data(&self, kind: Kind, bytes: Bytes) -> Result<()> {
-        for frame in Frame::data(self.stream, kind, bytes) {
-            self.out.send(frame).await?;
-        }
-        Ok(())
-    }
     async fn end(&self, close: Option<CloseFrame>) -> Result<()> {
         let code = close.as_ref().map(|c| c.code.into());
         let reason = close.map(|c| c.reason.to_string()).unwrap_or_default();
@@ -293,7 +291,7 @@ impl Channel {
         method: String,
         path: String,
         headers: Vec<(String, String)>,
-        recv: mpsc::Receiver<Frame>,
+        recv: Inbox,
     ) -> Result<()> {
         let socket = TcpStream::connect(local).await?;
         let (mut sender, conn) =
@@ -318,7 +316,7 @@ impl Channel {
         let mut body = response.into_body();
         while let Some(frame) = body.frame().await {
             if let Ok(bytes) = frame?.into_data() {
-                self.data(Kind::Body, bytes).await?;
+                self.window.data(Kind::Body, bytes).await?;
             }
         }
         self.end(None).await
@@ -329,7 +327,7 @@ impl Channel {
         local: SocketAddr,
         path: String,
         headers: Vec<(String, String)>,
-        mut recv: mpsc::Receiver<Frame>,
+        mut recv: Inbox,
     ) -> Result<()> {
         let mut req = format!("ws://{local}{path}").into_client_request()?;
         for (key, value) in headers {
@@ -348,11 +346,13 @@ impl Channel {
             };
         self.response(101, response.headers()).await?;
         let mut fragments = Fragments::default();
+        let mut pending = stream::FuturesUnordered::new();
         loop {
             tokio::select! {
-                msg = ws.next() => match msg.ok_or("editor disconnected")?? {
-                    Message::Text(text) => self.data(Kind::Text,text.into()).await?,
-                    Message::Binary(bytes) => self.data(Kind::Binary,bytes).await?,
+                Some(result) = pending.next() => result?,
+                msg = ws.next(), if pending.is_empty() => match msg.ok_or("editor disconnected")?? {
+                    Message::Text(text) => pending.push(self.window.data(Kind::Text,text.into())),
+                    Message::Binary(bytes) => pending.push(self.window.data(Kind::Binary,bytes)),
                     Message::Close(close) => {
                         // Tungstenite queued the reply while reading Close.
                         let _ = ws.flush().await;

@@ -7,7 +7,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::header::{HeaderMap, CONTENT_TYPE, LOCATION};
 use hyper::{Request, StatusCode};
 use hyper_util::rt::TokioIo;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::process::{Child, Command};
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
@@ -15,13 +15,13 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{client_async, WebSocketStream};
 
-async fn http(
+async fn http_pending(
     port: u16,
     method: &str,
     path: &str,
     headers: &[(&str, &str)],
     body: Vec<u8>,
-) -> (StatusCode, HeaderMap, Bytes) {
+) -> hyper::Response<hyper::body::Incoming> {
     let stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
@@ -35,10 +35,20 @@ async fn http(
     for (k, v) in headers {
         req = req.header(*k, *v);
     }
-    let resp = sender
+    sender
         .send_request(req.body(Full::new(Bytes::from(body))).unwrap())
         .await
-        .unwrap();
+        .unwrap()
+}
+
+async fn http(
+    port: u16,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Vec<u8>,
+) -> (StatusCode, HeaderMap, Bytes) {
+    let resp = http_pending(port, method, path, headers, body).await;
     let (parts, body) = resp.into_parts();
     (
         parts.status,
@@ -329,8 +339,9 @@ async fn exercise_relay() {
     assert_eq!(event["type"], "file_changed", "{event}");
     assert_eq!(event["version"], v2);
 
-    // >256 KiB attachment exercises multi-frame upload and download.
-    let payload: Vec<u8> = (0..300 * 1024).map(|i| (i % 251) as u8).collect();
+    // Both directions must span many windows.
+    let mut payload = vec![0; 20 << 20];
+    getrandom::fill(&mut payload).unwrap();
     let upload_path = format!("{page_path}api/upload?filename=big.bin");
     let (status, _, body) = http(
         relay_port,
@@ -355,24 +366,10 @@ async fn exercise_relay() {
         "{page_path}api/assets/{}?s={asset_key}",
         upload["url"].as_str().unwrap()
     );
-    let (status, _, asset) = http(relay_port, "GET", &asset_url, &[], vec![]).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(asset.as_ref(), payload.as_slice());
-
-    // A paused 20 MiB attachment download must not block other relay streams.
-    std::fs::File::create(dir.path().join("large.png"))
-        .unwrap()
-        .set_len(20 << 20)
-        .unwrap();
-    let mut paused = TcpStream::connect(addr).await.unwrap();
-    let request = format!(
-        "GET {page_path}api/assets/large.png?s={asset_key} HTTP/1.1\r\nHost: {addr}\r\n\r\n"
-    );
-    paused.write_all(request.as_bytes()).await.unwrap();
-    let mut status = [0; 12];
-    paused.read_exact(&mut status).await.unwrap();
-    assert_eq!(&status, b"HTTP/1.1 200");
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // A paused consumer must not block other streams or lose data.
+    let paused = http_pending(relay_port, "GET", &asset_url, &[], vec![]).await;
+    assert_eq!(paused.status(), StatusCode::OK);
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let (status, _, body) = tokio::time::timeout(
         Duration::from_secs(2),
         http(relay_port, "GET", &file_path, &key_headers, vec![]),
@@ -382,7 +379,13 @@ async fn exercise_relay() {
     assert_eq!(status, StatusCode::OK);
     let file: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(file["content"], "# Updated\n");
-    drop(paused);
+    let body = tokio::time::timeout(Duration::from_secs(5), paused.into_body().collect())
+        .await
+        .expect("paused attachment download did not resume")
+        .expect("paused attachment download failed")
+        .to_bytes();
+    assert_eq!(body.len(), payload.len());
+    assert!(body == payload, "resumed download differs from upload");
 
     // Closing one tab with pagehide-saved gets a normal close reply and leaves
     // the other connection active.
@@ -434,4 +437,34 @@ async fn exercise_relay() {
     assert!(status.success(), "wedit exit status: {status}");
     wait_gone(relay_port, page_path).await;
     relay.kill().await.ok();
+}
+
+#[tokio::test]
+async fn window_waits_for_consumption_and_wakes_on_disconnect() {
+    use futures_util::FutureExt;
+    use wedit_protocol::{flow, Frame, Kind};
+
+    let (tx, mut wire) = tokio::sync::mpsc::channel(16);
+    let (route, out, mut inbox) = flow(7, &tx);
+    let send = || out.data(Kind::Body, Bytes::from_static(b"x"));
+    for _ in 0..8 {
+        send().await.unwrap();
+        assert!(route.dispatch(wire.try_recv().unwrap()));
+    }
+    assert!(send().now_or_never().is_none());
+    for _ in 0..4 {
+        inbox.recv().await.unwrap();
+    }
+    assert!(wire.try_recv().is_err());
+    inbox.recv().await.unwrap();
+    let update = wire.try_recv().unwrap();
+    assert!(matches!(update, Frame::WindowUpdate { stream: 7 }));
+    assert!(route.dispatch(update));
+    for _ in 0..4 {
+        send().now_or_never().unwrap().unwrap();
+    }
+    let mut blocked = std::pin::pin!(send());
+    assert!(blocked.as_mut().now_or_never().is_none());
+    drop(route);
+    assert!(blocked.now_or_never().unwrap().is_err());
 }

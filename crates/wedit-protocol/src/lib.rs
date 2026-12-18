@@ -1,12 +1,12 @@
 //! One binary WebSocket message per frame. Controls are UTF-8 JSON objects.
 //! Data starts with a kind byte and a big-endian u32 stream ID. For WS
 //! messages zero or more *More fragments precede the final Text/Binary.
+mod flow;
 use bytes::{BufMut, Bytes, BytesMut};
+pub use flow::{flow, Inbox, Outbox, Route};
 use serde::{Deserialize, Serialize};
 
 pub const RESUME_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
-/// Maximum head-of-line wait when a single stream's bounded queue is full.
-pub const STREAM_STALL: std::time::Duration = std::time::Duration::from_millis(150);
 pub const MAX_FRAME: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub enum Kind {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 pub enum Frame {
-    #[serde(rename = "hello_v1")]
+    #[serde(rename = "hello_v2")]
     Hello {
         resume: Option<String>,
     },
@@ -52,6 +52,9 @@ pub enum Frame {
         code: Option<u16>,
         reason: String,
     },
+    WindowUpdate {
+        stream: u32,
+    },
     Cancel {
         stream: u32,
     },
@@ -63,6 +66,7 @@ impl Frame {
             Self::Request { stream, .. }
             | Self::Response { stream, .. }
             | Self::End { stream, .. }
+            | Self::WindowUpdate { stream }
             | Self::Cancel { stream }
             | Self::Data(stream, ..) => Some(*stream),
             _ => None,
