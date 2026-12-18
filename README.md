@@ -92,13 +92,15 @@ Use `:WeditOpen [file]`, `:WeditToggle`, or `:WeditStop`. Run `:WeditStop!` to s
 
 ## Temporary public links
 
+Run `wedit notes.md --share` to share through the official free trial relay at `https://relay.wedit.app` with no setup; each link disconnects automatically after 1 hour. For long-lived or private use, self-host a relay.
+
 Build with `cargo build --release -p wedit-relay` on a trusted server. Reverse proxy a dedicated HTTPS domain to the listener with WebSocket upgrades and an appropriate upload limit.
 
 ```bash
-wedit-relay --listen 127.0.0.1:8080 --token "$TOKEN"
+wedit-relay --listen 127.0.0.1:4201 --token "$TOKEN"
 ```
 
-Save the URL and optional token in the client's `config.toml`. Sharing is opt-in.
+Save the URL and optional token in the client's `config.toml` to override the default relay. Sharing is opt-in.
 
 ```toml
 relay = "https://edit.example.com"

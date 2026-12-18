@@ -98,13 +98,15 @@ wedit draft.md --host 127.0.0.1       # 仅限本机访问
 
 ### 临时公网分享
 
+直接运行 `wedit notes.md --share` 即可通过官方免费体验中继 `https://relay.wedit.app` 分享，无需配置，每条链接 1 小时后自动断开。长期或私有使用请自建中继。
+
 在可信服务器运行 `cargo build --release -p wedit-relay`，将独立 HTTPS 域名反向代理到以下监听地址，允许 WebSocket 升级和所需的上传大小。
 
 ```bash
-wedit-relay --listen 127.0.0.1:8080 --token "$TOKEN"
+wedit-relay --listen 127.0.0.1:4201 --token "$TOKEN"
 ```
 
-在客户端的 `config.toml` 中保存中继地址和可选令牌。只有显式分享才会连接中继。
+在客户端的 `config.toml` 中保存中继地址和可选令牌以覆盖默认中继。只有显式分享才会连接中继。
 
 ```toml
 relay = "https://edit.example.com"
