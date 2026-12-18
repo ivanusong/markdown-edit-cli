@@ -5,23 +5,29 @@ description: Give the user a temporary browser link to edit a local or remote fi
 
 # wedit
 
-`wedit` starts a temporary web editor for a single UTF-8 file and exits automatically when the user closes the browser tab.
+`wedit` starts a temporary web editor for a single UTF-8 file and exits automatically when the user closes the last browser tab.
 
 ## Usage for Agents
 
-Start `wedit` as a background command with `--no-open --json`:
+To share an editing link and immediately regain control of the shell, run
 
 ```bash
-wedit .env --no-open --json
+wedit .env -d --no-open --json
 ```
 
-It emits JSONL events on `stdout`:
+With `-d` / `--detach`, stdout contains just one `ready` event with the server PID. Startup failures return a non-zero exit code.
 
 - On startup (`ready`):
   ```json
   {"event":"ready","pid":12345,"file":"/abs/path/.env","url":"http://100.64.0.1:4101/#Abcd123_","local_url":"http://127.0.0.1:4101/#Abcd123_","network_url":"http://100.64.0.1:4101/#Abcd123_"}
   ```
   Send `url` to the user (it prefers Tailscale/LAN when available, otherwise `local_url`). Keep the complete link, including the `#...` suffix.
+
+To track saves and completion, omit `-d` and keep reading the JSONL stream after `ready`.
+
+```bash
+wedit .env --no-open --json
+```
 
 - On save (`saved`):
   ```json

@@ -8,7 +8,7 @@
 
 ### 🚀 轻量、快速
 
-后端使用 Rust 编写，打包完 Web 资源的整个程序二进制尺寸仅 4MB，架构简单无后台，为快速启动、停止做了速度优化。同时为 Web 前端做了浏览器缓存优化、弱网环境优化。
+后端使用 Rust 编写，打包完 Web 资源的整个程序二进制尺寸仅 4MB，无需常驻服务，为快速启动、停止做了速度优化。同时为 Web 前端做了浏览器缓存优化、弱网环境优化。
 
 ### ✍️ 优秀的 Markdown 编辑体验
 
@@ -64,9 +64,11 @@ mise use -g github:ivanusong/web-editor-cli
 wedit notes.md                        # 编辑一个文件
 wedit notes.md --port 8080 --no-open  # 指定端口，只打印编辑地址，不开启浏览器
 wedit .env --no-open --json           # 输出 JSONL 就绪/保存/结束事件，便于 Agent 或脚本集成
+wedit notes.md -d                     # 后台编辑，就绪后释放 shell
 wedit draft.md --host 127.0.0.1       # 仅限本机访问
 ```
 
+- **后台启动。** `-d` / `--detach` 在启动就绪后立即释放 shell，启动失败时返回非零退出码。关闭最后一个标签页后后台进程仍会退出。配合 `--json` 只输出一条 `ready`（含后台 PID），需要 `saved`/`done` 事件时使用前台模式。
 - **源码编辑。** 点击行号旁的箭头，可折叠或展开语言支持的代码块。
 - **结束编辑。** 关掉最后一个标签页后，网络越慢，`wedit` 给页面刷新重连的时间就越长。在终端按 `Ctrl+C`，已保存的页面会尝试自动关闭，有未保存内容的页面会保留，方便复制。
 - **与其他编辑器同步。** 在其他编辑器里保存文件，浏览器自动更新。两边都改了，`wedit` 会暂停保存，让你选择保留哪一版。
@@ -79,6 +81,7 @@ wedit draft.md --host 127.0.0.1       # 仅限本机访问
 ```bash
 wedit notes.md --port 8080 --no-open  # 指定端口，只打印地址
 wedit .env --no-open --json           # 输出 JSONL 就绪/保存/结束事件，便于 Agent 或脚本集成
+wedit .env -d --no-open --json        # 后台启动，仅输出一条含后台 PID 的 ready 事件
 wedit draft.md --host 127.0.0.1       # 仅限本机访问
 ```
 

@@ -53,8 +53,11 @@ Markdown files auto-save by default, including in source view. Toggle Auto-save 
 ```bash
 wedit notes.md --port 8080 --no-open  # Print the URL without opening a browser
 wedit .env --no-open --json           # Emit JSONL ready/saved/done events for agents and scripts
+wedit .env -d --no-open --json        # Print one ready event with the server PID and return
 wedit draft.md --host 127.0.0.1       # Local access only
 ```
+
+With `-d` / `--detach`, `wedit` prints the editing URL and returns control to the shell once the server is listening. Startup failures return a non-zero exit code. Closing the last tab still stops the server. Omit `-d` if you need the `saved` and `done` events.
 
 By default, `wedit` listens on `127.0.0.1` using the first free port from `4101` through `4199`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `wedit --help` for all options.
 
