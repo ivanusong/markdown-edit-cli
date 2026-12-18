@@ -842,6 +842,26 @@ body {
   overflow-anchor: none;
 }
 
+.wedit-editor-host .milkdown :is(.milkdown-block-handle, .image-wrapper .operation, .image-resize-handle) {
+  z-index: 10;
+}
+
+/* Keep table handles (z-index up to 100) local and popups above the outline, below banners. */
+.wedit-editor-host .milkdown .milkdown-table-block {
+  isolation: isolate;
+}
+
+.wedit-editor-host .milkdown :is(
+  .milkdown-toolbar,
+  .milkdown-link-edit,
+  .milkdown-link-preview,
+  .milkdown-slash-menu,
+  .milkdown-latex-inline-edit,
+  .milkdown-code-block .tools:has(.language-button[data-expanded='true'])
+) {
+  z-index: 21;
+}
+
 .wedit-editor-host .milkdown :is(.milkdown-toolbar, .milkdown-link-edit, .milkdown-link-preview) {
   --crepe-color-surface: var(--bg-page);
   --crepe-color-outline: var(--text-primary);
@@ -1044,9 +1064,14 @@ body {
   pointer-events: none;
 }
 
-.wedit-editor-host .milkdown .milkdown-code-block .tools .language-button,
-.wedit-editor-host .milkdown .milkdown-code-block .tools .tools-button-group {
+.wedit-editor-host .milkdown .milkdown-code-block .tools > * {
   pointer-events: auto;
+}
+
+/* Milkdown sets inline left coordinates for a left-aligned trigger. */
+.wedit-editor-host .milkdown .milkdown-code-block .language-picker {
+  left: auto !important;
+  right: 0;
 }
 
 .wedit-editor-host .milkdown .milkdown-code-block .tools .tools-button-group button {
@@ -1447,7 +1472,8 @@ body {
 
   /* Reserve space so touch controls never cover the first line of code. */
   .wedit-editor-host .milkdown .milkdown-code-block .tools {
-    position: static;
+    position: relative;
+    inset: auto;
     flex-wrap: wrap;
     margin-bottom: 6px;
   }

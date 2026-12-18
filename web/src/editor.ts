@@ -274,6 +274,7 @@ export class MarkdownEditorController {
         event.stopPropagation();
       }
     };
+    window.addEventListener('click', this.dismissLanguagePicker, true);
     this.disposeCodeBlockCopy = installCodeBlockCopy(this.wysiwygHost);
     this.wysiwygHost.addEventListener('click', this.handleLinkClick);
     this.wysiwygHost.addEventListener('keydown', this.handleWysiwygKeyDown, true);
@@ -288,6 +289,16 @@ export class MarkdownEditorController {
     // Crepe defaults to One Dark. An empty extension restores CodeMirror's light highlighting.
     this.crepe.editor.action(setCodeMirrorTheme(theme === 'dark' ? oneDark : []));
   }
+
+  // Milkdown stops language button clicks before other pickers' window listeners run.
+  private readonly dismissLanguagePicker = (event: MouseEvent) => {
+    const button = this.wysiwygHost.querySelector<HTMLButtonElement>(
+      '.milkdown-code-block .language-button[data-expanded="true"]',
+    );
+    if (!button || !(event.target instanceof Node)) return;
+    if (button.contains(event.target) || button.nextElementSibling?.contains(event.target)) return;
+    button.click();
+  };
 
   async mount(): Promise<void> {
     await this.crepe.create();
@@ -659,6 +670,7 @@ export class MarkdownEditorController {
   }
 
   async destroy(): Promise<void> {
+    window.removeEventListener('click', this.dismissLanguagePicker, true);
     this.disposeCodeBlockCopy();
     this.outline?.destroy();
     this.frontmatterPanel.destroy();
