@@ -30,7 +30,7 @@ use wedit_protocol::{
 
 #[derive(Parser)]
 struct Args {
-    #[arg(long, default_value = "127.0.0.1:8080")]
+    #[arg(long, default_value = "127.0.0.1:4201")]
     listen: String,
     /// External base URL for absolute redirects (otherwise relative).
     #[arg(long)]

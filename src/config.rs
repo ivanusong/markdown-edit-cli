@@ -8,6 +8,7 @@ use crate::opener::RexMode;
 pub const DEFAULT_HOST: &str = "127.0.0.1";
 pub const DEFAULT_PORT_START: u16 = 4101;
 pub const DEFAULT_PORT_END: u16 = 4199;
+pub const DEFAULT_RELAY: &str = "https://relay.wedit.app";
 /// Fixed fallback used when `close_grace_ms` is unset and no ping/pong RTT sample exists yet.
 pub const DEFAULT_CLOSE_GRACE_MS: u64 = 500;
 
@@ -66,7 +67,7 @@ pub struct CliOverrides {
     #[arg(long)]
     pub host: Option<String>,
 
-    /// Share through the relay configured in config.toml
+    /// Share through https://relay.wedit.app, or the relay configured in config.toml
     #[arg(long)]
     pub share: bool,
 
@@ -261,7 +262,7 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
             .relay
             .clone()
             .or_else(|| file.relay.clone())
-            .ok_or_else(|| "--share requires relay in config.toml or --relay URL".to_string())?;
+            .unwrap_or_else(|| DEFAULT_RELAY.to_owned());
         // A one-off relay override must never receive another server's credentials.
         let saved = file
             .relay_token
@@ -511,6 +512,82 @@ mod tests {
             ..Default::default()
         };
         assert!(merge_config(&cli, &abs_assets).is_err());
+    }
+
+    #[test]
+    fn share_uses_official_relay_by_default() {
+        let cli = CliOverrides {
+            share: true,
+            ..Default::default()
+        };
+        let file = FileConfig {
+            relay_token: Some("other-token".to_string()),
+            ..Default::default()
+        };
+        let resolved = merge_config(&cli, &file).unwrap();
+        assert_eq!(
+            resolved.share,
+            Some(ShareConfig {
+                base: DEFAULT_RELAY.to_string(),
+                token: None,
+            })
+        );
+    }
+
+    #[test]
+    fn share_prefers_configured_relay_and_its_token() {
+        let cli = CliOverrides {
+            share: true,
+            ..Default::default()
+        };
+        let file = FileConfig {
+            relay: Some("https://edit.example.com".to_string()),
+            relay_token: Some("saved-token".to_string()),
+            ..Default::default()
+        };
+        let resolved = merge_config(&cli, &file).unwrap();
+        assert_eq!(
+            resolved.share,
+            Some(ShareConfig {
+                base: "https://edit.example.com".to_string(),
+                token: Some("saved-token".to_string()),
+            })
+        );
+    }
+
+    #[test]
+    fn cli_relay_override_does_not_inherit_other_relay_token() {
+        let cli = CliOverrides {
+            relay: Some("https://other.example.com".to_string()),
+            ..Default::default()
+        };
+        let file = FileConfig {
+            relay: Some("https://edit.example.com".to_string()),
+            relay_token: Some("saved-token".to_string()),
+            ..Default::default()
+        };
+        let resolved = merge_config(&cli, &file).unwrap();
+        assert_eq!(
+            resolved.share,
+            Some(ShareConfig {
+                base: "https://other.example.com".to_string(),
+                token: None,
+            })
+        );
+
+        let explicit_cli = CliOverrides {
+            relay: Some("https://other.example.com".to_string()),
+            relay_token: Some("cli-token".to_string()),
+            ..Default::default()
+        };
+        let resolved = merge_config(&explicit_cli, &file).unwrap();
+        assert_eq!(
+            resolved.share,
+            Some(ShareConfig {
+                base: "https://other.example.com".to_string(),
+                token: Some("cli-token".to_string()),
+            })
+        );
     }
 
     #[test]
