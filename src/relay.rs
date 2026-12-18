@@ -9,7 +9,7 @@ use axum::{
     routing::get,
     Router,
 };
-use clap::Parser;
+
 use futures_util::{stream, SinkExt, StreamExt};
 use serde_json::json;
 use std::{
@@ -24,12 +24,12 @@ use tokio::{
     sync::{mpsc, Notify},
     time::{sleep, timeout},
 };
-use wedit_protocol::{
+use web_editor_cli::protocol::{
     flow, header_pairs, Fragments, Frame, Inbox, Kind, Outbox, Route, MAX_FRAME, RESUME_GRACE,
 };
 
-#[derive(Parser)]
-struct Args {
+#[derive(clap::Args, Debug)]
+pub struct Args {
     #[arg(long, default_value = "127.0.0.1:4201")]
     listen: String,
     /// External base URL for absolute redirects (otherwise relative).
@@ -87,9 +87,7 @@ impl Drop for Stream {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> std::io::Result<()> {
-    let args = Args::parse();
+pub async fn run(args: Args) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(&args.listen).await?;
     eprintln!(
         "{}",
@@ -122,7 +120,7 @@ async fn register(
     }
     ws.max_message_size(MAX_FRAME)
         .max_frame_size(MAX_FRAME)
-        .on_upgrade(move |socket| run(socket, relay))
+        .on_upgrade(move |socket| run_tunnel(socket, relay))
 }
 
 fn random() -> String {
@@ -131,7 +129,7 @@ fn random() -> String {
     format!("{:032x}", u128::from_be_bytes(bytes))
 }
 
-async fn run(mut socket: WebSocket, relay: Arc<Relay>) {
+async fn run_tunnel(mut socket: WebSocket, relay: Arc<Relay>) {
     let idle = Duration::from_secs(relay.args.idle_timeout);
     let Ok(Some(Ok(Message::Binary(raw)))) = timeout(idle, socket.recv()).await else {
         return;
@@ -307,8 +305,21 @@ async fn forward(State(relay): State<Arc<Relay>>, req: Request) -> Result<Respon
         )
             .into_response());
     }
+    // Only immutable build assets are interchangeable across editor versions.
+    let target = suffix.split('?').next().unwrap();
+    if matches!(
+        parts.method,
+        axum::http::Method::GET | axum::http::Method::HEAD
+    ) && target.starts_with("/assets/")
+        && !target.ends_with(".gz")
+    {
+        let response = crate::assets::serve_embedded(&target[1..], &parts.headers);
+        if response.status() != Status::NOT_FOUND {
+            return Ok(crate::access::protect(response).await);
+        }
+    }
     let path = suffix.to_owned();
-    let ws = if path.split('?').next() == Some("/ws") {
+    let ws = if target == "/ws" {
         Some(
             WebSocketUpgrade::from_request_parts(&mut parts, &())
                 .await

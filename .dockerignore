@@ -3,7 +3,8 @@
 .dockerignore
 Dockerfile
 target
-web
+web/node_modules
+web/dist
 relay-worker
 lua
 plugin

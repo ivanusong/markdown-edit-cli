@@ -29,11 +29,4 @@ jobs:
       - name: Run tests
         env:
           WEDIT_SKIP_WEB_BUILD: "1"
-        run: |
-          cargo build --workspace
-          cargo test --workspace
-
-      - name: Check build
-        env:
-          WEDIT_SKIP_WEB_BUILD: "1"
-        run: cargo check --workspace --all-targets
+        run: cargo test --locked

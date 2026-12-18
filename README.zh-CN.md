@@ -86,6 +86,8 @@ wedit .env -d --no-open --json        # 后台启动，仅输出一条含后台 
 wedit draft.md --host 127.0.0.1       # 仅限本机访问
 ```
 
+`relay` 是子命令，编辑同名文件请使用 `wedit ./relay`。
+
 默认监听 `127.0.0.1`，从 `4101` 到 `4199` 顺序选择首个空闲端口。全部占用时，由系统分配空闲端口。用 `--port 0` 可直接让系统分配。查看全部选项用 `wedit --help`。
 
 在 Rex 以外的 SSH 或 Linux 无桌面会话中，点击终端里的链接即可编辑，`wedit` 不会在服务器上启动浏览器。除了本机地址，`wedit` 还会监听一个 IPv4 地址。优先使用 Tailscale（`tailscale ip -4`），其次使用 SSH 连接的服务端私网地址，最后尝试默认路由对应的私网地址。使用 `--no-open` 时，只要本机连着 Tailscale（且未设 `tailscale = "off"` 或 `--host`），也会一并绑定 Tailscale 地址方便直接分享链接。
@@ -100,10 +102,10 @@ wedit draft.md --host 127.0.0.1       # 仅限本机访问
 
 直接运行 `wedit notes.md --share` 即可通过官方免费体验中继 `https://relay.wedit.app` 分享，无需配置，每条链接 1 小时后自动断开。长期或私有使用请自建中继。
 
-在可信服务器运行 `cargo build --release -p wedit-relay`，将独立 HTTPS 域名反向代理到以下监听地址，允许 WebSocket 升级和所需的上传大小。
+在可信服务器上安装与客户端相同的 `wedit`，用 `relay` 子命令启动中继。将独立 HTTPS 域名反向代理到以下监听地址，允许 WebSocket 升级和所需的上传大小。
 
 ```bash
-wedit-relay --listen 127.0.0.1:4201 --token "$TOKEN"
+wedit relay --listen 127.0.0.1:4201 --token "$TOKEN"
 ```
 
 也可以用仓库根目录的 Dockerfile 构建镜像（静态二进制，scratch 运行，仅数 MB；容器内默认监听 `0.0.0.0:4201`）：
@@ -112,6 +114,8 @@ wedit-relay --listen 127.0.0.1:4201 --token "$TOKEN"
 docker build -t wedit-relay .
 docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit-relay --token "$TOKEN"
 ```
+
+`wedit relay` 直接响应 `/<id>/assets/...` 下命中内嵌资源的 `GET` 和 `HEAD` 请求。未命中的资源、`index.html` 和用户附件仍经隧道转发。Cloudflare Workers 中继仍转发全部静态资源。
 
 在客户端的 `config.toml` 中保存中继地址和可选令牌以覆盖默认中继。只有显式分享才会连接中继。
 

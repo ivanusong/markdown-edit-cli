@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub const RESUME_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
 pub const MAX_FRAME: usize = 256 * 1024;
 
-pub fn header_pairs(headers: &http::HeaderMap) -> Vec<(String, String)> {
+pub fn header_pairs(headers: &axum::http::HeaderMap) -> Vec<(String, String)> {
     headers
         .iter()
         .map(|(name, value)| {

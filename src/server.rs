@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::assets::serve_embedded;
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
@@ -10,8 +11,6 @@ use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use flate2::read::GzDecoder;
-use include_dir::{include_dir, Dir};
 use notify::RecommendedWatcher;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
@@ -29,8 +28,6 @@ const JITTER_GRACE_MULTIPLIER: f64 = 4.0;
 pub const SHUTDOWN_ACK_TIMEOUT_MS: u64 = 3_000;
 pub const SHUTDOWN_WAIT_EXTRA_MS: u64 = 500;
 const SHUTDOWN_MESSAGE: &str = r#"{"type":"shutdown"}"#;
-
-static WEB_DIST: Dir<'_> = include_dir!("$OUT_DIR/web_dist_embedded");
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -1245,7 +1242,8 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
         }
         if state.sharing && !graceful_pagehide && grace_ms > 0 {
             // Allow a browser retry after the tunnel resumes (10s backoff + HEAD probe).
-            grace_ms = grace_ms.max(wedit_protocol::RESUME_GRACE.as_millis() as u64 + 15_000);
+            grace_ms =
+                grace_ms.max(web_editor_cli::protocol::RESUME_GRACE.as_millis() as u64 + 15_000);
         }
         schedule_auto_exit(&state, grace_ms, graceful_pagehide, reload_in_flight);
     }
@@ -1276,98 +1274,6 @@ async fn serve_static(
         record_document_navigation(&state, &method, &headers);
     }
     serve_embedded(target, &headers)
-}
-
-fn accepts_gzip(headers: &HeaderMap) -> bool {
-    let Some(raw) = headers
-        .get(header::ACCEPT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-    else {
-        return false;
-    };
-
-    raw.split(',').any(|item| {
-        let mut parts = item.trim().split(';');
-        let encoding = parts.next().unwrap_or("").trim();
-        if !encoding.eq_ignore_ascii_case("gzip") && !encoding.eq_ignore_ascii_case("x-gzip") {
-            return false;
-        }
-        for param in parts {
-            let param = param.trim();
-            if let Some(q_val) = param
-                .strip_prefix("q=")
-                .or_else(|| param.strip_prefix("Q="))
-            {
-                if let Ok(q) = q_val.trim().parse::<f32>() {
-                    return q > 0.0;
-                }
-            }
-        }
-        true
-    })
-}
-
-fn cache_control_for(path: &str) -> &'static str {
-    if path.starts_with("assets/") {
-        "public, max-age=31536000, immutable"
-    } else if path == "index.html" {
-        "no-cache"
-    } else {
-        "public, max-age=3600"
-    }
-}
-
-fn serve_embedded(path: &str, headers: &HeaderMap) -> Response {
-    let mime = mime_guess::from_path(path).first_or_octet_stream();
-    let cache_control = cache_control_for(path);
-
-    if let Some(file) = WEB_DIST.get_file(path) {
-        return (
-            StatusCode::OK,
-            [
-                (header::CONTENT_TYPE, mime.as_ref().to_string()),
-                (header::CACHE_CONTROL, cache_control.to_string()),
-            ],
-            file.contents(),
-        )
-            .into_response();
-    }
-
-    let gz_path = format!("{path}.gz");
-    let Some(gz_file) = WEB_DIST.get_file(&gz_path) else {
-        return (StatusCode::NOT_FOUND, "not found").into_response();
-    };
-
-    if accepts_gzip(headers) {
-        return (
-            StatusCode::OK,
-            [
-                (header::CONTENT_TYPE, mime.as_ref().to_string()),
-                (header::CONTENT_ENCODING, "gzip".to_string()),
-                (header::VARY, "Accept-Encoding".to_string()),
-                (header::CACHE_CONTROL, cache_control.to_string()),
-            ],
-            gz_file.contents(),
-        )
-            .into_response();
-    }
-
-    let mut decoder = GzDecoder::new(gz_file.contents());
-    let mut decoded = Vec::new();
-    if std::io::Read::read_to_end(&mut decoder, &mut decoded).is_err() {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "failed to decode asset").into_response();
-    }
-
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, mime.as_ref().to_string()),
-            (header::VARY, "Accept-Encoding".to_string()),
-            (header::CACHE_CONTROL, cache_control.to_string()),
-        ],
-        decoded,
-    )
-        .into_response()
 }
 
 #[cfg(test)]
@@ -2256,27 +2162,6 @@ pub(crate) mod tests {
         assert_eq!(status, 403);
     }
 
-    #[test]
-    fn accepts_gzip_parses_header_and_q_values() {
-        let mut h = HeaderMap::new();
-        assert!(!accepts_gzip(&h));
-
-        h.insert(
-            header::ACCEPT_ENCODING,
-            "br, gzip, deflate".parse().unwrap(),
-        );
-        assert!(accepts_gzip(&h));
-
-        h.insert(header::ACCEPT_ENCODING, "gzip;q=0, br".parse().unwrap());
-        assert!(!accepts_gzip(&h));
-
-        h.insert(
-            header::ACCEPT_ENCODING,
-            "deflate, gzip;q=0.5".parse().unwrap(),
-        );
-        assert!(accepts_gzip(&h));
-    }
-
     #[tokio::test]
     async fn embedded_static_serves_gzip_and_cache_headers() {
         let tmp = tempfile::tempdir().unwrap();
@@ -2300,7 +2185,11 @@ pub(crate) mod tests {
         assert!(lower_gz.contains("cache-control: no-cache"));
 
         let mut decoded = Vec::new();
-        std::io::Read::read_to_end(&mut GzDecoder::new(gz_body.as_slice()), &mut decoded).unwrap();
+        std::io::Read::read_to_end(
+            &mut flate2::read::GzDecoder::new(gz_body.as_slice()),
+            &mut decoded,
+        )
+        .unwrap();
         assert_eq!(decoded, plain_body);
 
         // Hashed asset under ./assets/ gets immutable long-term cache header

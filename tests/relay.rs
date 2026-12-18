@@ -14,7 +14,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{client_async, WebSocketStream};
-use wedit_protocol::Frame;
+use web_editor_cli::protocol::Frame;
 
 async fn http_pending(
     port: u16,
@@ -101,7 +101,7 @@ async fn next_frame(ws: &mut WebSocketStream<TcpStream>) -> Frame {
     Frame::decode(msg.into_data()).unwrap()
 }
 
-async fn check_live_takeover(port: u16) {
+async fn check_live_takeover(port: u16, local_html: Option<&str>) {
     let connect = |resume| async move {
         let mut ws = websocket(port, "/_tunnel", Some(("authorization", "Bearer test")))
             .await
@@ -119,12 +119,42 @@ async fn check_live_takeover(port: u16) {
     assert_eq!(id, resumed_id);
     assert!(matches!(next_frame(&mut old).await, Frame::Goodbye));
 
-    // The old tunnel's cleanup must leave the route pointing to the replacement.
-    let path = format!("/{id}/ok");
-    tokio::select! {
-        frame = next_frame(&mut new) => assert!(matches!(frame, Frame::Request { path, .. } if path == "/ok")),
-        _ = http_pending(port, "GET", &path, &[], vec![]) => panic!("route lost after takeover"),
+    // This tunnel never replies. Only the built-in relay can serve these assets directly.
+    if let Some(html) = local_html {
+        let asset = html
+            .split_once("./assets/")
+            .unwrap()
+            .1
+            .split('"')
+            .next()
+            .unwrap();
+        let url = format!("/{id}/assets/{asset}?v=1");
+        for method in ["GET", "HEAD"] {
+            let (status, headers, body) = tokio::time::timeout(
+                Duration::from_secs(2),
+                http(port, method, &url, &[("accept-encoding", "gzip")], vec![]),
+            )
+            .await
+            .expect("asset was not served by the relay");
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(headers["content-encoding"], "gzip");
+            assert!(headers["cache-control"]
+                .to_str()
+                .unwrap()
+                .contains("immutable"));
+            assert_eq!(headers["x-content-type-options"], "nosniff");
+            assert_eq!(body.is_empty(), method == "HEAD");
+        }
     }
+
+    // An unknown hash with a query still goes through the tunnel.
+    let unknown = "/assets/unknown-deadbeef.js?cache=1";
+    let unknown_url = format!("/{id}{unknown}");
+    tokio::select! {
+        frame = next_frame(&mut new) => assert!(matches!(frame, Frame::Request { path, .. } if path == unknown)),
+        _ = http_pending(port, "GET", &unknown_url, &[], vec![]) => panic!("unknown hashed asset bypassed tunnel"),
+    }
+
     new.send(WsMessage::Binary(Frame::Goodbye.encode().unwrap()))
         .await
         .unwrap();
@@ -217,36 +247,9 @@ async fn closed(ws: &mut WebSocketStream<TcpStream>) -> Option<CloseCode> {
     None
 }
 
-fn relay_bin() -> std::path::PathBuf {
-    // Cargo only builds this package's own binaries for integration tests.
-    let mut build = std::process::Command::new(env!("CARGO"));
-    build.args(["build", "-p", "wedit-relay", "--message-format=json"]);
-    if !cfg!(debug_assertions) {
-        build.arg("--release");
-    }
-    let output = build.output().unwrap();
-    assert!(
-        output.status.success(),
-        "failed to build wedit-relay:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout)
-        .unwrap()
-        .lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .find_map(|message| {
-            if message["reason"] != "compiler-artifact"
-                || message["target"]["name"] != "wedit-relay"
-            {
-                return None;
-            }
-            message["executable"].as_str().map(std::path::PathBuf::from)
-        })
-        .expect("cargo did not report the wedit-relay executable")
-}
-
-async fn spawn_relay(bin: &std::path::Path, extra_args: &[&str]) -> (Child, std::net::SocketAddr) {
-    let mut relay = Command::new(bin)
+async fn spawn_relay(extra_args: &[&str]) -> (Child, std::net::SocketAddr) {
+    let mut relay = Command::new(env!("CARGO_BIN_EXE_wedit"))
+        .arg("relay")
         .args(["--listen", "127.0.0.1:0", "--token", "test"])
         .args(extra_args)
         .stderr(Stdio::piped())
@@ -296,19 +299,18 @@ fn external_relay_addr() -> Option<std::net::SocketAddr> {
 
 #[tokio::test]
 async fn relay_end_to_end() {
-    let bin = relay_bin();
-    tokio::time::timeout(Duration::from_secs(40), exercise_relay(&bin))
+    tokio::time::timeout(Duration::from_secs(40), exercise_relay())
         .await
         .unwrap();
 }
 
-async fn exercise_relay(bin: &std::path::Path) {
+async fn exercise_relay() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("notes.md"), "# Hello\n").unwrap();
     let (addr, mut relay) = if let Some(addr) = external_relay_addr() {
         (addr, None)
     } else {
-        let (relay, addr) = spawn_relay(bin, &[]).await;
+        let (relay, addr) = spawn_relay(&[]).await;
         (addr, Some(relay))
     };
     let relay_port = addr.port();
@@ -328,7 +330,7 @@ async fn exercise_relay(bin: &std::path::Path) {
 
     // Stalled uploads hit the relay idle timeout, while a bad key is rejected
     // before the body stalls the request.
-    let (mut idle_relay, idle_addr) = spawn_relay(bin, &["--idle-timeout", "1"]).await;
+    let (mut idle_relay, idle_addr) = spawn_relay(&["--idle-timeout", "1"]).await;
     let (mut idle_wedit, idle_url) = spawn_wedit(dir.path(), idle_addr.port(), 10).await;
     let (idle_base, idle_key) = idle_url.split_once('#').unwrap();
     for (key, expected) in [(idle_key, "408"), ("wrong", "403")] {
@@ -345,8 +347,6 @@ async fn exercise_relay(bin: &std::path::Path) {
         let status = websocket(relay_port, "/_tunnel", auth).await.unwrap_err();
         assert!(matches!(status.as_u16(), 401 | 403));
     }
-
-    check_live_takeover(relay_port).await;
 
     // Only proxy the outbound tunnel so dropping it simulates a network cut.
     let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -392,7 +392,9 @@ async fn exercise_relay(bin: &std::path::Path) {
         .to_str()
         .unwrap()
         .contains("text/html"));
-    assert!(String::from_utf8_lossy(&body).contains("<body"));
+    let html = String::from_utf8_lossy(&body);
+    assert!(html.contains("<body"));
+    check_live_takeover(relay_port, relay.is_some().then_some(&html)).await;
 
     // WebSocket requires the key through the subprotocol and is already connected
     // when the tunnel drops, as with a real browser tab.
@@ -577,7 +579,7 @@ async fn exercise_relay(bin: &std::path::Path) {
 #[tokio::test]
 async fn window_waits_for_consumption_and_wakes_on_disconnect() {
     use futures_util::FutureExt;
-    use wedit_protocol::{flow, Kind};
+    use web_editor_cli::protocol::{flow, Kind};
 
     let (tx, mut wire) = tokio::sync::mpsc::channel(16);
     let (route, out, mut inbox) = flow(7, &tx);

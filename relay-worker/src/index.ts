@@ -1,4 +1,4 @@
-// Cloudflare Workers relay for wedit (wire-compatible with crates/wedit-relay v2).
+// Cloudflare Workers relay for wedit (wire-compatible with wedit relay v2).
 // Frames are JSON controls (hello_v2/ready/goodbye/ping/pong/request/response/
 // end/window_update/cancel) or binary data: kind byte (0 Body, 1 Text, 2 Binary,
 // 3 TextMore, 4 BinaryMore) + u32 stream + payload, max 256KiB.

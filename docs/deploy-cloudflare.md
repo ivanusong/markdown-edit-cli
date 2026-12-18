@@ -93,4 +93,4 @@ scripts/deploy-relay.sh
   ```
 - **Limits**: Request body size defaults to 100 MiB (`MAX_BODY_SIZE` in `relay-worker/wrangler.jsonc`). Idle tunnels disconnect after 90 seconds without heartbeats.
 - **Behind a proxy**: `wedit` honors standard `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, and `NO_PROXY` environment variables when connecting to the relay.
-- **Network reachability**: `*.workers.dev` may be blocked or slow in some regions; use `--domain` with your own domain or self-host the Rust binary `wedit-relay` if needed.
+- **Network reachability**: `*.workers.dev` may be blocked or slow in some regions; use `--domain` with your own domain or self-host with `wedit relay` if needed.

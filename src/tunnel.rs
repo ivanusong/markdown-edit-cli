@@ -27,7 +27,7 @@ use tokio_tungstenite::{
     },
     MaybeTlsStream, WebSocketStream,
 };
-use wedit_protocol::{
+use web_editor_cli::protocol::{
     flow, header_pairs, Fragments, Frame, Inbox, Kind, Outbox, MAX_FRAME, RESUME_GRACE,
 };
 

@@ -1,7 +1,9 @@
 mod access;
+mod assets;
 mod config;
 mod network;
 mod opener;
+mod relay;
 mod server;
 mod tunnel;
 mod watcher;
@@ -28,11 +30,22 @@ const VERSION: &str = match option_env!("WEDIT_VERSION") {
     _ => env!("CARGO_PKG_VERSION"),
 };
 
+#[derive(clap::Subcommand, Debug)]
+enum Command {
+    /// Run the public sharing relay
+    Relay(relay::Args),
+}
+
 #[derive(Parser, Debug)]
+#[command(args_conflicts_with_subcommands = true, disable_help_subcommand = true)]
 #[command(name = "wedit", version = VERSION, about = "Live web editor for Markdown, code and configuration files")]
 struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+
     /// UTF-8 text file path to edit
-    file: PathBuf,
+    #[arg(required = true)]
+    file: Option<PathBuf>,
 
     #[command(flatten)]
     options: config::CliOverrides,
@@ -362,6 +375,16 @@ async fn finish_shutdown(
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let cli = Cli::parse();
+    if let Some(Command::Relay(args)) = cli.command {
+        if let Err(err) = relay::run(args).await {
+            eprintln!(
+                "{}",
+                serde_json::json!({"event":"relay_error","error":err.to_string()})
+            );
+            std::process::exit(1);
+        }
+        return;
+    }
     let detach_child = cli.detach_child;
     if cli.detach && !detach_child {
         if let Err(err) = launch_detached() {
@@ -396,7 +419,7 @@ async fn main() {
         }
     };
 
-    let (file_path, base_dir, filename) = match resolve_target_file(&cli.file) {
+    let (file_path, base_dir, filename) = match resolve_target_file(&cli.file.unwrap()) {
         Ok(res) => res,
         Err(err) => {
             error!(error = %err, "invalid target file path");
@@ -769,7 +792,7 @@ mod tests {
             "-v",
         ])
         .unwrap();
-        assert_eq!(cli.file, PathBuf::from(".env"));
+        assert_eq!(cli.file, Some(PathBuf::from(".env")));
         assert!(cli.options.no_open);
         assert!(cli.json);
         assert!(!cli.detach);

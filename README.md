@@ -57,6 +57,8 @@ wedit .env -d --no-open --json        # Print one ready event with the server PI
 wedit draft.md --host 127.0.0.1       # Local access only
 ```
 
+`relay` is a subcommand, so edit a file named `relay` as `wedit ./relay`.
+
 With `-d` / `--detach`, `wedit` prints the editing URL and returns control to the shell once the server is listening. Startup failures return a non-zero exit code. Closing the last tab still stops the server. Omit `-d` if you need the `saved` and `done` events.
 
 `--timeout <SECONDS>` limits how long `wedit` waits for the first editor connection. Detached sessions default to 600 seconds. Foreground sessions wait indefinitely. Use `--timeout 0` to disable the limit. Once connected, you can edit for as long as you like.
@@ -94,10 +96,10 @@ Use `:WeditOpen [file]`, `:WeditToggle`, or `:WeditStop`. Run `:WeditStop!` to s
 
 Run `wedit notes.md --share` to share through the official free trial relay at `https://relay.wedit.app` with no setup; each link disconnects automatically after 1 hour. For long-lived or private use, self-host a relay.
 
-Build with `cargo build --release -p wedit-relay` on a trusted server. Reverse proxy a dedicated HTTPS domain to the listener with WebSocket upgrades and an appropriate upload limit.
+Install `wedit` on a trusted server and run its built-in relay subcommand. Reverse proxy a dedicated HTTPS domain to the listener with WebSocket upgrades and an appropriate upload limit.
 
 ```bash
-wedit-relay --listen 127.0.0.1:4201 --token "$TOKEN"
+wedit relay --listen 127.0.0.1:4201 --token "$TOKEN"
 ```
 
 Or build the image from the Dockerfile at the repo root (static binary on scratch, a few MB; the container listens on `0.0.0.0:4201` by default):
@@ -106,6 +108,8 @@ Or build the image from the Dockerfile at the repo root (static binary on scratc
 docker build -t wedit-relay .
 docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit-relay --token "$TOKEN"
 ```
+
+`wedit relay` serves `GET` and `HEAD` requests for matching embedded files under `/<id>/assets/...` directly. Missing assets, `index.html` and user attachments still go through the tunnel. The Cloudflare Workers relay forwards all static assets.
 
 Save the URL and optional token in the client's `config.toml` to override the default relay. Sharing is opt-in.
 

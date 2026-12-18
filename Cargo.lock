@@ -1402,7 +1402,6 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
- "wedit-protocol",
 ]
 
 [[package]]
@@ -1421,31 +1420,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
-]
-
-[[package]]
-name = "wedit-protocol"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "http",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "wedit-relay"
-version = "0.1.0"
-dependencies = [
- "axum",
- "bytes",
- "clap",
- "futures-util",
- "getrandom 0.3.4",
- "serde_json",
- "tokio",
- "wedit-protocol",
 ]
 
 [[package]]
