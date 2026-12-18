@@ -3,6 +3,7 @@ mod config;
 mod network;
 mod opener;
 mod server;
+mod tunnel;
 mod watcher;
 
 use std::io::Write;
@@ -48,6 +49,18 @@ struct Cli {
     /// Bind only this host, disabling automatic Tailscale/LAN access
     #[arg(long)]
     host: Option<String>,
+
+    /// Share through the relay configured in config.toml
+    #[arg(long)]
+    share: bool,
+
+    /// Share through this HTTP(S) relay
+    #[arg(long, value_name = "URL")]
+    relay: Option<String>,
+
+    /// Bearer token for the relay handshake
+    #[arg(long)]
+    relay_token: Option<String>,
 
     /// Start in the background and return once the server is ready
     #[arg(short, long)]
@@ -134,6 +147,8 @@ struct ReadyEvent<'a> {
     local_url: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     network_url: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    relay_url: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -394,8 +409,12 @@ async fn main() {
             );
         }
     };
+    let sharing = cli.share || cli.relay.is_some();
     let cli_overrides = config::CliOverrides {
-        host: cli.host.clone(),
+        host: cli
+            .host
+            .clone()
+            .or_else(|| sharing.then(|| config::DEFAULT_HOST.to_owned())),
         port: cli.port,
         no_open: cli.no_open,
     };
@@ -505,11 +524,46 @@ async fn main() {
     let key = &state.access_key;
     let url = format!("{}/#{key}", format_browser_url(&cfg.host, actual_port));
 
-    let use_rex = cfg.open && resolve_rex_mode(cfg.rex);
+    let mut relay_url = None;
+    let tunnel = if sharing {
+        let mut local = local_addr;
+        if local.ip().is_unspecified() {
+            local.set_ip(if local.is_ipv4() {
+                std::net::Ipv4Addr::LOCALHOST.into()
+            } else {
+                std::net::Ipv6Addr::LOCALHOST.into()
+            });
+        }
+        let base = cli.relay.as_ref().or(file_cfg.relay.as_ref());
+        // A one-off relay override must never receive another server's credentials.
+        let token = cli.relay_token.as_deref().or_else(|| {
+            (base == file_cfg.relay.as_ref())
+                .then_some(file_cfg.relay_token.as_deref())
+                .flatten()
+        });
+        let result = match base {
+            Some(base) => tunnel::connect(base, token, local).await,
+            None => Err("--share requires relay in config.toml or --relay URL".into()),
+        };
+        match result {
+            Ok((link, tunnel)) => {
+                relay_url = Some(format!("{link}#{key}"));
+                Some(tunnel)
+            }
+            Err(err) => {
+                error!(error = %err, "relay startup failed");
+                fail_startup(detach_child, &format!("relay startup failed: {err}"));
+            }
+        }
+    } else {
+        None
+    };
+
+    let use_rex = !sharing && cfg.open && resolve_rex_mode(cfg.rex);
 
     let remote = !use_rex && network::remote_session();
     let mut extra = None;
-    if !use_rex && cli.host.is_none() && file_cfg.host.is_none() {
+    if !sharing && !use_rex && cli.host.is_none() && file_cfg.host.is_none() {
         let (tailscale, lan) = network::access(&file_cfg, remote, !cfg.open);
         if let Some((label, ip)) = network::candidate(tailscale, lan).await {
             let bound = match TcpListener::bind((ip, actual_port)).await {
@@ -557,12 +611,16 @@ async fn main() {
             event: "ready",
             pid: std::process::id(),
             file: &file_display,
-            url: network_url.unwrap_or(&url),
+            url: relay_url.as_deref().or(network_url).unwrap_or(&url),
+            relay_url: relay_url.as_deref(),
             local_url: &url,
             network_url,
         });
     } else {
         println!("{filename}  →  {url}");
+        if let Some(link) = &relay_url {
+            println!("Share  →  {link}");
+        }
         if let Some((label, network_url)) = &network_info {
             println!("{label}  →  {network_url}");
             if *label == "Network" {
@@ -600,6 +658,20 @@ async fn main() {
     let unconfirmed_close = state.unconfirmed_close.clone();
     let active_clients = state.active_ws_clients.clone();
     let shutdown_reason = Arc::new(Mutex::new("signal"));
+    // Keep the tunnel alive until the editor has completed its shutdown ACK.
+    let (stop, stopped) = watch::channel(false);
+    let relay_task = tunnel.map(|tunnel| {
+        let state = state.clone();
+        tokio::spawn(async move {
+            if let Err(err) = tunnel.run(stopped).await {
+                error!(error = %err, "relay disconnected");
+                if let Ok(mut reason) = state.exit_reason.lock() {
+                    reason.get_or_insert("disconnected");
+                }
+                state.shutdown_tx.send_replace(true);
+            }
+        })
+    });
     let app = router(state.clone());
     let mut shutdown = state.shutdown_tx.subscribe();
     let network_app = app.clone();
@@ -625,6 +697,10 @@ async fn main() {
         error!(error = %err, "HTTP server exited with error");
     }
 
+    if let Some(task) = relay_task {
+        stop.send_replace(true);
+        let _ = tokio::time::timeout(Duration::from_secs(2), task).await;
+    }
     info!(file = %file_display, "shutdown complete");
     if detach_child {
         return;
@@ -772,6 +848,7 @@ mod tests {
             file: "/tmp/.env",
             url: "http://100.64.0.1:4101",
             local_url: "http://127.0.0.1:4101",
+            relay_url: None,
             network_url: Some("http://100.64.0.1:4101"),
         })
         .unwrap();
@@ -787,6 +864,7 @@ mod tests {
             file: "/tmp/.env",
             url: "http://127.0.0.1:4101",
             local_url: "http://127.0.0.1:4101",
+            relay_url: None,
             network_url: None,
         })
         .unwrap();

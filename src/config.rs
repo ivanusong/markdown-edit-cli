@@ -33,6 +33,8 @@ pub enum AutoSaveMode {
 #[derive(Debug, Default, Clone, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct FileConfig {
+    pub relay: Option<String>,
+    pub relay_token: Option<String>,
     pub tailscale: TailscaleMode,
     pub auto_save: AutoSaveMode,
     pub lan: Option<bool>,

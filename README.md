@@ -90,6 +90,30 @@ With `wedit` on your `PATH`, load the plugin with [lazy.nvim](https://github.com
 
 Use `:WeditOpen [file]`, `:WeditToggle`, or `:WeditStop`. Run `:WeditStop!` to stop all plugin sessions.
 
+## Temporary public links
+
+Build with `cargo build --release -p wedit-relay` on a trusted server. Reverse proxy a dedicated HTTPS domain to the listener with WebSocket upgrades and an appropriate upload limit.
+
+```bash
+wedit-relay --listen 127.0.0.1:8080 --token "$TOKEN"
+```
+
+Save the URL and optional token in the client's `config.toml`. Sharing is opt-in.
+
+```toml
+relay = "https://edit.example.com"
+relay_token = "replace-with-server-token"
+```
+
+```bash
+wedit notes.md -d --share --no-open --json
+wedit notes.md --relay https://edit.example.com --relay-token "$TOKEN"
+```
+
+Sharing binds to loopback unless you pass `--host` and skips automatic Tailscale, LAN and Rex forwarding. After the handshake, `ready.url` and `relay_url` carry the full link. Keep using `local_url` locally. The client attempts to resume the same link after brief outages. Restarting the relay invalidates links.
+
+The in-memory relay can see content and authentication headers. Paths share a browser origin, so only allow trusted tunnel clients. Omitting the server token lets anyone with network access register a tunnel.
+
 ## Configuration
 
 `wedit` automatically loads `~/.config/wedit/config.toml` (or `$XDG_CONFIG_HOME/wedit/config.toml`) if present. CLI flags override the config file, which overrides the defaults.

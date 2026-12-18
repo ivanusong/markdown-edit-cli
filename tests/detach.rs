@@ -139,3 +139,30 @@ async fn detach_reaps_server_if_ready_output_fails() {
     assert!(!output.stderr.is_empty());
     TcpListener::bind(addr).expect("detached server still owns the port after failed output");
 }
+
+#[tokio::test]
+async fn relay_config_requires_opt_in_and_failed_share_never_reports_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.toml");
+    std::fs::write(
+        &config,
+        "relay = \"invalid\"\nrelay_token = \"private-token\"",
+    )
+    .unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wedit"));
+    cmd.env("WEDIT_CONFIG", config)
+        .args(["--no-open", "--json", "--timeout", "1", "--port", "0"])
+        .arg(dir.path().join("notes.md"));
+    let output = cmd.output().await.unwrap();
+    assert!(output.status.success());
+    let mut events =
+        serde_json::Deserializer::from_slice(&output.stdout).into_iter::<serde_json::Value>();
+    let ready = events.next().unwrap().unwrap();
+    assert_eq!(ready["event"], "ready");
+    assert!(ready.get("relay_url").is_none());
+
+    let output = cmd.args(["-d", "--share"]).output().await.unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("private-token"));
+}

@@ -40,7 +40,11 @@ wedit .env --no-open --json
   ```json
   {"event":"done","file":"/abs/path/.env","saved":true,"reason":"saved"}
   ```
-  `reason` is `"saved"` (user saved and exited via the top-right close button), `"closed"` (user closed the tab or exited without saving), `"timeout"` (no editor connected before the deadline), or `"signal"` (terminated by `SIGINT`/`SIGTERM`, e.g. `kill <pid>` to gracefully stop the session).
+  `reason` is `"saved"` (user saved and exited via the top-right close button), `"closed"` (user closed the tab or exited without saving), `"timeout"` (no editor connected before the deadline), `"disconnected"` (relay recovery failed), or `"signal"` (terminated by `SIGINT`/`SIGTERM`, e.g. `kill <pid>` to gracefully stop the session).
+
+## Temporary public links
+
+When the user requests public sharing through a trusted configured relay, run `wedit notes.md -d --share --no-open --json`. Return the full `ready.url` including the fragment. A one-off `--relay https://edit.example.com` also enables sharing. The relay can see file contents.
 
 ## Useful Flags
 

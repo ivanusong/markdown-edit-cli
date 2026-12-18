@@ -96,6 +96,30 @@ wedit draft.md --host 127.0.0.1       # 仅限本机访问
 
 设置 `lan = false` 可关闭局域网回退。显式指定 `--host` 或配置 `host` 会覆盖自动监听策略。仅限本机访问时使用 `--host 127.0.0.1`。
 
+### 临时公网分享
+
+在可信服务器运行 `cargo build --release -p wedit-relay`，将独立 HTTPS 域名反向代理到以下监听地址，允许 WebSocket 升级和所需的上传大小。
+
+```bash
+wedit-relay --listen 127.0.0.1:8080 --token "$TOKEN"
+```
+
+在客户端的 `config.toml` 中保存中继地址和可选令牌。只有显式分享才会连接中继。
+
+```toml
+relay = "https://edit.example.com"
+relay_token = "替换为服务端令牌"
+```
+
+```bash
+wedit notes.md -d --share --no-open --json
+wedit notes.md --relay https://edit.example.com --relay-token "$TOKEN"
+```
+
+分享时默认仅监听本机回环地址，跳过自动 Tailscale、LAN 和 Rex 转发。可用 `--host` 覆盖。握手成功后 `ready.url` 和 `relay_url` 包含完整分享链接，`local_url` 仍可本地使用。短暂断网会尝试恢复原链接，中继重启后需要重新分享。
+
+中继只在内存中转发，但可以看到文件内容和鉴权头。不同路径共享同一个浏览器源，仅允许可信客户端注册隧道。省略服务端令牌时，任何能连接中继的人都可注册。
+
 ### ⚙️ 配置文件
 
 默认读取 `~/.config/wedit/config.toml`（或 `$XDG_CONFIG_HOME/wedit/config.toml`），优先级：**CLI 参数 > 配置文件 > 默认值**。
