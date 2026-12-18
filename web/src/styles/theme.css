@@ -2393,7 +2393,8 @@ body {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .wedit-editor-host:not([hidden]),
+  /* Keep the fixed outline outside the transformed content. */
+  .wedit-editor-host:not([hidden]) > :not(.wedit-outline),
   .wedit-source-host:not([hidden]) {
     animation: wedit-view-in var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1);
   }
@@ -2729,48 +2730,68 @@ body {
 
 /* Markdown outline */
 .wedit-outline {
-  position: fixed; top: calc(max(76px, 14vh) + env(safe-area-inset-top, 0px)); right: 12px; z-index: 19;
-  display: flex; align-items: flex-start; flex-direction: row-reverse;
+  --row-height: 26px;
+  position: fixed;
+  top: calc(max(76px, 14vh) + env(safe-area-inset-top, 0px));
+  right: 24px;
+  z-index: 19;
+  max-width: 220px;
+  max-height: 65dvh;
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  background: linear-gradient(var(--border-strong), var(--border-strong)) left / 1px 100% no-repeat;
 }
-.wedit-outline-toggle {
-  display: flex; flex-direction: column; align-items: flex-end; max-height: 30dvh; overflow: hidden; gap: 3px;
-  width: var(--control-compact); min-height: var(--control-compact);
-  padding: var(--space-2) var(--space-1);
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-control);
-  background: var(--bg-header); backdrop-filter: blur(12px); cursor: pointer;
+
+.wedit-outline::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--row-height);
+  border-left: 2px solid var(--accent-blue);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent-blue) 9%, transparent), transparent);
+  transform: translateY(calc(var(--active-index, 0) * 100%));
+  pointer-events: none;
 }
-.wedit-outline-toggle i {
-  display: block; height: 2px; flex-shrink: 0; border-radius: 1px;
-  width: calc(14px - (var(--level, 1) - 1) * 2px);
-  background: var(--text-secondary); opacity: 0.36;
+
+.wedit-outline button {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--row-height);
+  padding: 0 6px 0 calc(14px + var(--depth) * 12px);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: var(--ui-12) var(--font-sans);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  outline-offset: -2px;
 }
-.wedit-outline-toggle:hover { background: var(--bg-hover); }
-.wedit-outline-list {
-  display: flex; flex-direction: column;
-  max-width: min(240px, 56vw); max-height: 65dvh;
-  padding: var(--space-1); overflow-y: auto; overscroll-behavior: contain;
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
-  background: var(--bg-page); box-shadow: var(--shadow-menu);
+
+.wedit-outline button[data-depth='0'] {
+  color: var(--text-primary);
+  font-weight: 550;
 }
-.wedit-outline-list[hidden] { display: none; }
-.wedit-outline-list button {
-  flex-shrink: 0; padding: 4px var(--space-2);
-  padding-inline-start: calc(var(--space-2) + (var(--level, 1) - 1) * 10px);
-  border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--text-secondary); font: inherit; font-size: var(--ui-13); line-height: 1.4;
-  text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+
+.wedit-outline button:hover {
+  background: var(--bg-hover);
 }
-.wedit-outline-list button:hover { background: var(--bg-hover); color: var(--text-primary); }
-.wedit-outline-list button[aria-current='location'] {
-  background: var(--bg-active); color: var(--accent-blue); font-weight: 500;
+
+.wedit-outline button[aria-current='location'] {
+  color: var(--accent-blue);
+  font-weight: 600;
 }
-.wedit-outline-toggle i[aria-current='location'] { background: var(--accent-blue); opacity: 1; }
-@media (max-width: 720px) {
-  .wedit-outline { right: 4px; }
-  .wedit-outline-list { max-width: 60vw; max-height: 65dvh; }
-  .wedit-outline-toggle { min-width: var(--control-touch); min-height: var(--control-touch); padding: var(--space-2); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .wedit-outline::before {
+    transition: transform var(--motion-normal) cubic-bezier(0.23, 1, 0.32, 1);
+  }
 }
-.wedit-outline[hidden] { display: none; }
+
 @media print {
   .wedit-outline { display: none; }
 }
