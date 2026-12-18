@@ -61,7 +61,7 @@ mise use -g github:ivanusong/web-editor-cli
 ### 📝 使用
 
 ```Shell
-wedit .                               # 从当前目录选择文件
+wedit                                 # 从当前目录选择文件，等同于 wedit .
 wedit notes.md                        # 编辑一个文件
 wedit notes.md --port 8080 --no-open  # 指定端口，只打印编辑地址，不开启浏览器
 wedit .env --no-open --json           # 输出 JSONL 就绪/保存/结束事件，便于 Agent 或脚本集成

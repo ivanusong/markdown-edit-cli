@@ -51,7 +51,7 @@ Markdown files auto-save by default, including in source view. Toggle Auto-save 
 ## Common commands
 
 ```bash
-wedit .                               # Pick a file in the current directory
+wedit                                 # Pick a file in the current directory (same as wedit .)
 wedit notes.md --port 8080 --no-open  # Print the URL without opening a browser
 wedit .env --no-open --json           # Emit JSONL ready/saved/done events for agents and scripts
 wedit .env -d --no-open --json        # Print one ready event with the server PID and return

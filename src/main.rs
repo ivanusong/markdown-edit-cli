@@ -45,8 +45,8 @@ struct Cli {
     command: Option<Command>,
 
     /// UTF-8 text file to edit or directory to browse interactively
-    #[arg(required_unless_present = "config")]
-    file: Option<PathBuf>,
+    #[arg(default_value = ".")]
+    file: PathBuf,
 
     /// Edit the wedit configuration file (creates a commented template if missing)
     #[arg(long, conflicts_with = "file")]
@@ -407,12 +407,12 @@ async fn main() {
     // The child replays the original arguments with stdin disconnected.
     let picked = if detach_child {
         cli.picked_file
-    } else if let Some(dir) = cli.file.as_deref().filter(|p| p.is_dir()) {
+    } else if !cli.config && cli.file.is_dir() {
         if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
             eprintln!("Directory selection requires an interactive terminal. Specify a file path.");
             std::process::exit(1);
         }
-        match picker::pick(dir) {
+        match picker::pick(&cli.file) {
             Ok(Some(path)) => Some(path),
             Ok(None) => return,
             Err(err) => {
@@ -456,7 +456,7 @@ async fn main() {
         }
         path
     } else {
-        picked.or(cli.file).unwrap()
+        picked.unwrap_or(cli.file)
     };
 
     // When editing the config file itself (`--config`), fall back to defaults if the
@@ -866,7 +866,7 @@ mod tests {
             "-v",
         ])
         .unwrap();
-        assert_eq!(cli.file, Some(PathBuf::from(".env")));
+        assert_eq!(cli.file, Path::new(".env"));
         assert!(cli.options.no_open);
         assert!(cli.json);
         assert!(!cli.detach);
@@ -887,11 +887,12 @@ mod tests {
         // `--config` edits the config file directly and conflicts with a positional file path.
         let edit_cfg = Cli::try_parse_from(["wedit", "--config", "--no-open", "-d"]).unwrap();
         assert!(edit_cfg.config);
-        assert!(edit_cfg.file.is_none());
         assert!(edit_cfg.options.no_open);
         assert!(edit_cfg.detach);
         assert!(Cli::try_parse_from(["wedit", "README.md", "--config"]).is_err());
-        assert!(Cli::try_parse_from(["wedit"]).is_err());
+        for args in [vec!["wedit"], vec!["wedit", "-d"], vec!["wedit", "."]] {
+            assert_eq!(Cli::try_parse_from(args).unwrap().file, Path::new("."));
+        }
 
         // Removed flags should be rejected.
         for removed in [

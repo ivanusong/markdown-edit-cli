@@ -262,14 +262,12 @@ async fn config_flag_creates_template_preserves_existing_and_recovers_broken_fil
 #[test]
 fn directory_requires_a_terminal_before_startup() {
     let dir = tempfile::tempdir().unwrap();
-    for detached in [false, true] {
+    for args in [vec![], vec!["-d"], vec!["."], vec![".", "-d"]] {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_wedit"));
-        if detached {
-            command.arg("-d");
-        }
         let output = command
+            .current_dir(dir.path())
+            .args(args)
             .args(["--json", "--no-open", "--timeout", "1"])
-            .arg(dir.path())
             .output()
             .unwrap();
         assert!(!output.status.success());
