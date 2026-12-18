@@ -1,3 +1,4 @@
+import { configureHeadingBackspace } from './heading-backspace.ts';
 import { installOutline } from './outline.ts';
 import { installCodeBlockCopy } from './code-block-copy.ts';
 import { isTouchDevice, loadWrapPreference, saveWrapPreference } from './editor-preferences.ts';
@@ -179,6 +180,7 @@ export class MarkdownEditorController {
     });
 
     this.crepe.editor
+      .config(configureHeadingBackspace)
       .config((ctx) => {
         ctx.update(uploadConfig.key, (prev) => ({
           ...prev,
