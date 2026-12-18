@@ -1,4 +1,4 @@
-# Agent 时代你的最小编辑器
+# AGENTS 时代你的最小编辑器
 
 [English](README.md)
 
