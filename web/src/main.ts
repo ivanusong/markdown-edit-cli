@@ -1,6 +1,7 @@
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame.css';
 import './styles/theme.css';
+import { mountTypography } from './typography.ts';
 import { shortcutRows } from './shortcuts.ts';
 import { isChinese, text } from './i18n.ts';
 import { chevronsIcon } from './icons.ts';
@@ -95,9 +96,12 @@ function buildShell(root: HTMLElement) {
               aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
             >${SOURCE_ICON}<span class="wedit-menu-label">${text.sourceShort}</span></button>
             <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-theme-btn"
-              aria-haspopup="menu" aria-label="${text.theme}" title="${text.theme}"
+              aria-haspopup="dialog" aria-label="${text.theme}" title="${text.theme}"
             ></button>
-            <div class="wedit-fm-menu wedit-theme-menu" id="wedit-theme-menu" popover="auto" role="menu"></div>
+            <div class="wedit-fm-menu wedit-theme-menu" id="wedit-theme-menu" popover="auto" role="dialog" aria-label="${text.theme}">
+              <div class="wedit-segments wedit-themes"></div>
+              <div class="wedit-typography" hidden></div>
+            </div>
           </div>
           <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-exit-btn"
             aria-label="${text.exit}" title="${text.exit}"
@@ -172,6 +176,7 @@ function buildShell(root: HTMLElement) {
     moreGroup: root.querySelector<HTMLDivElement>('#wedit-more-group')!,
     modeBtn: root.querySelector<HTMLButtonElement>('#wedit-mode-btn')!,
     themeBtn: root.querySelector<HTMLButtonElement>('#wedit-theme-btn')!,
+    typography: root.querySelector<HTMLElement>('.wedit-typography')!,
     themeMenu: root.querySelector<HTMLDivElement>('#wedit-theme-menu')!,
     exitBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-btn')!,
     exitDialog: root.querySelector<HTMLDivElement>('#wedit-exit-dialog')!,
@@ -273,27 +278,27 @@ async function bootstrap(): Promise<void> {
   let themePreference: ThemePreference = getInitialPreference();
   ui.themeBtn.popoverTargetElement = ui.themeMenu;
 
+  const themeOptions = ui.themeMenu.querySelector<HTMLElement>('.wedit-themes')!;
+  themeOptions.innerHTML = Object.entries(themes).map(([opt, { icon, label }]) =>
+    `<button type="button" data-theme-option="${opt}">${icon}${label}</button>`,
+  ).join('');
   const renderTheme = () => {
     applyTheme(resolveTheme(themePreference));
     const current = themes[themePreference];
-    ui.themeBtn.innerHTML = current.icon + `<span class="wedit-menu-label">${current.label}</span>${chevronsIcon('wedit-menu-caret')}`;
+    ui.themeBtn.innerHTML = current.icon + `<span class="wedit-menu-label">${text.theme}</span>${chevronsIcon('wedit-menu-caret')}`;
     ui.themeBtn.title = `${text.theme} (${current.label})`;
     ui.themeBtn.setAttribute('aria-label', ui.themeBtn.title);
-    ui.themeMenu.innerHTML = Object.entries(themes).map(([opt, { icon, label }]) => {
-      const selected = opt === themePreference;
-      return `<button type="button" class="wedit-fm-menu-item wedit-theme-option" role="menuitemradio" aria-checked="${selected}" data-theme-option="${opt}">
-        <span class="wedit-theme-option-icon" aria-hidden="true">${icon}</span>
-        <span class="wedit-theme-option-label">${label}</span>
-        <span class="wedit-theme-option-check" aria-hidden="true">${CHECK_ICON}</span>
-      </button>`;
-    }).join('');
+    for (const button of themeOptions.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.themeOption === themePreference));
+    }
   };
   renderTheme();
   watchSystemTheme(renderTheme);
 
   ui.themeMenu.addEventListener('beforetoggle', (event) => {
     if ((event as ToggleEvent).newState !== 'open') return;
-    const rect = ui.themeBtn.getBoundingClientRect();
+    const rect = (compact.matches ? ui.moreBtn : ui.themeBtn).getBoundingClientRect();
+    ui.themeMenu.style.maxHeight = `calc(100dvh - ${rect.bottom + 16}px)`;
     ui.themeMenu.style.top = `${rect.bottom + 4}px`;
     ui.themeMenu.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
   });
@@ -305,8 +310,6 @@ async function bootstrap(): Promise<void> {
     themePreference = next;
     saveThemePreference(next);
     renderTheme();
-    ui.themeMenu.hidePopover();
-    setMoreMenuOpen(false);
   });
 
   // Load initial file from backend
@@ -325,30 +328,7 @@ async function bootstrap(): Promise<void> {
   if (customFontFamily) {
     document.documentElement.style.setProperty('--wedit-font-sans', customFontFamily);
   }
-  if (initialFile.config?.font_size && initialFile.config.font_size > 0) {
-    document.documentElement.style.setProperty(
-      '--wedit-font-size',
-      `${initialFile.config.font_size}px`,
-    );
-  }
-  if (initialFile.config?.line_height && initialFile.config.line_height > 0) {
-    document.documentElement.style.setProperty(
-      '--wedit-line-height',
-      String(initialFile.config.line_height),
-    );
-  }
-  if (initialFile.config?.content_width && initialFile.config.content_width > 0) {
-    document.documentElement.style.setProperty(
-      '--editor-max-width',
-      `${initialFile.config.content_width}px`,
-    );
-  }
-  if (initialFile.config?.text_align === 'justify' || initialFile.config?.text_align === 'left') {
-    document.documentElement.style.setProperty(
-      '--wedit-text-align',
-      initialFile.config.text_align,
-    );
-  }
+  if (isMarkdown(initialFile.filename)) mountTypography(ui.typography, initialFile.config);
   if (initialFile.config?.has_custom_css) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
@@ -697,6 +677,7 @@ async function bootstrap(): Promise<void> {
       ui.modeBtn.setAttribute('aria-label', label);
       ui.modeBtn.innerHTML = SOURCE_ICON + `<span class="wedit-menu-label">${shortLabel}</span>`;
       ui.wrapBtn.hidden = mode !== 'source';
+      ui.typography.hidden = mode !== 'wysiwyg';
       renderShortcuts(mode);
     };
     renderModeButton('wysiwyg');

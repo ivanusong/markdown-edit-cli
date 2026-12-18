@@ -1,8 +1,8 @@
+import { getThemeField, setThemeField, type ThemePreference } from './preferences.ts';
+
 export type ThemeMode = 'light' | 'dark';
 /** Saved user choice; 'auto' follows the browser/system prefers-color-scheme. */
-export type ThemePreference = ThemeMode | 'auto';
-
-const STORAGE_KEY = 'wedit-theme';
+export type { ThemePreference };
 
 const THEME_COLORS: Record<ThemeMode, string> = {
   light: '#ffffff',
@@ -14,12 +14,7 @@ function getSystemTheme(): ThemeMode {
 }
 
 export function getSavedPreference(): ThemePreference | null {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : null;
-  } catch {
-    return null;
-  }
+  return getThemeField();
 }
 
 export function getInitialPreference(): ThemePreference {
@@ -39,11 +34,7 @@ export function applyTheme(theme: ThemeMode): void {
 }
 
 export function saveThemePreference(preference: ThemePreference): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, preference);
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
+  setThemeField(preference);
 }
 
 export function watchSystemTheme(onChange: (theme: ThemeMode) => void): () => void {

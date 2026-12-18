@@ -86,6 +86,8 @@ wedit draft.md --host 127.0.0.1       # 仅限本机访问
 
 默认读取 `~/.config/wedit/config.toml`（或 `$XDG_CONFIG_HOME/wedit/config.toml`），优先级：**CLI 参数 > 配置文件 > 默认值**。
 
+Markdown 可视化模式下，在「外观」中调整字号、行距、正文宽度和对齐方式。修改过的项目优先于配置文件，点击「恢复默认排版」可撤销这些覆盖。主题、源码自动换行和排版偏好保存在浏览器 Cookie 中，同一主机名的不同端口共用。字体仍由配置文件指定。
+
 ```toml
 # 编辑器字体与排版（示例）
 font_family = '"Inter", "PingFang SC", sans-serif'

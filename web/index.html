@@ -50,7 +50,9 @@
       })();
       (function () {
         try {
-          var saved = localStorage.getItem('wedit-theme');
+          var match = document.cookie.match(/(?:^|;\s*)wedit_appearance=([^;]*)/);
+          var saved = match ? JSON.parse(decodeURIComponent(match[1]))?.theme : null;
+          if (!saved) saved = localStorage.getItem('wedit-theme');
           var theme =
             saved === 'light' || saved === 'dark'
               ? saved

@@ -1,30 +1,25 @@
 import type { FileConfig } from './api.ts';
 import { isMarkdown } from './languages.ts';
+import { getWrapField, setWrapField } from './preferences.ts';
 
 export function shouldAutoSave(mode: FileConfig['auto_save'], filename: string): boolean {
   return mode === 'all' || ((mode ?? 'md') === 'md' && isMarkdown(filename));
 }
 
-const WRAP_STORAGE_KEY = 'wedit-source-wrap';
-
 export function isTouchDevice(): boolean {
-  return window.matchMedia('(pointer: coarse), (hover: none)').matches;
+  try {
+    return window.matchMedia('(pointer: coarse), (hover: none)').matches;
+  } catch {
+    return false;
+  }
 }
 
 export function loadWrapPreference(): boolean {
-  try {
-    const saved = localStorage.getItem(WRAP_STORAGE_KEY);
-    if (saved === 'true' || saved === 'false') return saved === 'true';
-  } catch {
-    // Use the device default when storage is unavailable.
-  }
+  const saved = getWrapField();
+  if (saved !== null) return saved;
   return isTouchDevice();
 }
 
 export function saveWrapPreference(enabled: boolean): void {
-  try {
-    localStorage.setItem(WRAP_STORAGE_KEY, String(enabled));
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
+  setWrapField(enabled);
 }

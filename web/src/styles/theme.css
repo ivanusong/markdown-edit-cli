@@ -1404,12 +1404,6 @@ body {
     font-size: var(--ui-16) !important;
   }
 
-  /* Touch devices pin body typography to 17px: font_size config is desktop-only,
-     and >= 16px prevents iOS Safari from auto-zooming focused editors. */
-  :root {
-    --wedit-font-size: 17px !important;
-  }
-
   .wedit-editor-host .milkdown .ProseMirror {
     font-size: var(--wedit-font-size) !important;
     overflow-wrap: anywhere;
@@ -2687,45 +2681,69 @@ body {
 .wedit-theme-menu {
   inset: auto 12px auto auto;
   margin: 0;
-  min-width: 156px;
+  width: min(304px, calc(100vw - 32px));
+  min-width: 0;
+  padding: 12px;
   transform-origin: top right;
+  color: var(--text-primary);
+  font: 500 var(--ui-13) var(--font-sans);
+  overscroll-behavior: contain;
 }
 
-.wedit-theme-option {
-  gap: var(--space-2);
-}
-
-.wedit-theme-option-icon {
+.wedit-theme-menu button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
+  gap: 4px;
+  border: 0;
+  border-radius: var(--radius-control);
+  padding: 0 6px;
+  min-height: 30px;
   color: var(--text-secondary);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--motion-fast), color var(--motion-fast);
 }
 
-.wedit-theme-option-icon svg {
-  width: 16px;
-  height: 16px;
-}
+.wedit-theme-menu button:disabled { opacity: var(--disabled-opacity); cursor: default; }
+.wedit-theme-menu button:focus-visible { outline: 2px solid var(--accent); }
+.wedit-theme-menu button:enabled:hover { background: var(--bg-hover); }
+.wedit-theme-menu button:enabled:active { background: var(--bg-active); }
 
-.wedit-theme-option[aria-checked='true'] .wedit-theme-option-icon {
-  color: var(--text-primary);
-}
-
-.wedit-theme-option-label {
-  white-space: nowrap;
-}
-
-.wedit-theme-option-check {
-  display: inline-flex;
+.wedit-segments, .wedit-stepper {
+  display: flex;
   align-items: center;
-  margin-left: auto;
-  opacity: 0;
-  transition: opacity var(--motion-fast) ease;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-hover);
 }
 
-.wedit-theme-option[aria-checked='true'] .wedit-theme-option-check {
-  opacity: 1;
+.wedit-segments button { flex: 1; white-space: nowrap; font-size: var(--ui-12); }
+.wedit-segments button[aria-pressed='true'] {
+  background: var(--bg-page);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 14%);
+}
+
+.wedit-themes svg { width: 15px; height: 15px; }
+.wedit-typography { margin-top: 10px; }
+.wedit-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+
+.wedit-setting > div { width: 154px; }
+.wedit-stepper button { width: 34px; font-size: 18px; }
+.wedit-stepper output { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
+.wedit-theme-menu .wedit-reset { width: 100%; margin-top: 8px; }
+
+@media (pointer: coarse), (hover: none) {
+  .wedit-theme-menu button { min-height: 40px; }
+  .wedit-stepper button { width: 40px; }
 }
 
 /* Markdown outline */
