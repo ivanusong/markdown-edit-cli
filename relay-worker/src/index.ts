@@ -11,7 +11,7 @@ const MAX_FRAME = 256 * 1024, DATA_CHUNK = MAX_FRAME - 5, RETAIN_MS = 15_000;
 const MAX_WS_MESSAGE = 64 * 1024 * 1024, WINDOW = 8, BATCH = 4, UPLOAD_CHUNK = 128 * 1024;
 const K = { Body: 0, Text: 1, Binary: 2, TextMore: 3, BinaryMore: 4 } as const;
 const CONTROL_TYPES = new Set(["hello_v2", "ready", "goodbye", "ping", "pong", "request", "response", "end", "window_update", "cancel"]);
-const FILTERED = new Set(["connection", "upgrade", "keep-alive", "transfer-encoding", "te", "trailer",
+const FILTERED = new Set(["connection", "proxy-connection", "upgrade", "keep-alive", "transfer-encoding", "te", "trailer",
   "proxy-authorization", "proxy-authenticate", "sec-websocket-extensions", "sec-websocket-version",
   "sec-websocket-accept", "sec-websocket-key"]);
 const ENC = new TextEncoder(), UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
@@ -36,7 +36,11 @@ function envNumber(v: unknown, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
 }
 const randomHex32 = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-const forwardHeader = (name: string) => !FILTERED.has(name.toLowerCase());
+function forwardHeaders(pairs: [string, string][]): [string, string][] {
+  const hop = new Set<string>();
+  for (const [k, v] of pairs) if (k.toLowerCase() === "connection") for (const n of v.split(",")) hop.add(n.trim().toLowerCase());
+  return pairs.flatMap(([k, v]) => { const n = k.toLowerCase(); return !hop.has(n) && !FILTERED.has(n) ? [[n, v] as [string, string]] : []; });
+}
 const ab = (u8: Uint8Array) => (u8.byteOffset === 0 && u8.byteLength === u8.buffer.byteLength ? u8.buffer as ArrayBuffer : u8.slice().buffer as ArrayBuffer);
 const toU8 = (data: unknown): Uint8Array | null => data instanceof ArrayBuffer ? new Uint8Array(data)
   : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null;
@@ -209,7 +213,7 @@ export class Tunnel implements DurableObject {
       const idx = typeof resume === "string" ? resume.indexOf(":") : -1, meta = this.meta;
       if (idx <= 0 || resume!.slice(0, idx) !== conn.id || !meta || meta.id !== conn.id || meta.secret !== resume!.slice(idx + 1)) return this.rejectHello(conn, "invalid_resume");
       if (this.isExpired()) { this.expireTunnel(); return this.rejectHello(conn, "expired_resume"); }
-      if (this.conn) this.finishConn(this.conn, "replaced", false);
+      if (this.conn) { sendControl(this.conn, { type: "goodbye" }); this.finishConn(this.conn, "replaced", false); }
       conn.secret = meta.secret;
       this.meta = { ...meta, alive: true, expiresAt: null };
     } else {
@@ -271,6 +275,7 @@ export class Tunnel implements DurableObject {
       if (stream.closed || stream.response) return;
       const p = frame.payload || {};
       stream.response = { status: Number(p.status) || 0, headers: Array.isArray(p.headers) ? p.headers : [] };
+      if (stream.response.status !== 101) stream.wsMode = false; // rejected WS upgrade is an HTTP response
       if (stream.waiters) { const w = stream.waiters; stream.waiters = undefined; w.resolve(stream.response); }
     } else if (stream.wsMode) this.deliverWs(conn, stream, frame);
     else this.deliverHttp(conn, stream, frame);
@@ -354,18 +359,22 @@ export class Tunnel implements DurableObject {
     if (wsPath && request.headers.get("upgrade")?.toLowerCase() !== "websocket") return fail(400, "not_websocket");
     const cl = request.headers.get("content-length");
     if (cl != null && Number.isFinite(Number(cl)) && Number(cl) > this.maxBody) return fail(413, "payload_too_large");
-    const headers: [string, string][] = [];
+    const rawHeaders: [string, string][] = [];
     // workerd injects Accept-Encoding and may compress responses tunnel clients do not expect.
-    request.headers.forEach((value, key) => { if (key !== "accept-encoding" && forwardHeader(key)) headers.push([key, value]); });
-    const sid = conn.nextStream;
+    request.headers.forEach((value, key) => { if (key !== "accept-encoding") rawHeaders.push([key, value]); });
+    const headers = forwardHeaders(rawHeaders), sid = conn.nextStream;
+    const requestFrame = { type: "request", payload: { stream: sid, method: request.method, path, headers, ws: wsPath } };
+    if (ENC.encode(JSON.stringify(requestFrame)).byteLength > MAX_FRAME) {
+      headers.length = 0;
+      const uriTooLong = ENC.encode(JSON.stringify(requestFrame)).byteLength > MAX_FRAME;
+      return fail(uriTooLong ? 414 : 431, uriTooLong ? "uri_too_long" : "request_headers_too_large");
+    }
     conn.nextStream = ((sid + 1) >>> 0) || 1;
     const stream: StreamState = { id: sid, conn, wsMode: wsPath, response: null, responseError: null, waiters: undefined, chunks: [], pull: undefined,
       ended: false, closed: false, noBody: false, ws: undefined, wsClosed: false, frag: new Fragments(), wsQueue: [], wsPumping: false,
       sendCredit: WINDOW, sendWaiters: [], sendAborted: false, recvConsumed: 0 };
     conn.streams.set(sid, stream);
-    if (!sendControl(conn, { type: "request", payload: { stream: sid, method: request.method, path, headers, ws: wsPath } })) {
-      conn.streams.delete(sid); this.finishConn(conn, "send_failed"); return fail(502, "send_failed");
-    }
+    if (!sendControl(conn, requestFrame)) { conn.streams.delete(sid); this.finishConn(conn, "send_failed"); return fail(502, "send_failed"); }
     const resp = waitResponse(stream);
     const failResponse = (err: unknown) => {
       const timeout = err instanceof Error && err.message === "timeout";
@@ -395,7 +404,7 @@ export class Tunnel implements DurableObject {
         try {
           if (reader) for (;;) {
             if (stream.sendAborted || stream.closed || conn.finished) return -1;
-            const { done, value } = await reader.read();
+            const { done, value } = await withTimeout(reader.read(), this.idleMs);
             if (done) break;
             if (!value?.byteLength) continue;
             if (value.byteLength > remaining) { reader.cancel().catch(() => {}); return 413; }
@@ -407,7 +416,10 @@ export class Tunnel implements DurableObject {
           if (stream.sendAborted || stream.closed || conn.finished) return -1;
           if (!sendControl(conn, { type: "end", payload: { stream: sid, code: null, reason: "" } })) { this.finishConn(conn, "send_failed"); return 502; }
           return 0;
-        } catch { return stream.sendAborted ? -1 : 400; }
+        } catch (err) {
+          if (stream.sendAborted || stream.closed || conn.finished) return -1;
+          return err instanceof Error && err.message === "timeout" ? 408 : 400;
+        }
       })();
       const first = await Promise.race([
         resp.then((r) => ({ response: r }), (e) => ({ error: e as Error })), upload.then((code) => ({ upload: code })),
@@ -416,17 +428,13 @@ export class Tunnel implements DurableObject {
       else if ("error" in first) { stopUpload(); return failResponse(first.error); }
       else if (first.upload !== 0) {
         if (first.upload < 0) return fail(502, "tunnel_closed");
-        const reason = first.upload === 413 ? "payload_too_large" : first.upload === 400 ? "body_read_error" : "send_failed";
+        const reason = first.upload === 413 ? "payload_too_large" : first.upload === 400 ? "body_read_error" : first.upload === 408 ? "request_timeout" : "send_failed";
         dropStream(conn, stream, true, reason); return fail(first.upload, reason);
       } else {
         try { response = await withTimeout(resp, this.idleMs); } catch (err) { return failResponse(err); }
       }
     }
-    if (wsPath) {
-      if (response.status !== 101) {
-        dropStream(conn, stream, true, "ws_rejected");
-        return fail(response.status >= 200 && response.status <= 599 ? response.status : 502, "ws_rejected");
-      }
+    if (wsPath && response.status === 101) {
       const protocol = response.headers.find(([k]) => k.toLowerCase() === "sec-websocket-protocol");
       const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
       server.accept(); stream.ws = server;
@@ -454,7 +462,7 @@ export class Tunnel implements DurableObject {
     const status = response.status;
     if (status < 200 || status > 599) { dropStream(conn, stream, true, "invalid_status"); return fail(502, "invalid_status"); }
     const respHeaders = new Headers();
-    for (const [k, v] of response.headers) if (forwardHeader(k)) { try { respHeaders.append(k, v); } catch {} }
+    for (const [k, v] of forwardHeaders(response.headers)) { try { respHeaders.append(k, v); } catch {} }
     if (request.method === "HEAD" || status === 204 || status === 205 || status === 304) {
       stream.noBody = true;
       try { return new Response(null, { status, headers: respHeaders }); }
