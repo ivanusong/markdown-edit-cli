@@ -14,6 +14,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{client_async, WebSocketStream};
+use wedit_protocol::Frame;
 
 async fn http_pending(
     port: u16,
@@ -72,7 +73,9 @@ async fn websocket(
     let stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     match client_async(req, stream).await {
         Ok((ws, resp)) => {
-            assert_eq!(resp.headers()["sec-websocket-protocol"], "wedit");
+            if path != "/_tunnel" {
+                assert_eq!(resp.headers()["sec-websocket-protocol"], "wedit");
+            }
             Ok(ws)
         }
         Err(Error::Http(resp)) => {
@@ -91,6 +94,40 @@ async fn next_json(ws: &mut WebSocketStream<TcpStream>) -> serde_json::Value {
             return serde_json::from_str(&text).unwrap();
         }
     }
+}
+
+async fn next_frame(ws: &mut WebSocketStream<TcpStream>) -> Frame {
+    let msg = ws.next().await.unwrap().unwrap();
+    Frame::decode(msg.into_data()).unwrap()
+}
+
+async fn check_live_takeover(port: u16) {
+    let connect = |resume| async move {
+        let mut ws = websocket(port, "/_tunnel", Some(("authorization", "Bearer test")))
+            .await
+            .unwrap();
+        ws.send(WsMessage::Binary(Frame::Hello { resume }.encode().unwrap()))
+            .await
+            .unwrap();
+        let Frame::Ready { id, resume } = next_frame(&mut ws).await else {
+            panic!("expected Ready");
+        };
+        (ws, id, resume)
+    };
+    let (mut old, id, resume) = connect(None).await;
+    let (mut new, resumed_id, _) = connect(Some(resume)).await;
+    assert_eq!(id, resumed_id);
+    assert!(matches!(next_frame(&mut old).await, Frame::Goodbye));
+
+    // The old tunnel's cleanup must leave the route pointing to the replacement.
+    let path = format!("/{id}/ok");
+    tokio::select! {
+        frame = next_frame(&mut new) => assert!(matches!(frame, Frame::Request { path, .. } if path == "/ok")),
+        _ = http_pending(port, "GET", &path, &[], vec![]) => panic!("route lost after takeover"),
+    }
+    new.send(WsMessage::Binary(Frame::Goodbye.encode().unwrap()))
+        .await
+        .unwrap();
 }
 
 async fn spawn_wedit(dir: &std::path::Path, relay_port: u16, timeout: u64) -> (Child, String) {
@@ -292,6 +329,8 @@ async fn exercise_relay(bin: &std::path::Path) {
         assert!(matches!(status.as_u16(), 401 | 403));
     }
 
+    check_live_takeover(relay_port).await;
+
     // Only proxy the outbound tunnel so dropping it simulates a network cut.
     let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy_port = proxy.local_addr().unwrap().port();
@@ -304,7 +343,15 @@ async fn exercise_relay(bin: &std::path::Path) {
         };
         let (first, _) = proxy.accept().await.unwrap();
         tokio::select! { _=bridge(first)=>panic!("unexpected tunnel close"), _=&mut drop_first=>{} }
+        // Complete the first reconnect upgrade but withhold Ready until the client retries.
+        let (stalled, _) = proxy.accept().await.unwrap();
+        let mut stalled = tokio_tungstenite::accept_async(stalled).await.unwrap();
+        assert!(matches!(
+            next_frame(&mut stalled).await,
+            Frame::Hello { resume: Some(_) }
+        ));
         let (second, _) = proxy.accept().await.unwrap();
+        drop(stalled);
         resumed.send(()).unwrap();
         bridge(second).await;
     });
@@ -511,7 +558,7 @@ async fn exercise_relay(bin: &std::path::Path) {
 #[tokio::test]
 async fn window_waits_for_consumption_and_wakes_on_disconnect() {
     use futures_util::FutureExt;
-    use wedit_protocol::{flow, Frame, Kind};
+    use wedit_protocol::{flow, Kind};
 
     let (tx, mut wire) = tokio::sync::mpsc::channel(16);
     let (route, out, mut inbox) = flow(7, &tx);

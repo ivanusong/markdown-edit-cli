@@ -53,8 +53,12 @@ async fn handshake(
     socket
         .send(Message::Binary(Frame::Hello { resume }.encode()?))
         .await?;
-    let Some(Ok(Message::Binary(bytes))) = socket.next().await else {
-        return Err("relay closed during handshake".into());
+    let msg = socket
+        .next()
+        .await
+        .ok_or("relay closed during handshake")??;
+    let Message::Binary(bytes) = msg else {
+        return Err("expected relay ready frame".into());
     };
     let Frame::Ready { id, resume } = Frame::decode(bytes)? else {
         return Err("invalid handshake".into());
@@ -142,10 +146,10 @@ impl Tunnel {
                 let mut delay = Duration::from_millis(400);
                 loop {
                     sleep(delay).await;
-                    match handshake(&self.url, self.token.as_deref(), Some(self.resume.clone()))
-                        .await
-                    {
-                        Ok((socket, id, resume)) => {
+                    let attempt =
+                        handshake(&self.url, self.token.as_deref(), Some(self.resume.clone()));
+                    match timeout(Duration::from_secs(5), attempt).await {
+                        Ok(Ok((socket, id, resume))) => {
                             if id != self.id {
                                 return Err("relay ID changed".to_owned());
                             }
@@ -153,12 +157,11 @@ impl Tunnel {
                             self.resume = resume;
                             return Ok(());
                         }
-                        Err(err) if permanent(err.as_ref()) => return Err(err.to_string()),
-                        Err(err) => {
-                            last = err.to_string();
-                            tracing::debug!(err=%last, "relay handshake failed; retrying");
-                        }
+                        Ok(Err(err)) if permanent(err.as_ref()) => return Err(err.to_string()),
+                        Ok(Err(err)) => last = err.to_string(),
+                        Err(_) => last = "relay handshake timed out".into(),
                     }
+                    tracing::debug!(err=%last, "relay handshake failed; retrying");
                     delay = (delay * 2).min(Duration::from_secs(3));
                 }
             };

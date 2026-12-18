@@ -55,6 +55,7 @@ impl Route {
             self.credit.add_permits(BATCH);
             return true;
         }
+        // An early HTTP response can close the request inbox while the reply is still in flight.
         !matches!(
             self.queue.try_send(frame),
             Err(mpsc::error::TrySendError::Full(_))

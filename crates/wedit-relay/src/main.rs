@@ -41,7 +41,7 @@ struct Args {
     /// Request body limit in bytes.
     #[arg(long, default_value_t = 100 * 1024 * 1024)]
     max_body_size: usize,
-    /// Tunnel receive timeout in seconds.
+    /// Idle timeout in seconds for tunnel traffic, upload reads and response headers.
     #[arg(long, default_value_t = 90, value_parser = clap::value_parser!(u64).range(1..))]
     idle_timeout: u64,
 }
