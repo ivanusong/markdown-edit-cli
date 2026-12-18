@@ -1879,12 +1879,12 @@ pub(crate) mod tests {
         std::io::Read::read_to_end(&mut GzDecoder::new(gz_body.as_slice()), &mut decoded).unwrap();
         assert_eq!(decoded, plain_body);
 
-        // Hashed asset under /assets/ gets immutable long-term cache header
+        // Hashed asset under ./assets/ gets immutable long-term cache header
         let html = String::from_utf8_lossy(&plain_body);
-        let start = html
-            .find("/assets/")
-            .expect("index.html must reference /assets/");
-        let rest = &html[start..];
+        let rel_start = html
+            .find("./assets/")
+            .expect("index.html must reference ./assets/ for reverse-proxy subpath compatibility");
+        let rest = &html[rel_start + 1..];
         let end = rest.find('"').expect("asset url closing quote");
         let asset_url = &rest[..end];
         let asset_req = format!(

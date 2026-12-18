@@ -81,7 +81,7 @@ export function abortFileSocket(): void {
 export async function fetchFile(): Promise<FilePayload> {
   const initial = window.weditInitialFile;
   delete window.weditInitialFile;
-  const res = (await initial) ?? await fetch('/api/file', {
+  const res = (await initial) ?? await fetch('api/file', {
     method: 'GET',
     headers: { Accept: 'application/json', ...sessionHeaders() },
     cache: 'no-store',
@@ -100,7 +100,7 @@ export async function saveFile(
   baseVersion: string,
   manual = true,
 ): Promise<SaveResult | null> {
-  const res = await fetch('/api/file', {
+  const res = await fetch('api/file', {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -124,7 +124,7 @@ export async function saveFile(
 }
 
 export async function exitSession(reason: 'saved' | 'closed' = 'closed'): Promise<void> {
-  const res = await fetch('/api/exit', {
+  const res = await fetch('api/exit', {
     method: 'POST',
     keepalive: true,
     headers: {
@@ -143,7 +143,7 @@ export async function exitSession(reason: 'saved' | 'closed' = 'closed'): Promis
 
 export async function uploadFile(file: File): Promise<UploadResult> {
   const filename = encodeURIComponent(file.name || '');
-  const res = await fetch(`/api/upload?filename=${filename}`, {
+  const res = await fetch(`api/upload?filename=${filename}`, {
     method: 'POST',
     headers: {
       'Content-Type': file.type || 'application/octet-stream',
@@ -182,8 +182,9 @@ export async function uploadImage(file: File): Promise<string> {
 const SCHEME_RE = /^[a-zA-Z][a-zA-Z\d+\-.]*:/;
 
 /**
- * Rewrite relative image URLs (e.g. `./img/a.png`, `img/a.png`) to `/api/assets/<path>`
- * so Milkdown renders local document assets served by the backend without mutating markdown.
+ * Rewrite relative image URLs (e.g. `./img/a.png`, `img/a.png`) to `api/assets/<path>`
+ * so Milkdown renders local document assets served by the backend without mutating markdown,
+ * while remaining compatible with reverse-proxy subpaths (e.g. `/s/<hash>/`).
  */
 export function resolveAssetUrl(rawUrl: string): string {
   const url = rawUrl.trim();
@@ -192,13 +193,13 @@ export function resolveAssetUrl(rawUrl: string): string {
   }
   const normalized = url.replace(/^\.\//, '');
   if (!activeSessionId) {
-    return `/api/assets/${normalized}`;
+    return `api/assets/${normalized}`;
   }
   const hashIdx = normalized.indexOf('#');
   const base = hashIdx >= 0 ? normalized.slice(0, hashIdx) : normalized;
   const hash = hashIdx >= 0 ? normalized.slice(hashIdx) : '';
   const sep = base.includes('?') ? '&' : '?';
-  return `/api/assets/${base}${sep}s=${encodeURIComponent(activeSessionId)}${hash}`;
+  return `api/assets/${base}${sep}s=${encodeURIComponent(activeSessionId)}${hash}`;
 }
 
 export interface WsCursorMessage {
@@ -276,9 +277,12 @@ export function connectFileSocket(handlers: SocketHandlers): (reason?: string) =
 
   const connect = (initial?: PrefetchedSocketState) => {
     if (closed) return;
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const query = activeSessionId ? `?session=${encodeURIComponent(activeSessionId)}` : '';
-    socket = initial?.socket ?? new WebSocket(`${protocol}//${window.location.host}/ws${query}`);
+    const wsUrl = new URL('ws', window.location.href);
+    wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (activeSessionId) {
+      wsUrl.searchParams.set('session', activeSessionId);
+    }
+    socket = initial?.socket ?? new WebSocket(wsUrl.toString());
     if (initial?.pageHidden) return stop();
     if (initial?.stopped || (initial?.sessionId && activeSessionId && initial.sessionId !== activeSessionId)) {
       return shutdown();

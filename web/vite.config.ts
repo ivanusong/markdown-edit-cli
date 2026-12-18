@@ -25,6 +25,7 @@ function pruneLegacyKatexFonts(): Plugin {
 }
 
 export default defineConfig({
+  base: './',
   plugins: [pruneLegacyKatexFonts()],
   build: {
     outDir: 'dist',

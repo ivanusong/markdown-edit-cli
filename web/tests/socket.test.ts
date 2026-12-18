@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { abortFileSocket, connectFileSocket, setSessionId } from '../src/api.ts';
+import { abortFileSocket, connectFileSocket, resolveAssetUrl, setSessionId } from '../src/api.ts';
 
 const original = { window: globalThis.window, WebSocket: globalThis.WebSocket };
 const html = await Bun.file(new URL('../index.html', import.meta.url)).text();
@@ -107,4 +107,29 @@ test('cleans up preconnection on init failure', () => {
   abortFileSocket();
   expect(actions).toEqual(['init-failed']);
   expect(window.weditInitialSocket).toBeUndefined();
+});
+
+test('resolves API, asset and WebSocket URLs relative to a reverse-proxy subpath', () => {
+  sockets = [];
+  const fetched: string[] = [];
+  Object.assign(window, {
+    location: new URL('https://edit.example.com/s/abc123/'),
+  });
+  preload((url: string) => {
+    fetched.push(url);
+    return Promise.resolve(null);
+  });
+
+  expect(fetched).toEqual(['api/file']);
+  expect(sockets[0].url).toBe('wss://edit.example.com/s/abc123/ws');
+
+  sockets[0].onclose?.({ code: 1006 } as CloseEvent);
+  attach();
+  reconnect?.();
+  expect(sockets[1].url).toBe('wss://edit.example.com/s/abc123/ws?session=current');
+
+  expect(resolveAssetUrl('./img/demo.png')).toBe('api/assets/img/demo.png?s=current');
+  expect(resolveAssetUrl('img/demo.png#top')).toBe('api/assets/img/demo.png?s=current#top');
+  expect(resolveAssetUrl('https://cdn.example.com/a.png')).toBe('https://cdn.example.com/a.png');
+  expect(resolveAssetUrl('/abs/a.png')).toBe('/abs/a.png');
 });

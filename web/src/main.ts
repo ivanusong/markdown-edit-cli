@@ -352,7 +352,7 @@ async function bootstrap(): Promise<void> {
   if (initialFile.config?.has_custom_css) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = '/api/custom.css';
+    link.href = 'api/custom.css';
     document.head.appendChild(link);
   }
 

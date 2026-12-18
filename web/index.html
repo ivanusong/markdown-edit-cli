@@ -9,15 +9,16 @@
     <meta name="theme-color" id="wedit-theme-color" content="#ffffff" />
     <meta name="color-scheme" content="light dark" />
     <title>wedit</title>
-    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png" />
     <script>
       // Start the document request and live-update socket while the browser downloads the editor.
-      window.weditInitialFile = fetch('/api/file', { cache: 'no-store' }).catch(() => null);
+      window.weditInitialFile = fetch('api/file', { cache: 'no-store' }).catch(() => null);
       (function () {
         var socket;
         try {
-          var protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-          socket = new WebSocket(protocol + '//' + window.location.host + '/ws');
+          var wsUrl = new URL('ws', window.location.href);
+          wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+          socket = new WebSocket(wsUrl.toString());
         } catch (_) {
           return;
         }
