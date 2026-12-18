@@ -6,6 +6,6 @@ test('autosave defaults to off and follows the file type, independent of editor 
     expect(shouldAutoSave(undefined, file)).toBe(false);
     expect(shouldAutoSave('off', file)).toBe(false);
     expect(shouldAutoSave('all', file)).toBe(true);
-    expect(shouldAutoSave('markdown', file)).toBe(file === 'README.MD');
+    expect(shouldAutoSave('md', file)).toBe(file === 'README.MD');
   }
 });

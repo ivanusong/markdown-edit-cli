@@ -25,6 +25,7 @@ pub enum TailscaleMode {
 pub enum AutoSaveMode {
     #[default]
     Off,
+    #[serde(rename = "md", alias = "markdown")]
     Markdown,
     All,
 }
@@ -496,6 +497,7 @@ mod tests {
         let tmp = TempDir::new("auto-save");
         for (raw, expected) in [
             ("off", AutoSaveMode::Off),
+            ("md", AutoSaveMode::Markdown),
             ("markdown", AutoSaveMode::Markdown),
             ("all", AutoSaveMode::All),
         ] {

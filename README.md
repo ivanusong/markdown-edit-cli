@@ -104,7 +104,7 @@ lan = true                   # false disables the LAN fallback
 # port = 4101  # omit to auto-pick first available in 4101–4199 (0 for random)
 open = true
 rex = "auto"                 # "auto" | "on" | "off"
-auto_save = "off"            # off (default), markdown (both views), all
+auto_save = "off"            # off (default), md (both views), all
 keep_alive = false
 # close_grace_ms = 500       # adaptive by default, uncomment for a fixed 500 ms delay
 ```

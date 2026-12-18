@@ -1654,7 +1654,7 @@ pub(crate) mod tests {
         assert_eq!(parsed["config"]["auto_save"], "off");
 
         for (mode, expected) in [
-            (crate::config::AutoSaveMode::Markdown, "markdown"),
+            (crate::config::AutoSaveMode::Markdown, "md"),
             (crate::config::AutoSaveMode::All, "all"),
         ] {
             let (addr, _) = spawn_test_server_with_options(
