@@ -51,15 +51,18 @@ curl -fsSL https://raw.githubusercontent.com/ivanusong/web-editor-cli/master/scr
 
 或使用 Homebrew / mise
 
-```
+```Shell
 brew install ivanusong/tap/wedit
 mise use -g github:ivanusong/web-editor-cli
 ```
 
 ### 📝 使用
 
-```
-wedit notes.md
+```Shell
+wedit notes.md                        # 编辑一个文件
+wedit notes.md --port 8080 --no-open  # 指定端口，只打印编辑地址，不开启浏览器
+wedit .env --no-open --json           # 输出 JSONL 就绪/保存/结束事件，便于 Agent 或脚本集成
+wedit draft.md --host 127.0.0.1       # 仅限本机访问
 ```
 
 - **源码编辑。** 点击行号旁的箭头，可折叠或展开语言支持的代码块。
@@ -134,10 +137,6 @@ auto_save = "md"             # off 手动保存，md 默认仅 Markdown（含源
 ```
 
 命令 `:WeditOpen [file]`、`:WeditToggle` 和 `:WeditStop`。用 `:WeditStop!` 停止全部实例。
-
-## 未来计划
-
-开发允许自托管的 Server 服务，用于直接使用域名访问的方式，做公网访问不再依赖内网互联，低成本实现协作编辑。
 
 ## 从源码构建
 
