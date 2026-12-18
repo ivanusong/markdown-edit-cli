@@ -23,8 +23,8 @@ pub enum TailscaleMode {
 #[derive(Debug, Default, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum AutoSaveMode {
-    #[default]
     Off,
+    #[default]
     #[serde(rename = "md", alias = "markdown")]
     Markdown,
     All,
@@ -349,7 +349,7 @@ mod tests {
             defaults,
             ResolvedConfig {
                 host: "127.0.0.1".to_string(),
-                auto_save: AutoSaveMode::Off,
+                auto_save: AutoSaveMode::Markdown,
                 port: None,
                 open: true,
                 rex: RexMode::Auto,
@@ -431,7 +431,7 @@ mod tests {
             from_cli,
             ResolvedConfig {
                 host: "127.0.0.2".to_string(),
-                auto_save: AutoSaveMode::Off,
+                auto_save: AutoSaveMode::Markdown,
                 port: Some(9090),
                 open: false,
                 rex: RexMode::ForceOn,
@@ -471,10 +471,10 @@ mod tests {
     }
 
     #[test]
-    fn auto_save_defaults_to_off() {
-        assert_eq!(FileConfig::default().auto_save, AutoSaveMode::Off);
+    fn auto_save_defaults_to_markdown() {
+        assert_eq!(FileConfig::default().auto_save, AutoSaveMode::Markdown);
         let resolved = merge_config(&CliOverrides::default(), &FileConfig::default()).unwrap();
-        assert_eq!(resolved.auto_save, AutoSaveMode::Off);
+        assert_eq!(resolved.auto_save, AutoSaveMode::Markdown);
     }
 
     #[test]

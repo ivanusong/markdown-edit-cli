@@ -38,7 +38,7 @@ With Chromium simulating 1 Mbps and 300 ms latency, a 64 KiB document took **6.2
 
 ## Working with your files
 
-Saving is manual by default. Click Save or press `Ctrl+S` / `⌘S`. With autosave enabled, changes are saved after 800 ms of inactivity. Saves and external updates wait until IME composition ends.
+Markdown files auto-save by default, including in source view. Toggle Auto-save next to Save for the current page until reload. To save manually, click Save or press `Ctrl+S` / `⌘S`. With autosave enabled, changes are saved after 800 ms of inactivity. Saves and external updates wait until IME composition ends.
 
 - **Source editing.** Click the arrows beside line numbers to fold and unfold supported regions.
 - **Closing a session.** After the last tab closes, slower connections get more time to reconnect during a reload. Pressing `Ctrl+C` in the terminal asks saved tabs to close. Tabs with unsaved changes stay open so you can copy your work.
@@ -103,7 +103,7 @@ lan = true                   # false disables the LAN fallback
 # port = 4101  # omit to auto-pick first available in 4101–4199 (0 for random)
 open = true
 rex = "auto"                 # "auto" | "on" | "off"
-auto_save = "off"            # off (default), md (both views), all
+auto_save = "md"             # off, md (default, both views), all
 keep_alive = false
 # close_grace_ms = 500       # adaptive by default, uncomment for a fixed 500 ms delay
 ```

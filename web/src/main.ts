@@ -65,6 +65,9 @@ function buildShell(root: HTMLElement) {
           <span class="wedit-status" id="wedit-status" role="status" hidden></span>
           <button type="button" class="wedit-btn" id="wedit-save-btn"
             aria-keyshortcuts="Control+s Meta+s" hidden></button>
+          <button type="button" class="wedit-btn" id="wedit-auto-save-btn" hidden
+            role="checkbox" aria-checked="false" aria-label="${text.autoSave}" title="${text.autoSave}"
+          ><span class="wedit-checkbox" aria-hidden="true">${CHECK_ICON}</span><span class="wedit-auto-full">${text.autoSave}</span><span class="wedit-auto-short">${text.autoSaveShort}</span></button>
         </div>
         <div class="wedit-topbar-right">
           <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-undo-btn" hidden disabled
@@ -80,7 +83,7 @@ function buildShell(root: HTMLElement) {
             <span id="wedit-lang-slot" hidden></span>
             <button type="button" class="wedit-btn wedit-wrap-btn" id="wedit-wrap-btn" hidden
               role="checkbox" aria-checked="false" aria-label="${text.wrap}" title="${text.wrap}"
-            ><span class="wedit-wrap-checkbox" aria-hidden="true">${CHECK_ICON}</span><span class="wedit-wrap-icon" aria-hidden="true">${WRAP_ICON}</span><span class="wedit-wrap-label">${text.wrap}</span><span class="wedit-wrap-check" aria-hidden="true">${CHECK_ICON}</span></button>
+            ><span class="wedit-checkbox" aria-hidden="true">${CHECK_ICON}</span><span class="wedit-wrap-icon" aria-hidden="true">${WRAP_ICON}</span><span class="wedit-wrap-label">${text.wrap}</span><span class="wedit-wrap-check" aria-hidden="true">${CHECK_ICON}</span></button>
             <button type="button" class="wedit-btn wedit-btn-icon" id="wedit-mode-btn" hidden
               aria-label="${text.sourceTitle}" aria-pressed="false" title="${text.source}"
             >${SOURCE_ICON}<span class="wedit-menu-label">${text.sourceShort}</span></button>
@@ -164,6 +167,7 @@ function buildShell(root: HTMLElement) {
     exitSaveBtn: root.querySelector<HTMLButtonElement>('#wedit-exit-save-btn')!,
     status: root.querySelector<HTMLSpanElement>('#wedit-status')!,
     readBtn: root.querySelector<HTMLButtonElement>('#wedit-read-btn')!,
+    autoSaveBtn: root.querySelector<HTMLButtonElement>('#wedit-auto-save-btn')!,
     saveBtn: root.querySelector<HTMLButtonElement>('#wedit-save-btn')!,
     bannerEl: root.querySelector<HTMLDivElement>('#wedit-conflict-banner')!,
     reloadBtn: root.querySelector<HTMLButtonElement>('#wedit-reload-btn')!,
@@ -201,7 +205,7 @@ async function bootstrap(): Promise<void> {
   }
 
   // Keep the selection and software keyboard when a tap synthesizes a mouse press.
-  for (const button of [ui.saveBtn, ui.moreBtn, ui.wrapBtn, ui.themeBtn, ui.exitBtn]) {
+  for (const button of [ui.saveBtn, ui.autoSaveBtn, ui.moreBtn, ui.wrapBtn, ui.themeBtn, ui.exitBtn]) {
     button.addEventListener('mousedown', (event) => {
       const active = document.activeElement;
       if (active instanceof HTMLElement && active.isContentEditable && isTouchDevice()) {
@@ -428,6 +432,7 @@ async function bootstrap(): Promise<void> {
     ui.bannerEl.hidden = true;
     document.title = `[${text.stopped}] ${initialFile.filename} - wedit`;
     ui.saveBtn.hidden = true;
+    ui.autoSaveBtn.hidden = true;
     ui.status.hidden = false;
     ui.status.dataset.state = 'disconnected';
     ui.status.innerHTML = DISCONNECTED_ICON + `<span>${text.disconnected}</span>`;
@@ -477,7 +482,7 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const autoSave = shouldAutoSave(initialFile.config?.auto_save, initialFile.filename);
+  let autoSave = shouldAutoSave(initialFile.config?.auto_save, initialFile.filename);
   // Auto-save handles dirty reconciliation via saveNow(); when off, debounce a lightweight equality check.
   const scheduleAfterEdit = () => {
     clearSaveTimer();
@@ -726,7 +731,14 @@ async function bootstrap(): Promise<void> {
   ui.loadingEl.hidden = true;
   setSaveStatus('saved');
 
-  // Manual save button, exit button & Ctrl/Cmd+S shortcut
+  ui.autoSaveBtn.hidden = false;
+  ui.autoSaveBtn.setAttribute('aria-checked', String(autoSave));
+  ui.autoSaveBtn.addEventListener('click', () => {
+    autoSave = !autoSave;
+    ui.autoSaveBtn.setAttribute('aria-checked', String(autoSave));
+    if (isDirty && !composing && !pendingExternal) scheduleAfterEdit();
+  });
+
   ui.saveBtn.addEventListener('click', () => {
     void saveNow(true);
   });

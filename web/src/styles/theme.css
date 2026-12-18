@@ -558,7 +558,10 @@ body {
   gap: var(--space-2);
 }
 
-.wedit-wrap-checkbox {
+#wedit-auto-save-btn { flex-shrink: 0; white-space: nowrap; }
+.wedit-auto-short { display: none; }
+
+.wedit-checkbox {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -572,7 +575,7 @@ body {
   transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
 }
 
-.wedit-wrap-checkbox svg {
+.wedit-checkbox svg {
   width: 11px;
   height: 11px;
   stroke-width: 2.6;
@@ -580,12 +583,12 @@ body {
   transition: opacity var(--motion-fast) ease;
 }
 
-.wedit-wrap-btn[aria-checked='true'] .wedit-wrap-checkbox {
+[aria-checked='true'] .wedit-checkbox {
   background: var(--text-primary);
   border-color: var(--text-primary);
 }
 
-.wedit-wrap-btn[aria-checked='true'] .wedit-wrap-checkbox svg {
+[aria-checked='true'] .wedit-checkbox svg {
   opacity: 1;
 }
 
@@ -1224,6 +1227,9 @@ body {
     flex: 0 1 auto;
   }
 
+  .wedit-auto-full { display: none; }
+  .wedit-auto-short { display: inline; }
+
   .wedit-status:not([data-state='error']) .wedit-status-label,
   .wedit-btn .wedit-status-label {
     position: absolute;
@@ -1306,7 +1312,7 @@ body {
     margin-left: auto;
   }
 
-  .wedit-more-group .wedit-wrap-checkbox {
+  .wedit-more-group .wedit-checkbox {
     display: none;
   }
 
