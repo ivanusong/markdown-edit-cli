@@ -36,7 +36,7 @@ beforeEach(() => {
   actions = [];
   sockets = [];
   window = Object.assign(new EventTarget(), {
-    location: new URL('http://localhost:4101/#abcdefgh'),
+    location: new URL('http://localhost:4101/#abcdefghij'),
   }) as unknown as Window;
   preload(window, Socket, () => Promise.resolve(null));
 });

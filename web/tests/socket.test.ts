@@ -46,7 +46,7 @@ beforeEach(() => {
   Object.assign(globalThis, {
     WebSocket: Socket,
     window: Object.assign(new EventTarget(), {
-      location: new URL('http://localhost:4101/#abcdefgh'),
+      location: new URL('http://localhost:4101/#abcdefghij'),
       setTimeout(cb: () => void) { reconnect = cb; },
       clearTimeout() { reconnect = undefined; },
       close() { actions.push('window.close'); },
@@ -76,7 +76,7 @@ test('reuses early connection and only replays latest updates', () => {
   ws.receive({ type: 'file_changed', version: 'v2' });
   attach();
   expect(sockets).toHaveLength(1);
-  expect(sockets[0].protocols).toEqual(['wedit', 'key.abcdefgh']);
+  expect(sockets[0].protocols).toEqual(['wedit', 'key.abcdefghij']);
   expect(actions).toEqual(['v2', '3']);
   window.dispatchEvent(new Event('pagehide'));
   expect(actions.at(-1)).toBe('pagehide-dirty');
@@ -115,7 +115,7 @@ test('reconnects after early network failure with only the startup key', () => {
   attach();
   reconnect?.();
   expect(sockets[1].url).toBe('ws://localhost:4101/ws');
-  expect(sockets[1].protocols).toEqual(['wedit', 'key.abcdefgh']);
+  expect(sockets[1].protocols).toEqual(['wedit', 'key.abcdefghij']);
 });
 
 test('cleans up preconnection on init failure', () => {
@@ -128,7 +128,7 @@ test('resolves API, asset and WebSocket URLs relative to a reverse-proxy subpath
   sockets = [];
   const fetched: string[] = [];
   Object.assign(window, {
-    location: new URL('https://edit.example.com/s/abc123/#zyxwvuts'),
+    location: new URL('https://edit.example.com/s/abc123/#zyxwvutsrq'),
   });
   preload((url: string) => {
     fetched.push(url);
@@ -140,7 +140,7 @@ test('resolves API, asset and WebSocket URLs relative to a reverse-proxy subpath
   expect(fetched).toEqual(['api/file']);
   await fetchFile();
   expect(sockets[0].url).toBe('wss://edit.example.com/s/abc123/ws');
-  expect(sockets[0].protocols).toEqual(['wedit', 'key.zyxwvuts']);
+  expect(sockets[0].protocols).toEqual(['wedit', 'key.zyxwvutsrq']);
 
   sockets[0].onclose?.({ code: 1006 } as CloseEvent);
   attach();
@@ -157,35 +157,37 @@ test('resolves API, asset and WebSocket URLs relative to a reverse-proxy subpath
 test('prefetches with the startup key header, keeps the fragment, and captures the key', () => {
   sockets = [];
   const calls: Array<{ url: string; init?: RequestInit }> = [];
-  window.location.hash = '#Ab12_-9Z';
+  window.location.hash = '#ab12cd34ef';
   preload((url: string, init?: RequestInit) => {
     calls.push({ url, init });
     return Promise.resolve(null);
   });
   expect(calls).toHaveLength(1);
   expect(calls[0].url).toBe('api/file');
-  expect(new Headers(calls[0].init?.headers).get('X-Wedit-Key')).toBe('Ab12_-9Z');
-  expect(window.location.hash).toBe('#Ab12_-9Z');
-  expect(sockets[0].protocols).toEqual(['wedit', 'key.Ab12_-9Z']);
+  expect(new Headers(calls[0].init?.headers).get('X-Wedit-Key')).toBe('ab12cd34ef');
+  expect(window.location.hash).toBe('#ab12cd34ef');
+  expect(sockets[0].protocols).toEqual(['wedit', 'key.ab12cd34ef']);
 
-  window.location.hash = '#changed1';
+  window.location.hash = '#changed123';
   sockets[0].onclose?.({ code: 1006 } as CloseEvent);
   attach();
   reconnect?.();
-  expect(sockets[1].protocols).toEqual(['wedit', 'key.Ab12_-9Z']);
+  expect(sockets[1].protocols).toEqual(['wedit', 'key.ab12cd34ef']);
 });
 
 test('shows safe no-request state when the launch key is missing or malformed', async () => {
-  sockets = [];
-  const calls: string[] = [];
-  window.location.hash = '';
-  preload((url: string) => {
-    calls.push(url);
-    return Promise.resolve(null);
-  });
-  expect(calls).toEqual([]);
-  expect(sockets).toEqual([]);
-  expect(window.weditAccessKey).toBeNull();
+  for (const hash of ['', '#abcdefgh', '#Ab12cd34ef', '#ab12_-34ef']) {
+    sockets = [];
+    const calls: string[] = [];
+    window.location.hash = hash;
+    preload((url: string) => {
+      calls.push(url);
+      return Promise.resolve(null);
+    });
+    expect(calls).toEqual([]);
+    expect(sockets).toEqual([]);
+    expect(window.weditAccessKey).toBeNull();
+  }
   delete window.weditInitialFile;
   await expect(fetchFile()).rejects.toBeInstanceOf(AccessKeyError);
   await expect(fetchFile()).rejects.toThrow(text.missingAccessKey);
@@ -233,7 +235,7 @@ test('sends only X-Wedit-Key on API requests and uses asset_key for asset and cu
     'api/upload?filename=a.png',
   ]);
   for (const request of requests) {
-    expect(new Headers(request.init?.headers).get('X-Wedit-Key')).toBe('abcdefgh');
+    expect(new Headers(request.init?.headers).get('X-Wedit-Key')).toBe('abcdefghij');
     expect(request.url).not.toContain('abcdefgh');
   }
   expect(customCssUrl()).toBe('api/custom.css?s=asset-key');
@@ -260,7 +262,7 @@ test('a failed reconnect retries offline but stops when the port belongs to a ne
   }
   expect(sockets).toHaveLength(3);
   expect(probes.map(p => p.method)).toEqual(['HEAD', 'HEAD']);
-  expect(new Headers(probes[1].headers).get('X-Wedit-Key')).toBe('abcdefgh');
+  expect(new Headers(probes[1].headers).get('X-Wedit-Key')).toBe('abcdefghij');
   expect(actions).toEqual(['shutdown']);
   expect(reconnect).toBeUndefined();
 });

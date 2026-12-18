@@ -21,7 +21,7 @@ Detached links expire if no editor connects within 600 seconds. Use `--timeout <
 
 - On startup (`ready`):
   ```json
-  {"event":"ready","pid":12345,"file":"/abs/path/.env","url":"http://100.64.0.1:4101/#Abcd123_","local_url":"http://127.0.0.1:4101/#Abcd123_","network_url":"http://100.64.0.1:4101/#Abcd123_"}
+  {"event":"ready","pid":12345,"file":"/abs/path/.env","url":"http://100.64.0.1:4101/#k9xm2pq4ab","local_url":"http://127.0.0.1:4101/#k9xm2pq4ab","network_url":"http://100.64.0.1:4101/#k9xm2pq4ab"}
   ```
   Send `url` to the user (it prefers Tailscale/LAN when available, otherwise `local_url`). Keep the complete link, including the `#...` suffix.
 

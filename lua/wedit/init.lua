@@ -253,14 +253,14 @@ function M.open(file)
         return
       end
       for _, line in ipairs(data) do
-        local host, port, key = line:match("http://([^:/%s]+):(%d+)/?#([A-Za-z0-9_-]+)")
+        local host, port, key = line:match("http://([^:/%s]+):(%d+)/?#([a-z0-9]+)")
         if not host then
           host, port = line:match("http://([^:/%s]+):(%d+)")
         end
         if host and port then
           session.host = host
           session.port = tonumber(port)
-          session.key = key and #key == 8 and key or nil
+          session.key = key and #key == 10 and key or nil
           schedule_cursor_sync(bufnr)
           break
         end
