@@ -170,15 +170,22 @@ pub(crate) fn emit_json_line<T: Serialize>(value: &T) {
 }
 
 fn init_logging(verbose: bool) {
+    use tracing_subscriber::{filter::Targets, prelude::*};
+
     let default_level = if verbose { "debug" } else { "warn" };
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(default_level));
-    tracing_subscriber::fmt()
+    // 使用 Targets 替代 EnvFilter，避免为未使用的正则字段过滤引入 regex-automata（约 420 KiB）。
+    let filter: Targets = std::env::var("RUST_LOG")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| default_level.parse().expect("valid default log level"));
+    let layer = tracing_subscriber::fmt::layer()
         .compact()
         .with_target(false)
         .without_time()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
+        .with_writer(std::io::stderr);
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(layer)
         .init();
 }
 

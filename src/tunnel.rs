@@ -165,15 +165,15 @@ fn parse_proxy_url(raw: &str) -> std::result::Result<Proxy, String> {
     let raw = raw.trim();
     let (scheme, rest) = raw
         .split_once("://")
-        .ok_or_else(|| format!("invalid proxy URL {raw:?}: expected http://host:port"))?;
+        .ok_or_else(|| "invalid proxy URL: expected http://host:port".to_string())?;
     if !scheme.eq_ignore_ascii_case("http") {
         return Err(format!(
-            "unsupported proxy scheme {scheme:?} in {raw:?}: only http:// proxies are supported"
+            "unsupported proxy scheme {scheme:?}: only http:// proxies are supported"
         ));
     }
     let rest = rest.trim_end_matches('/');
     if rest.is_empty() || rest.contains(['/', '?', '#']) {
-        return Err(format!("invalid proxy URL {raw:?}"));
+        return Err("invalid proxy URL".to_string());
     }
     let (userinfo, authority) = match rest.rsplit_once('@') {
         Some((userinfo, authority)) => (Some(userinfo), authority),
@@ -187,9 +187,9 @@ fn parse_proxy_url(raw: &str) -> std::result::Result<Proxy, String> {
         None => None,
     };
     let (host, port) =
-        parse_authority(authority, 80).map_err(|_| format!("invalid proxy URL {raw:?}"))?;
+        parse_authority(authority, 80).map_err(|_| "invalid proxy URL".to_string())?;
     if host.is_empty() {
-        return Err(format!("invalid proxy URL {raw:?}"));
+        return Err("invalid proxy URL".to_string());
     }
     Ok(Proxy {
         host,
@@ -854,5 +854,18 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[test]
+    fn parse_proxy_url_errors_do_not_leak_credentials() {
+        for bad in [
+            "socks5://alice:s3cr3t@127.0.0.1:1080",
+            "http://alice:s3cr3t@127.0.0.1:badport",
+            "http://alice:s3cr3t@127.0.0.1:8080/path",
+            "alice:s3cr3t@127.0.0.1:8080",
+        ] {
+            let err = parse_proxy_url(bad).unwrap_err();
+            assert!(!err.contains("alice") && !err.contains("s3cr3t"), "{err}");
+        }
     }
 }
