@@ -1,46 +1,66 @@
-# wedit · 在本地浏览器里编辑远程文件
+# AGENT 时代你的最小编辑器
 
 [English](README.md)
 
-**文件留在服务器上，打字和排版都在本地完成。** 在浏览器里实时编辑 Markdown、贴截图，或直接编辑代码与配置文件，无需另装桌面应用。
+> **仅 4MB 大小**的命令行工具，启动一个浏览器编辑界面供你本地预览、修改远程（或本机）文件。**文件留在服务器上，打字和排版都在本地完成。** 在浏览器里实时编辑 Markdown、贴截图，或直接编辑代码与配置文件，无需另装桌面应用。
+
+## 功能介绍
+
+### 🚀 轻量、快速
+
+后端使用 Rust 编写，打包完 Web 资源的整个程序二进制尺寸仅 4.2MB，架构简单无后台，为快速启动、停止做了速度优化。同时为 web 前端做了浏览器缓存优化、弱网环境优化。
+
+### ✍️ 优秀的 Markdown 编辑体验
+
+**为终端工作者替代厚重的 Markdown 应用**。我知道你可能超爱 Nvim（我也是），但 md 文件始终需要一个至少 H5 级别的应用才能完美渲染（至少图像需要），我们的 Nvim 插件把你需要临时编辑 md 的场景带到你本地的浏览器中，利用既见所得模式，得到 Notion/Typora/Obsidian 般的编辑体验，自然也包括我们都喜欢的拖拽或粘贴上传。
+
+### 🌎 远程编辑（核心能力）
+
+主流的 ADE 通常已经放弃完整的文件编辑器，而以 Rex、T3 Code、Hermes、Orca 为代表的远程优先的 Agent 开发工具内置终端已经默认支持了对 localhost 的端口转发。因此，对于轻量远程编辑的场景，wedit 将是便捷的、快速的。
+
+对于默认没开启端口转发的程序（如 ssh），也可以通过局域网或你自己的 tailscale 隧道，通过点击链接的方式进行远程编辑。
+
+### 📱 移动端适配
+
+现代开发流程，已经有很大一部分转移到了移动端，移动端编辑文件的场景几乎没有，但却并非全部。我们偶尔会需要紧急处理一些在远程电脑上的文本工作，不需要额外的客户端，利用 Rex 或是一些 Shell 终端，搭配你的移动浏览器一样可以舒适改写文本。
+
+### 🤖 AGENT 集成
+
+搭配仓库中的 skill，让你的 Agent 把需要你来编辑的文件交给你（如 `.env`、`secret.yaml` 等），我们清楚现代 ADE 很多都做了私密信息提交的功能，但有时候我们还是想要把完整的配置文件掌握在自己手中。**当需要你协助编辑时，你的 Agent 会主动调用 wedit 并提供一个链接给你，你只需要打开链接、编辑、保存。**
+
+### 🔎 产品对比
+
+同一份 README，怎么读、怎么改？
+
+| 工具                                                                       | 典型用法                         |
+| :----------------------------------------------------------------------- | :--------------------------- |
+| [Glow](https://github.com/charmbracelet/glow)                            | 在终端里阅读排版后的 Markdown          |
+| [markdown-preview.nvim](https://github.com/iamcco/markdown-preview.nvim) | 在 Vim 或 Neovim 里写源码，浏览器同步预览  |
+| [Typora](https://typora.io/)                                             | 在独立桌面应用里边写边看排版               |
+| **wedit**                                                                | **从终端启动，在浏览器里编辑渲染后的文档或代码源码** |
+
+## 安装使用
+
+### 安装
+
+MacOS / Linux 使用脚本一键安装
 
 ```bash
-# Linux / macOS（Linux 为静态链接二进制，默认安装到 ~/.local/bin）
 curl -fsSL https://raw.githubusercontent.com/ivanusong/web-editor-cli/master/scripts/install.sh | sh
-
-# 或使用 Homebrew / mise
-brew install ivanusong/tap/wedit
-mise use -g github:ivanusong/web-editor-cli
-
-wedit README.md
 ```
 
-在本地或 [Rex](https://www.superlogical.com/rex) 远程终端里运行同一条命令。关掉最后一个标签页，`wedit` 自动退出并清理 Rex 端口转发。
+或使用 Homebrew / mise
 
-整个编辑器在 Linux 上只有一个静态链接可执行文件（x86_64 约 **4 MiB**）。安装脚本支持通过 `WEDIT_INSTALL_DIR` 和 `WEDIT_VERSION` 自定义安装目录与版本，也可直接从 [Releases](https://github.com/ivanusong/web-editor-cli/releases) 下载后放入 `PATH`。
+```
+brew install ivanusong/tap/wedit
+mise use -g github:ivanusong/web-editor-cli
+```
 
-用 `wedit compose.yaml` 或 `wedit index.js` 打开 UTF-8 文本文件，直接进入源码模式。点击语言名称可搜索全部内置的 CodeMirror 语言，或选择纯文本。未识别的文件默认按纯文本打开。JSONC 借用 JSON 高亮，Fish 借用 Shell 高亮。
+### 使用
 
-## 弱网下，重开也快
-
-`wedit` 按固定顺序选取空闲端口。浏览器地址保持不变时，重开就能复用缓存，省去约 **545 KB** 的脚本和样式下载。
-
-打开 64 KiB 文档，从运行命令到输入第一个字，首次用时 **6.23 秒**，同一地址再次打开只需 **1.70 秒**。
-
-*Chromium 模拟 1 Mbps 带宽、300 毫秒延迟，各测 3 次取中位数。*
-
-## 同一份 README，怎么读、怎么改？
-
-| 工具 | 典型用法 |
-| --- | --- |
-| [Glow](https://github.com/charmbracelet/glow) | 在终端里阅读排版后的 Markdown |
-| [markdown-preview.nvim](https://github.com/iamcco/markdown-preview.nvim) | 在 Vim 或 Neovim 里写源码，浏览器同步预览 |
-| [Typora](https://typora.io/) | 在独立桌面应用里边写边看排版 |
-| **wedit** | **从终端启动，在浏览器里编辑渲染后的文档或代码源码** |
-
-## 日常编辑
-
-默认仅 Markdown 文件自动保存（含源码模式）。「自动保存」开关位于保存按钮旁，窄屏下收在「⋯」菜单中。切换只对当前页面生效，刷新后恢复配置。手动保存时，点击「保存」或按 `Ctrl+S` / `⌘S` 写回原文件。启用自动保存后，停笔 800 毫秒即保存。输入法组词期间，保存和外部刷新都会等到选词结束。
+```
+wedit notes.md
+```
 
 - **源码编辑。** 点击行号旁的箭头，可折叠或展开语言支持的代码块。
 - **结束编辑。** 关掉最后一个标签页后，网络越慢，`wedit` 给页面刷新重连的时间就越长。在终端按 `Ctrl+C`，已保存的页面会尝试自动关闭，有未保存内容的页面会保留，方便复制。
@@ -49,7 +69,7 @@ wedit README.md
 - **贴图和附件。** 拖入文件或粘贴截图，自动插入相对路径。文件默认放在文档旁，重名时自动加序号。
 - **导出 PDF。** 直接用浏览器打印。即使正在看源码，打印的也是排版后的全文，打印结束后回到原来的位置。
 
-## 常用命令
+### 常用命令
 
 ```bash
 wedit notes.md --port 8080 --no-open  # 指定端口，只打印地址
@@ -63,7 +83,38 @@ wedit draft.md --host 127.0.0.1       # 仅限本机访问
 
 **能访问该端口的人都可以读写文档、上传文件。** 设置 `lan = false` 可关闭局域网回退。显式指定 `--host` 或配置 `host` 会覆盖自动监听策略。仅限本机访问时使用 `--host 127.0.0.1`。
 
-## Neovim
+### 配置文件
+
+默认读取 `~/.config/wedit/config.toml`（或 `$XDG_CONFIG_HOME/wedit/config.toml`），优先级：**CLI 参数 > 配置文件 > 默认值**。
+
+Markdown 可视化模式下，在「外观」中调整字号、行距、正文宽度和对齐方式。修改过的项目优先于配置文件，点击「恢复默认排版」可撤销这些覆盖。主题、源码自动换行和排版偏好保存在浏览器 Cookie 中，同一主机名的不同端口共用。字体仍由配置文件指定。
+
+```toml
+# 编辑器字体与排版（示例）
+font_family = '"Inter", "PingFang SC", sans-serif'
+font_size = 16
+line_height = 1.65
+content_width = 760
+text_align = "justify"       # "left"（默认）或 "justify"（两端对齐）
+# theme = "~/.config/wedit/theme.css"  # 本地 CSS 文件
+# custom_css = "~/.config/wedit/custom.css"
+
+# 附件上传目录（空字符串表示文档同级目录，也可设为 "assets" 等相对子目录）
+assets_dir = ""
+
+# 行为配置
+# host = "127.0.0.1"        # 显式设置后不再自动选择远程监听地址
+tailscale = "auto"           # "auto" | "off" | "on"（"on" 在桌面环境也尝试 Tailscale）
+lan = true                   # false 禁用 LAN 回退
+# port = 4101  # 省略时默认从 4101–4199 顺延选用可用端口（填 0 强制随机）
+open = true
+rex = "auto"                 # "auto" | "on" | "off"
+auto_save = "md"             # off 手动保存，md 默认仅 Markdown（含源码模式），all 全部自动保存
+keep_alive = false
+# close_grace_ms = 500       # 默认根据网络延迟自动调整，取消注释可固定为 500 毫秒
+```
+
+### Neovim 插件
 
 用 `<leader>M` 打开或关闭当前文档。浏览器会跟随 Neovim 光标滚动，在浏览器里输入时暂停跟随。只要缓冲区没有本地改动，浏览器保存时就会自动刷新它。
 
@@ -82,35 +133,9 @@ wedit draft.md --host 127.0.0.1       # 仅限本机访问
 
 命令有 `:WeditOpen [file]`、`:WeditToggle` 和 `:WeditStop`。用 `:WeditStop!` 停止全部实例。
 
-## 配置文件
+## 未来计划
 
-默认读取 `~/.config/wedit/config.toml`（或 `$XDG_CONFIG_HOME/wedit/config.toml`），优先级：**CLI 参数 > 配置文件 > 默认值**。
-
-Markdown 可视化模式下，在「外观」中调整字号、行距、正文宽度和对齐方式。修改过的项目优先于配置文件，点击「恢复默认排版」可撤销这些覆盖。主题、源码自动换行和排版偏好保存在浏览器 Cookie 中，同一主机名的不同端口共用。字体仍由配置文件指定。
-
-```toml
-# 编辑器字体与排版（示例）
-font_family = '"Inter", "PingFang SC", sans-serif'
-font_size = 16
-line_height = 1.65
-content_width = 760
-text_align = "justify"       # "left"（默认）或 "justify"（两端对齐）
-# custom_css = "~/.config/wedit/custom.css"
-
-# 附件上传目录（空字符串表示文档同级目录，也可设为 "assets" 等相对子目录）
-assets_dir = ""
-
-# 行为配置
-# host = "127.0.0.1"        # 显式设置后不再自动选择远程监听地址
-tailscale = "auto"           # "auto" | "off" | "on"（"on" 在桌面环境也尝试 Tailscale）
-lan = true                   # false 禁用 LAN 回退
-# port = 4101  # 省略时默认从 4101–4199 顺延选用可用端口（填 0 强制随机）
-open = true
-rex = "auto"                 # "auto" | "on" | "off"
-auto_save = "md"             # off 手动保存，md 默认仅 Markdown（含源码模式），all 全部自动保存
-keep_alive = false
-# close_grace_ms = 500       # 默认根据网络延迟自动调整，取消注释可固定为 500 毫秒
-```
+开发允许自托管的 Server 服务，用于直接使用域名访问的方式，做公网访问不再依赖内网互联，低成本实现协作编辑。
 
 ## 从源码构建
 
