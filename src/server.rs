@@ -1014,9 +1014,20 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
 
     if !*shutdown_rx.borrow() {
         // Subscribe first so changes during the client's initial refresh are queued.
-        let _ = socket
-            .send(Message::Text(r#"{"type":"file_changed"}"#.into()))
-            .await;
+        // Send the live disk version so fresh loads skip a redundant GET /api/file
+        // while reconnects after external edits or deletion still refresh.
+        let initial_msg = match read_file_with_mtime(&state.file_path).await {
+            Ok(snapshot) => {
+                let ver = snapshot.as_ref().map_or_else(
+                    || "missing".to_owned(),
+                    |(content, _)| version(content),
+                );
+                serde_json::to_string(&WsEvent::FileChanged { version: ver })
+                    .unwrap_or_else(|_| r#"{"type":"file_changed"}"#.to_owned())
+            }
+            Err(_) => r#"{"type":"file_changed"}"#.to_owned(),
+        };
+        let _ = socket.send(Message::Text(initial_msg.into())).await;
     }
 
     let mut ping_timer = tokio::time::interval(WS_PING_INTERVAL);
@@ -1962,7 +1973,8 @@ pub(crate) mod tests {
         let (mut ws, _) = client_async(ws_request(addr), stream).await.unwrap();
         let initial = next_frame(&mut ws).await.into_text().unwrap();
         let msg: serde_json::Value = serde_json::from_str(&initial).unwrap();
-        assert_eq!(msg, serde_json::json!({"type":"file_changed"}));
+        assert_eq!(msg["type"], "file_changed");
+        assert!(msg["version"].as_str().is_some_and(|v| !v.is_empty()));
         ws
     }
 
@@ -2346,5 +2358,55 @@ pub(crate) mod tests {
             .unwrap();
         assert!(wait_for_clients_shutdown(&state2, Duration::from_secs(1)).await);
         assert!(state2.unconfirmed_close.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn ws_initial_file_changed_reports_live_disk_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("note.md");
+        std::fs::write(&file, "v1 content").unwrap();
+        let (addr, _state) = spawn_test_server(file.clone()).await;
+
+        let read_initial_msg = |addr| async move {
+            let stream = TcpStream::connect(addr).await.unwrap();
+            let (mut ws, _) = client_async(ws_request(addr), stream).await.unwrap();
+            let initial = next_frame(&mut ws).await.into_text().unwrap();
+            serde_json::from_str::<serde_json::Value>(&initial).unwrap()
+        };
+
+        // 1. Matches GET /api/file version on initial load.
+        let (status, _, body) = http_request(addr, "GET", "/api/file", None).await;
+        assert_eq!(status, 200);
+        let file_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let msg1 = read_initial_msg(addr).await;
+        assert_eq!(
+            msg1,
+            serde_json::json!({
+                "type": "file_changed",
+                "version": file_json["version"],
+            })
+        );
+
+        // 2. Reflects an external disk edit immediately even without a watcher update.
+        std::fs::write(&file, "v2 content").unwrap();
+        let msg2 = read_initial_msg(addr).await;
+        assert_eq!(
+            msg2,
+            serde_json::json!({
+                "type": "file_changed",
+                "version": version("v2 content"),
+            })
+        );
+
+        // 3. Reports "missing" when the file has been deleted.
+        std::fs::remove_file(&file).unwrap();
+        let msg3 = read_initial_msg(addr).await;
+        assert_eq!(
+            msg3,
+            serde_json::json!({
+                "type": "file_changed",
+                "version": "missing",
+            })
+        );
     }
 }
