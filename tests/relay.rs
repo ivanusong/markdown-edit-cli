@@ -75,7 +75,12 @@ async fn websocket(
             assert_eq!(resp.headers()["sec-websocket-protocol"], "wedit");
             Ok(ws)
         }
-        Err(Error::Http(resp)) => Err(resp.status()),
+        Err(Error::Http(resp)) => {
+            if path != "/_tunnel" {
+                assert_eq!(resp.headers()["x-content-type-options"], "nosniff");
+            }
+            Err(resp.status())
+        }
         Err(err) => panic!("{err}"),
     }
 }
@@ -88,9 +93,10 @@ async fn next_json(ws: &mut WebSocketStream<TcpStream>) -> serde_json::Value {
     }
 }
 
-async fn spawn_wedit(dir: &std::path::Path, relay_port: u16) -> (Child, String) {
+async fn spawn_wedit(dir: &std::path::Path, relay_port: u16, timeout: u64) -> (Child, String) {
     let config = dir.join("config.toml");
     std::fs::write(&config, "").unwrap();
+    let timeout = timeout.to_string();
     let mut child = Command::new(env!("CARGO_BIN_EXE_wedit"))
         .current_dir(dir)
         .env("WEDIT_CONFIG", &config)
@@ -102,7 +108,7 @@ async fn spawn_wedit(dir: &std::path::Path, relay_port: u16) -> (Child, String) 
             "--relay-token",
             "test",
             "--timeout",
-            "2",
+            &timeout,
             "--no-open",
             "--json",
         ])
@@ -174,51 +180,90 @@ async fn closed(ws: &mut WebSocketStream<TcpStream>) -> Option<CloseCode> {
     None
 }
 
-#[tokio::test]
-async fn relay_end_to_end() {
-    // Cargo only builds this package's binaries for integration tests.
+fn relay_bin() -> std::path::PathBuf {
+    // Cargo only builds this package's own binaries for integration tests.
     let mut build = std::process::Command::new(env!("CARGO"));
-    build.args(["build", "-p", "wedit-relay"]);
+    build.args(["build", "-p", "wedit-relay", "--message-format=json"]);
     if !cfg!(debug_assertions) {
         build.arg("--release");
     }
-    assert!(build.status().unwrap().success());
-    tokio::time::timeout(Duration::from_secs(30), exercise_relay())
-        .await
-        .unwrap();
+    let output = build.output().unwrap();
+    assert!(
+        output.status.success(),
+        "failed to build wedit-relay:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find_map(|message| {
+            if message["reason"] != "compiler-artifact"
+                || message["target"]["name"] != "wedit-relay"
+            {
+                return None;
+            }
+            message["executable"].as_str().map(std::path::PathBuf::from)
+        })
+        .expect("cargo did not report the wedit-relay executable")
 }
 
-async fn exercise_relay() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("notes.md"), "# Hello\n").unwrap();
-    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_wedit"))
-        .with_file_name(format!("wedit-relay{}", std::env::consts::EXE_SUFFIX));
+async fn spawn_relay(bin: &std::path::Path, extra_args: &[&str]) -> (Child, std::net::SocketAddr) {
     let mut relay = Command::new(bin)
         .args(["--listen", "127.0.0.1:0", "--token", "test"])
+        .args(extra_args)
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let mut logs = BufReader::new(relay.stderr.take().unwrap()).lines();
-    let event: serde_json::Value =
-        serde_json::from_str(&logs.next_line().await.unwrap().unwrap()).unwrap();
+    let mut stderr = BufReader::new(relay.stderr.take().unwrap());
+    let mut line = String::new();
+    stderr.read_line(&mut line).await.unwrap();
+    let event: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(event["event"], "listening", "{event}");
     let addr = event["addr"]
         .as_str()
         .unwrap()
         .parse::<std::net::SocketAddr>()
         .unwrap();
+    tokio::spawn(async move {
+        let mut sink = tokio::io::sink();
+        let _ = tokio::io::copy(&mut stderr, &mut sink).await;
+    });
+    (relay, addr)
+}
+
+async fn stalled_upload(addr: std::net::SocketAddr, url: &str, key: &str) -> TcpStream {
+    let path = url.parse::<hyper::Uri>().unwrap();
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let request = format!(
+        "POST {}api/upload?filename=x.bin HTTP/1.1\r\nHost: {addr}\r\n\
+         X-Wedit-Key: {key}\r\nContent-Length: 9999\r\n\r\nx",
+        path.path()
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    stream
+}
+
+#[tokio::test]
+async fn relay_end_to_end() {
+    let bin = relay_bin();
+    tokio::time::timeout(Duration::from_secs(40), exercise_relay(&bin))
+        .await
+        .unwrap();
+}
+
+async fn exercise_relay(bin: &std::path::Path) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("notes.md"), "# Hello\n").unwrap();
+    let (mut relay, addr) = spawn_relay(bin, &[]).await;
     let relay_port = addr.port();
 
     // A stalled request must not keep an unopened share alive past its timeout.
-    let (mut unopened, url) = spawn_wedit(dir.path(), relay_port).await;
+    let (mut unopened, url) = spawn_wedit(dir.path(), relay_port, 2).await;
     let (base, key) = url.split_once('#').unwrap();
     let path = base.parse::<hyper::Uri>().unwrap().path().to_owned();
-    let mut upload = TcpStream::connect(addr).await.unwrap();
-    let request = format!(
-        "POST {path}api/upload?filename=x.bin HTTP/1.1\r\nHost: {addr}\r\n\
-         X-Wedit-Key: {key}\r\nContent-Length: 9999\r\n\r\nx"
-    );
-    upload.write_all(request.as_bytes()).await.unwrap();
+    let upload = stalled_upload(addr, base, key).await;
     let status = tokio::time::timeout(Duration::from_secs(5), unopened.wait())
         .await
         .unwrap()
@@ -226,6 +271,20 @@ async fn exercise_relay() {
     assert!(status.success());
     wait_gone(relay_port, &path).await;
     drop(upload);
+
+    // Stalled uploads hit the relay idle timeout, while a bad key is rejected
+    // before the body stalls the request.
+    let (mut idle_relay, idle_addr) = spawn_relay(bin, &["--idle-timeout", "1"]).await;
+    let (mut idle_wedit, idle_url) = spawn_wedit(dir.path(), idle_addr.port(), 10).await;
+    let (idle_base, idle_key) = idle_url.split_once('#').unwrap();
+    for (key, expected) in [(idle_key, "408"), ("wrong", "403")] {
+        let upload = stalled_upload(idle_addr, idle_base, key).await;
+        let mut line = String::new();
+        BufReader::new(upload).read_line(&mut line).await.unwrap();
+        assert_eq!(line.split_whitespace().nth(1), Some(expected), "{line}");
+    }
+    idle_wedit.kill().await.ok();
+    idle_relay.kill().await.ok();
 
     // Relay token auth: missing and wrong bearer tokens cannot open a tunnel.
     for auth in [None, Some(("authorization", "Bearer wrong"))] {
@@ -249,7 +308,7 @@ async fn exercise_relay() {
         resumed.send(()).unwrap();
         bridge(second).await;
     });
-    let (mut wedit, share_url) = spawn_wedit(dir.path(), proxy_port).await;
+    let (mut wedit, share_url) = spawn_wedit(dir.path(), proxy_port, 2).await;
     let (page_path, key) = share_url
         .strip_prefix(&format!("http://127.0.0.1:{proxy_port}"))
         .unwrap()
@@ -290,6 +349,16 @@ async fn exercise_relay() {
         ws
     };
     let mut ws = connect().await;
+    // JSON escaping pushes this header beyond the control frame limit.
+    let large = "\\".repeat(135_000);
+    let status = http(relay_port, "GET", page_path, &[("x-large", &large)], vec![])
+        .await
+        .0;
+    assert_eq!(status, StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE);
+    assert_eq!(
+        http(relay_port, "GET", page_path, &[], vec![]).await.0,
+        StatusCode::OK
+    );
     cut.send(()).unwrap();
     closed(&mut ws).await;
     reconnected.await.unwrap();

@@ -153,7 +153,10 @@ async fn relay_config_requires_opt_in_and_failed_share_never_reports_ready() {
     cmd.env("WEDIT_CONFIG", config)
         .args(["--no-open", "--json", "--timeout", "1", "--port", "0"])
         .arg(dir.path().join("notes.md"));
-    let output = cmd.output().await.unwrap();
+    let output = tokio::time::timeout(Duration::from_secs(5), cmd.output())
+        .await
+        .unwrap()
+        .unwrap();
     assert!(output.status.success());
     let mut events =
         serde_json::Deserializer::from_slice(&output.stdout).into_iter::<serde_json::Value>();
@@ -161,7 +164,10 @@ async fn relay_config_requires_opt_in_and_failed_share_never_reports_ready() {
     assert_eq!(ready["event"], "ready");
     assert!(ready.get("relay_url").is_none());
 
-    let output = cmd.args(["-d", "--share"]).output().await.unwrap();
+    let output = tokio::time::timeout(Duration::from_secs(5), cmd.args(["-d", "--share"]).output())
+        .await
+        .unwrap()
+        .unwrap();
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     assert!(!String::from_utf8_lossy(&output.stderr).contains("private-token"));

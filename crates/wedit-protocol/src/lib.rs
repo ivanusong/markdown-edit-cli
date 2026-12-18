@@ -9,6 +9,18 @@ use serde::{Deserialize, Serialize};
 pub const RESUME_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
 pub const MAX_FRAME: usize = 256 * 1024;
 
+pub fn header_pairs(headers: &http::HeaderMap) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.to_string(),
+                String::from_utf8_lossy(value.as_bytes()).into_owned(),
+            )
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Kind {
@@ -84,15 +96,15 @@ impl Frame {
             Self::Data(stream, tag, bytes.slice(start..end))
         })
     }
-    pub fn encode(self) -> Result<Bytes, String> {
+    pub fn encode(&self) -> Result<Bytes, String> {
         let bytes = if let Self::Data(stream, kind, data) = self {
             let mut buf = BytesMut::with_capacity(5 + data.len());
-            buf.put_u8(kind as u8);
-            buf.put_u32(stream);
-            buf.extend_from_slice(&data);
+            buf.put_u8(*kind as u8);
+            buf.put_u32(*stream);
+            buf.extend_from_slice(data);
             buf.freeze()
         } else {
-            Bytes::from(serde_json::to_vec(&self).map_err(|e| e.to_string())?)
+            Bytes::from(serde_json::to_vec(self).map_err(|e| e.to_string())?)
         };
         if bytes.len() > MAX_FRAME {
             return Err("oversized frame".into());

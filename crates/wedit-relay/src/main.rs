@@ -21,10 +21,12 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::mpsc,
+    sync::{mpsc, Notify},
     time::{sleep, timeout},
 };
-use wedit_protocol::{flow, Fragments, Frame, Inbox, Kind, Outbox, Route, MAX_FRAME, RESUME_GRACE};
+use wedit_protocol::{
+    flow, header_pairs, Fragments, Frame, Inbox, Kind, Outbox, Route, MAX_FRAME, RESUME_GRACE,
+};
 
 #[derive(Parser)]
 struct Args {
@@ -50,6 +52,7 @@ struct Relay {
 }
 struct Tunnel {
     secret: String,
+    replaced: Notify,
     tx: mpsc::Sender<Frame>,
     streams: Mutex<HashMap<u32, Route>>,
     next: AtomicU32,
@@ -148,14 +151,13 @@ async fn run(mut socket: WebSocket, relay: Arc<Relay>) {
                 let Some(old) = routes.get(id).filter(|t| t.secret == key) else {
                     return;
                 };
-                if !old.tx.is_closed() {
-                    let _ = old.tx.try_send(Frame::Goodbye);
-                }
+                old.replaced.notify_one();
                 (id.to_owned(), key.to_owned())
             }
         };
         let tunnel = Arc::new(Tunnel {
             secret,
+            replaced: Notify::new(),
             tx,
             streams: Mutex::default(),
             next: AtomicU32::new(1),
@@ -179,6 +181,7 @@ async fn run(mut socket: WebSocket, relay: Arc<Relay>) {
     tunnel.tx.try_send(ready).unwrap();
     loop {
         let frame = tokio::select! {
+            _ = tunnel.replaced.notified() => Frame::Goodbye,
             Some(frame) = rx.recv() => frame,
             _ = heartbeat.tick() => {
                 if last.elapsed() >= idle { break }
@@ -210,15 +213,14 @@ async fn run(mut socket: WebSocket, relay: Arc<Relay>) {
                 }
             }
         };
-        if matches!(frame, Frame::Goodbye) {
-            break;
-        }
+        goodbye = matches!(frame, Frame::Goodbye);
         let Ok(bytes) = frame.encode() else { break };
         outgoing += bytes.len() as u64;
         if !matches!(
             timeout(idle, socket.send(Message::Binary(bytes))).await,
             Ok(Ok(()))
-        ) {
+        ) || goodbye
+        {
             break;
         }
     }
@@ -237,6 +239,40 @@ async fn run(mut socket: WebSocket, relay: Arc<Relay>) {
     if routes.get(&id).is_some_and(|t| Arc::ptr_eq(t, &tunnel)) {
         routes.remove(&id);
     }
+}
+
+// Apply at the public HTTP boundary in both directions, including peer-supplied headers.
+fn forward_headers(mut headers: Vec<(String, String)>) -> Vec<(String, String)> {
+    let hop: std::collections::HashSet<_> = headers
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("connection"))
+        .flat_map(|(_, value)| {
+            value
+                .split(',')
+                .map(|name| name.trim().to_ascii_lowercase())
+        })
+        .collect();
+    headers.retain_mut(|(name, _)| {
+        name.make_ascii_lowercase();
+        !hop.contains(name)
+            && !matches!(
+                name.as_str(),
+                "connection"
+                    | "proxy-connection"
+                    | "upgrade"
+                    | "keep-alive"
+                    | "transfer-encoding"
+                    | "te"
+                    | "trailer"
+                    | "proxy-authorization"
+                    | "proxy-authenticate"
+                    | "sec-websocket-extensions"
+                    | "sec-websocket-version"
+                    | "sec-websocket-accept"
+                    | "sec-websocket-key"
+            )
+    });
+    headers
 }
 
 async fn forward(State(relay): State<Arc<Relay>>, req: Request) -> Result<Response, Status> {
@@ -290,18 +326,25 @@ async fn forward(State(relay): State<Arc<Relay>>, req: Request) -> Result<Respon
     {
         return Err(Status::PAYLOAD_TOO_LARGE);
     }
-    let headers = parts
-        .headers
-        .iter()
-        .filter(|(k, _)| forward_header(k.as_str()))
-        .map(|(k, v)| {
-            (
-                k.to_string(),
-                String::from_utf8_lossy(v.as_bytes()).into_owned(),
-            )
-        })
-        .collect();
     let stream = tunnel.next.fetch_add(1, Ordering::Relaxed);
+    let mut request = Frame::Request {
+        stream,
+        method: parts.method.to_string(),
+        path,
+        headers: forward_headers(header_pairs(&parts.headers)),
+        ws: ws.is_some(),
+    };
+    // Reject oversized metadata before registering a stream on the shared tunnel.
+    if request.encode().is_err() {
+        if let Frame::Request { headers, .. } = &mut request {
+            headers.clear();
+        }
+        return Err(if request.encode().is_err() {
+            Status::URI_TOO_LONG
+        } else {
+            Status::REQUEST_HEADER_FIELDS_TOO_LARGE
+        });
+    }
     let (route, out, rx) = flow(stream, &tunnel.tx);
     tunnel.streams.lock().unwrap().insert(stream, route);
     let mut channel = Stream {
@@ -311,20 +354,15 @@ async fn forward(State(relay): State<Arc<Relay>>, req: Request) -> Result<Respon
         out,
     };
     let tx = &channel.tunnel.tx;
-    tx.send(Frame::Request {
-        stream,
-        method: parts.method.to_string(),
-        path,
-        headers,
-        ws: ws.is_some(),
-    })
-    .await
-    .map_err(|_| Status::BAD_GATEWAY)?;
+    tx.send(request).await.map_err(|_| Status::BAD_GATEWAY)?;
     let idle = Duration::from_secs(relay.args.idle_timeout);
     let upload = async {
         let mut data = body.into_data_stream();
         let mut remaining = limit;
-        while let Some(chunk) = data.next().await {
+        while let Some(chunk) = timeout(idle, data.next())
+            .await
+            .map_err(|_| Status::REQUEST_TIMEOUT)?
+        {
             let bytes = chunk.map_err(|_| Status::BAD_REQUEST)?;
             remaining = remaining
                 .checked_sub(bytes.len())
@@ -359,10 +397,8 @@ async fn forward(State(relay): State<Arc<Relay>>, req: Request) -> Result<Respon
     else {
         return Err(Status::BAD_GATEWAY);
     };
-    if let Some(mut ws) = ws {
-        if status != 101 {
-            return Err(Status::from_u16(status).unwrap_or(Status::BAD_GATEWAY));
-        }
+    let headers = forward_headers(headers);
+    if let Some(mut ws) = ws.filter(|_| status == 101) {
         if let Some((_, protocol)) = headers
             .into_iter()
             .find(|(k, _)| k.eq_ignore_ascii_case("sec-websocket-protocol"))
@@ -373,9 +409,7 @@ async fn forward(State(relay): State<Arc<Relay>>, req: Request) -> Result<Respon
     }
     let mut response = Response::builder().status(status);
     for (name, value) in headers {
-        if forward_header(&name) {
-            response = response.header(name, value);
-        }
+        response = response.header(name, value);
     }
     let data = stream::try_unfold(channel, |mut channel| async move {
         match channel.rx.recv().await {
@@ -387,24 +421,6 @@ async fn forward(State(relay): State<Arc<Relay>>, req: Request) -> Result<Respon
     response
         .body(Body::from_stream(data))
         .map_err(|_| Status::BAD_GATEWAY)
-}
-
-fn forward_header(name: &str) -> bool {
-    !matches!(
-        name,
-        "connection"
-            | "upgrade"
-            | "keep-alive"
-            | "transfer-encoding"
-            | "te"
-            | "trailer"
-            | "proxy-authorization"
-            | "proxy-authenticate"
-            | "sec-websocket-extensions"
-            | "sec-websocket-version"
-            | "sec-websocket-accept"
-            | "sec-websocket-key"
-    )
 }
 
 async fn bridge(mut ws: WebSocket, channel: Stream) {
@@ -456,4 +472,21 @@ async fn bridge_messages(ws: &mut WebSocket, mut channel: Stream) -> Result<(), 
         }
     }
     Ok(())
+}
+
+#[test]
+fn strips_connection_options_but_preserves_websocket_protocol() {
+    let headers = [
+        ("Connection", "keep-alive, X-Hop"),
+        ("connection", "X-Other"),
+        ("x-hop", "a"),
+        ("X-Other", "b"),
+        ("Proxy-Connection", "close"),
+        ("Sec-WebSocket-Protocol", "wedit"),
+    ]
+    .map(|(k, v)| (k.to_owned(), v.to_owned()));
+    assert_eq!(
+        forward_headers(headers.into()),
+        [("sec-websocket-protocol".into(), "wedit".into())]
+    );
 }

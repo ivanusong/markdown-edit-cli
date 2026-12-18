@@ -15,12 +15,14 @@ use tokio_tungstenite::{
     connect_async_with_config,
     tungstenite::{
         client::IntoClientRequest,
-        protocol::{CloseFrame, WebSocketConfig},
+        protocol::{CloseFrame, Role, WebSocketConfig},
         Error, Message,
     },
     MaybeTlsStream, WebSocketStream,
 };
-use wedit_protocol::{flow, Fragments, Frame, Inbox, Kind, Outbox, MAX_FRAME, RESUME_GRACE};
+use wedit_protocol::{
+    flow, header_pairs, Fragments, Frame, Inbox, Kind, Outbox, MAX_FRAME, RESUME_GRACE,
+};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -107,37 +109,64 @@ pub async fn connect(
     ))
 }
 
+fn permanent(err: &(dyn std::error::Error + 'static)) -> bool {
+    match err.downcast_ref::<Error>() {
+        Some(Error::Http(resp)) => matches!(resp.status().as_u16(), 401 | 403),
+        Some(Error::Io(io)) => matches!(
+            io.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()),
+            Some(rustls::Error::InvalidCertificate(_))
+        ),
+        Some(Error::Tls(tokio_tungstenite::tungstenite::error::TlsError::Rustls(e))) => {
+            matches!(**e, rustls::Error::InvalidCertificate(_))
+        }
+        _ => false,
+    }
+}
+
 impl Tunnel {
     pub async fn run(
         mut self,
         mut shutdown: watch::Receiver<bool>,
     ) -> std::result::Result<(), String> {
         loop {
-            if let Err(err) = self.session(&mut shutdown).await {
-                tracing::warn!(%err,"tunnel interrupted");
-            }
+            let result = self.session(&mut shutdown).await;
             if *shutdown.borrow() {
                 return Ok(());
             }
+            let Err(err) = result else {
+                return Err("relay replaced this tunnel".into());
+            };
+            tracing::warn!(%err, "tunnel interrupted");
+            let mut last = err.to_string();
             let reconnect = async {
+                let mut delay = Duration::from_millis(400);
                 loop {
-                    sleep(Duration::from_millis(400)).await;
-                    if let Ok((socket, id, resume)) =
-                        handshake(&self.url, self.token.as_deref(), Some(self.resume.clone())).await
+                    sleep(delay).await;
+                    match handshake(&self.url, self.token.as_deref(), Some(self.resume.clone()))
+                        .await
                     {
-                        if id != self.id {
-                            return Err("relay ID changed".to_owned());
+                        Ok((socket, id, resume)) => {
+                            if id != self.id {
+                                return Err("relay ID changed".to_owned());
+                            }
+                            self.socket = socket;
+                            self.resume = resume;
+                            return Ok(());
                         }
-                        self.socket = socket;
-                        self.resume = resume;
-                        return Ok(());
+                        Err(err) if permanent(err.as_ref()) => return Err(err.to_string()),
+                        Err(err) => {
+                            last = err.to_string();
+                            tracing::debug!(err=%last, "relay handshake failed; retrying");
+                        }
                     }
+                    delay = (delay * 2).min(Duration::from_secs(3));
                 }
             };
-            tokio::select! {
+            let result = tokio::select! {
                 _ = shutdown.changed() => return Ok(()),
-                result = timeout(RESUME_GRACE, reconnect) => result.map_err(|_|"relay recovery timed out")??,
-            }
+                result = timeout(RESUME_GRACE, reconnect) => result,
+            };
+            result.map_err(|_| format!("relay recovery timed out: {last}"))??;
         }
     }
 
@@ -174,12 +203,13 @@ impl Tunnel {
             let msg = msg.ok_or("tunnel closed")??;
             let Message::Binary(bytes) = msg else {
                 if matches!(msg, Message::Close(_)) {
-                    break;
+                    return Err("tunnel closed".into());
                 }
                 continue;
             };
             last = tokio::time::Instant::now();
             match Frame::decode(bytes)? {
+                Frame::Goodbye => return Ok(()),
                 Frame::Ping => self.send(Frame::Pong).await?,
                 Frame::Pong => {}
                 Frame::Request {
@@ -198,11 +228,9 @@ impl Tunnel {
                             out,
                             window,
                         };
-                        let result = if ws {
-                            channel.websocket(local, path, headers, recv).await
-                        } else {
-                            channel.http(local, method, path, headers, recv).await
-                        };
+                        let result = channel
+                            .forward(local, method, path, headers, ws, recv)
+                            .await;
                         if let Err(err) = result {
                             tracing::debug!(%err, stream, "local request interrupted");
                             let _ = channel.out.send(Frame::Cancel { stream }).await;
@@ -253,22 +281,13 @@ struct Channel {
 }
 impl Channel {
     async fn response(&self, status: u16, headers: &HeaderMap) -> Result<()> {
-        let headers = headers
-            .iter()
-            .map(|(k, v)| {
-                (
-                    k.to_string(),
-                    String::from_utf8_lossy(v.as_bytes()).into_owned(),
-                )
-            })
-            .collect();
-        self.out
-            .send(Frame::Response {
-                stream: self.stream,
-                status,
-                headers,
-            })
-            .await?;
+        let response = Frame::Response {
+            stream: self.stream,
+            status,
+            headers: header_pairs(headers),
+        };
+        response.encode()?;
+        self.out.send(response).await?;
         Ok(())
     }
 
@@ -285,34 +304,55 @@ impl Channel {
         Ok(())
     }
 
-    async fn http(
+    async fn forward(
         &self,
         local: SocketAddr,
         method: String,
         path: String,
         headers: Vec<(String, String)>,
+        ws: bool,
         recv: Inbox,
     ) -> Result<()> {
         let socket = TcpStream::connect(local).await?;
         let (mut sender, conn) =
             hyper::client::conn::http1::handshake(TokioIo::new(socket)).await?;
-        tokio::spawn(conn);
-        let mut req = Request::builder().method(method.as_str()).uri(path);
+        tokio::spawn(conn.with_upgrades());
+        let (mut req, recv) = if ws {
+            let mut req = format!("ws://{local}/")
+                .into_client_request()?
+                .map(|_| Body::empty());
+            *req.uri_mut() = path.parse()?;
+            (req, Some(recv))
+        } else {
+            let data = stream::try_unfold(recv, |mut recv| async move {
+                match recv.recv().await {
+                    Some(Frame::Data(_, Kind::Body, bytes)) => Ok(Some((bytes, recv))),
+                    Some(Frame::End { .. }) => Ok(None),
+                    _ => Err(std::io::Error::other("request interrupted")),
+                }
+            });
+            (
+                Request::builder()
+                    .method(method.as_str())
+                    .uri(path)
+                    .body(Body::from_stream(data))?,
+                None,
+            )
+        };
         for (key, value) in headers {
-            req = req.header(key, value);
-        }
-        let data = stream::try_unfold(recv, |mut recv| async move {
-            match recv.recv().await {
-                Some(Frame::Data(_, Kind::Body, bytes)) => Ok(Some((bytes, recv))),
-                Some(Frame::End { .. }) => Ok(None),
-                _ => Err(std::io::Error::other("request interrupted")),
+            if !ws || key != "host" {
+                req.headers_mut()
+                    .append(header::HeaderName::try_from(key)?, value.parse()?);
             }
-        });
-        let response = sender
-            .send_request(req.body(Body::from_stream(data))?)
-            .await?;
+        }
+        let response = sender.send_request(req).await?;
         self.response(response.status().as_u16(), response.headers())
             .await?;
+        if let Some(recv) = recv.filter(|_| response.status() == 101) {
+            let socket = TokioIo::new(hyper::upgrade::on(response).await?);
+            let ws = WebSocketStream::from_raw_socket(socket, Role::Client, None).await;
+            return self.websocket(ws, recv).await;
+        }
         let mut body = response.into_body();
         while let Some(frame) = body.frame().await {
             if let Ok(bytes) = frame?.into_data() {
@@ -324,27 +364,9 @@ impl Channel {
 
     async fn websocket(
         &self,
-        local: SocketAddr,
-        path: String,
-        headers: Vec<(String, String)>,
+        mut ws: WebSocketStream<TokioIo<hyper::upgrade::Upgraded>>,
         mut recv: Inbox,
     ) -> Result<()> {
-        let mut req = format!("ws://{local}{path}").into_client_request()?;
-        for (key, value) in headers {
-            if key != "host" {
-                req.headers_mut()
-                    .append(header::HeaderName::try_from(key)?, value.parse()?);
-            }
-        }
-        let (mut ws, response) =
-            match tokio_tungstenite::client_async(req, TcpStream::connect(local).await?).await {
-                Ok(pair) => pair,
-                Err(Error::Http(resp)) => {
-                    return self.response(resp.status().as_u16(), resp.headers()).await
-                }
-                Err(err) => return Err(err.into()),
-            };
-        self.response(101, response.headers()).await?;
         let mut fragments = Fragments::default();
         let mut pending = stream::FuturesUnordered::new();
         loop {
