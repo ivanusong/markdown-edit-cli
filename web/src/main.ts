@@ -282,8 +282,11 @@ async function bootstrap(): Promise<void> {
   themeOptions.innerHTML = Object.entries(themes).map(([opt, { icon, label }]) =>
     `<button type="button" data-theme-option="${opt}">${icon}${label}</button>`,
   ).join('');
+  let markdownEditor: MarkdownEditorController | undefined;
   const renderTheme = () => {
-    applyTheme(resolveTheme(themePreference));
+    const theme = resolveTheme(themePreference);
+    applyTheme(theme);
+    markdownEditor?.setCodeTheme(theme);
     const current = themes[themePreference];
     ui.themeBtn.innerHTML = current.icon + `<span class="wedit-menu-label">${text.theme}</span>${chevronsIcon('wedit-menu-caret')}`;
     ui.themeBtn.title = `${text.theme} (${current.label})`;
@@ -664,6 +667,8 @@ async function bootstrap(): Promise<void> {
     });
 
     await markdown.mount();
+    markdownEditor = markdown;
+    markdown.setCodeTheme(resolveTheme(themePreference));
     editor = markdown;
     ui.wysiwygHost.hidden = false;
     ui.modeBtn.hidden = false;

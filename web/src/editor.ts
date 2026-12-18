@@ -2,6 +2,9 @@ import { installOutline } from './outline.ts';
 import { installCodeBlockCopy } from './code-block-copy.ts';
 import { isTouchDevice, loadWrapPreference, saveWrapPreference } from './editor-preferences.ts';
 import { Crepe } from '@milkdown/crepe';
+import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror';
+import { oneDark } from '@codemirror/theme-one-dark';
+import type { ThemeMode } from './theme.ts';
 import { editorViewCtx } from '@milkdown/kit/core';
 import { redo, redoDepth, undo, undoDepth } from '@milkdown/kit/prose/history';
 import type { Node as ProseMirrorNode } from '@milkdown/kit/prose/model';
@@ -279,6 +282,11 @@ export class MarkdownEditorController {
     window.addEventListener('pointerup', this.handleSelectionEnd);
     window.addEventListener('pointercancel', this.handleSelectionEnd);
     window.addEventListener('blur', this.handleSelectionEnd);
+  }
+
+  setCodeTheme(theme: ThemeMode) {
+    // Crepe defaults to One Dark. An empty extension restores CodeMirror's light highlighting.
+    this.crepe.editor.action(setCodeMirrorTheme(theme === 'dark' ? oneDark : []));
   }
 
   async mount(): Promise<void> {
