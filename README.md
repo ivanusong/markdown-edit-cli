@@ -114,6 +114,14 @@ Sharing binds to loopback unless you pass `--host` and skips automatic Tailscale
 
 The in-memory relay can see content and authentication headers. Paths share a browser origin, so only allow trusted tunnel clients. Omitting the server token lets anyone with network access register a tunnel.
 
+To skip running a server, deploy the bundled Cloudflare Workers relay with one command (Cloudflare account required; the free plan is enough for personal use):
+
+```bash
+scripts/deploy-relay.sh
+```
+
+It deploys `relay-worker/` with Wrangler and creates a random `RELAY_TOKEN`, then prints the `relay` and `relay_token` lines for `config.toml`; reruns keep the existing token. Use `--public` for an open instance without a token, `--rotate` to replace the token, or `--name <worker>` to choose the Worker name.
+
 ## Configuration
 
 `wedit` automatically loads `~/.config/wedit/config.toml` (or `$XDG_CONFIG_HOME/wedit/config.toml`) if present. CLI flags override the config file, which overrides the defaults.

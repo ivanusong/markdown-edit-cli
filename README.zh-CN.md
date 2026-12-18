@@ -120,6 +120,14 @@ wedit notes.md --relay https://edit.example.com --relay-token "$TOKEN"
 
 中继只在内存中转发，但可以看到文件内容和鉴权头。不同路径共享同一个浏览器源，仅允许可信客户端注册隧道。省略服务端令牌时，任何能连接中继的人都可注册。
 
+也可以一条命令部署现成的 Cloudflare Workers 中继（需要 Cloudflare 账号，免费套餐对个人使用足够）：
+
+```bash
+scripts/deploy-relay.sh
+```
+
+脚本会用 Wrangler 部署 `relay-worker/`，自动生成随机 `RELAY_TOKEN` 并打印可直接粘贴进 `config.toml` 的 `relay` 与 `relay_token`；重复执行会复用已有令牌。`--public` 部署无令牌的开放注册实例，`--rotate` 强制换新令牌，`--name <worker名>` 可自定义 Worker 名称。
+
 ### ⚙️ 配置文件
 
 默认读取 `~/.config/wedit/config.toml`（或 `$XDG_CONFIG_HOME/wedit/config.toml`），优先级：**CLI 参数 > 配置文件 > 默认值**。

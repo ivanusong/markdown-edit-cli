@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wedit-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-01-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "vars": {
+    "MAX_BODY_SIZE": "104857600"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "TUNNEL", "class_name": "Tunnel" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tunnel"] }]
+}

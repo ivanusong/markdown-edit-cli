@@ -4,3 +4,6 @@
 .DS_Store
 *.log
 /build.sh
+/relay-worker/node_modules
+/relay-worker/.wrangler
+/relay-worker/.dev.vars
