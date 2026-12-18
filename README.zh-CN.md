@@ -106,6 +106,13 @@ wedit draft.md --host 127.0.0.1       # 仅限本机访问
 wedit-relay --listen 127.0.0.1:4201 --token "$TOKEN"
 ```
 
+也可以用仓库根目录的 Dockerfile 构建镜像（静态二进制，scratch 运行，仅数 MB；容器内默认监听 `0.0.0.0:4201`）：
+
+```bash
+docker build -t wedit-relay .
+docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit-relay --token "$TOKEN"
+```
+
 在客户端的 `config.toml` 中保存中继地址和可选令牌以覆盖默认中继。只有显式分享才会连接中继。
 
 ```toml

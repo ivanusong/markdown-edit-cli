@@ -100,6 +100,13 @@ Build with `cargo build --release -p wedit-relay` on a trusted server. Reverse p
 wedit-relay --listen 127.0.0.1:4201 --token "$TOKEN"
 ```
 
+Or build the image from the Dockerfile at the repo root (static binary on scratch, a few MB; the container listens on `0.0.0.0:4201` by default):
+
+```bash
+docker build -t wedit-relay .
+docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit-relay --token "$TOKEN"
+```
+
 Save the URL and optional token in the client's `config.toml` to override the default relay. Sharing is opt-in.
 
 ```toml

@@ -1,0 +1,15 @@
+.git
+.gitignore
+.dockerignore
+Dockerfile
+target
+web
+relay-worker
+lua
+plugin
+scripts
+skills
+tests
+docs
+*.md
+LICENSE
