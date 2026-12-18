@@ -43,7 +43,7 @@ Saving is manual by default. Click Save or press `Ctrl+S` / `⌘S`. With autosav
 - **Source editing.** Click the arrows beside line numbers to fold and unfold supported regions.
 - **Closing a session.** After the last tab closes, slower connections get more time to reconnect during a reload. Pressing `Ctrl+C` in the terminal asks saved tabs to close. Tabs with unsaved changes stay open so you can copy your work.
 - **Other editors.** Save in your terminal editor and the browser updates automatically. If both sides have changes, saving pauses until you choose which version to keep.
-- **Blog posts.** Edit tags, dates, and other frontmatter fields in the properties panel or switch to raw YAML. Edit only the body and the original frontmatter stays byte-for-byte intact, including comments and field order.
+- **Blog posts.** Edit tags, dates, and other frontmatter fields in the properties panel. Switch to source mode to edit raw YAML. Edit only the body and the original frontmatter stays byte-for-byte intact, including comments and field order.
 - **Images and attachments.** Paste a screenshot or drop a file to insert a relative link. Files land beside the document by default. Name collisions get a numeric suffix.
 - **PDF export.** Print from either mode to get the full rendered document. Print from source mode and your selection and scroll position are restored afterward.
 

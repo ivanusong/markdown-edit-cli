@@ -38,8 +38,6 @@ export type FrontmatterPanelOptions = {
   onBodyFocus: () => void;
 };
 
-type PanelView = 'visual' | 'yaml';
-
 /** Stable non-cryptographic hash used only to pick one of six Morandi pill palettes. */
 export function tagColorIndex(tag: string): number {
   let hash = 2166136261;
@@ -59,232 +57,6 @@ function make<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function escapeHtml(textValue: string): string {
-  return textValue
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-function spanHtml(className: string, value: string): string {
-  return `<span class="${className}">${escapeHtml(value)}</span>`;
-}
-
-function splitYamlComment(line: string): [string, string] {
-  let single = false;
-  let double = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i]!;
-    if (double) {
-      if (ch === '\\') i += 1;
-      else if (ch === '"') double = false;
-      continue;
-    }
-    if (single) {
-      if (ch === "'") {
-        if (line[i + 1] === "'") i += 1;
-        else single = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      double = true;
-      continue;
-    }
-    if (ch === "'") {
-      single = true;
-      continue;
-    }
-    if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]!))) {
-      return [line.slice(0, i), line.slice(i)];
-    }
-  }
-  return [line, ''];
-}
-
-function findMappingColon(line: string): number {
-  let single = false;
-  let double = false;
-  let depth = 0;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i]!;
-    if (double) {
-      if (ch === '\\') i += 1;
-      else if (ch === '"') double = false;
-      continue;
-    }
-    if (single) {
-      if (ch === "'") {
-        if (line[i + 1] === "'") i += 1;
-        else single = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      double = true;
-      continue;
-    }
-    if (ch === "'") {
-      single = true;
-      continue;
-    }
-    if (ch === '[' || ch === '{') {
-      depth += 1;
-      continue;
-    }
-    if (ch === ']' || ch === '}') {
-      depth = Math.max(0, depth - 1);
-      continue;
-    }
-    if (ch === ':' && depth === 0 && (i + 1 === line.length || /\s/.test(line[i + 1]!))) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-function highlightYamlValue(value: string): string {
-  let out = '';
-  let i = 0;
-  while (i < value.length) {
-    const ch = value[i]!;
-    if (/\s/.test(ch)) {
-      out += ch;
-      i += 1;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      const quote = ch;
-      let end = i + 1;
-      while (end < value.length) {
-        const current = value[end]!;
-        if (quote === '"' && current === '\\') {
-          end += 2;
-          continue;
-        }
-        if (current === quote) {
-          if (quote === "'" && value[end + 1] === "'") {
-            end += 2;
-            continue;
-          }
-          end += 1;
-          break;
-        }
-        end += 1;
-      }
-      out += spanHtml('wedit-fm-yaml-str', value.slice(i, end));
-      i = end;
-      continue;
-    }
-    if ('[]{},:'.includes(ch)) {
-      out += spanHtml('wedit-fm-yaml-punct', ch);
-      i += 1;
-      continue;
-    }
-    const rest = value.slice(i);
-    if ((ch === '&' || ch === '*') && /^[&*][A-Za-z0-9_-]+/.test(rest)) {
-      const match = /^[&*][A-Za-z0-9_-]+/.exec(rest)![0];
-      out += spanHtml('wedit-fm-yaml-anchor', match);
-      i += match.length;
-      continue;
-    }
-    if (ch === '!' && /^![^\s,\]}"']+/.test(rest)) {
-      const match = /^![^\s,\]}"']+/.exec(rest)![0];
-      out += spanHtml('wedit-fm-yaml-key', match);
-      i += match.length;
-      continue;
-    }
-    if ((ch === '|' || ch === '>') && /^[|>][+-]?\d*/.test(rest)) {
-      const match = /^[|>][+-]?\d*/.exec(rest)![0];
-      out += spanHtml('wedit-fm-yaml-key', match);
-      i += match.length;
-      continue;
-    }
-    const dateMatch = /^\d{4}-\d{2}-\d{2}(?=$|[\s,\]}"'])/.exec(rest);
-    if (dateMatch) {
-      out += spanHtml('wedit-fm-yaml-num', dateMatch[0]);
-      i += dateMatch[0].length;
-      continue;
-    }
-    const numMatch = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?=$|[\s,\]}"'])/.exec(rest);
-    if (numMatch) {
-      out += spanHtml('wedit-fm-yaml-num', numMatch[0]);
-      i += numMatch[0].length;
-      continue;
-    }
-    if (ch === '~' && (i + 1 === value.length || /[\s,\]}]/.test(value[i + 1]!))) {
-      out += spanHtml('wedit-fm-yaml-null', '~');
-      i += 1;
-      continue;
-    }
-    const wordMatch = /^[A-Za-z_][A-Za-z0-9_.-]*/.exec(rest);
-    if (wordMatch) {
-      const word = wordMatch[0]!;
-      const lower = word.toLowerCase();
-      if (lower === 'true' || lower === 'false') {
-        out += spanHtml('wedit-fm-yaml-bool', word);
-      } else if (lower === 'null') {
-        out += spanHtml('wedit-fm-yaml-null', word);
-      } else {
-        out += escapeHtml(word);
-      }
-      i += word.length;
-      continue;
-    }
-    out += escapeHtml(ch);
-    i += 1;
-  }
-  return out;
-}
-
-function highlightYamlLine(line: string): string {
-  const [code, comment] = splitYamlComment(line);
-  let out = '';
-  let rest = code;
-
-  const wsMatch = /^\s*/.exec(rest)!;
-  out += wsMatch[0];
-  rest = rest.slice(wsMatch[0].length);
-
-  const listMatch = /^-\s+/.exec(rest);
-  if (listMatch) {
-    out += spanHtml('wedit-fm-yaml-punct', '-');
-    out += listMatch[0].slice(1);
-    rest = rest.slice(listMatch[0].length);
-  }
-
-  const colon = findMappingColon(rest);
-  if (colon > 0) {
-    const keyPart = rest.slice(0, colon);
-    const keyMatch = /^(\s*)([\s\S]*?)(\s*)$/.exec(keyPart)!;
-    out += keyMatch[1];
-    out += spanHtml('wedit-fm-yaml-key', keyMatch[2]!);
-    out += keyMatch[3];
-    out += spanHtml('wedit-fm-yaml-punct', ':');
-    out += highlightYamlValue(rest.slice(colon + 1));
-  } else {
-    out += highlightYamlValue(rest);
-  }
-
-  if (comment) out += spanHtml('wedit-fm-yaml-comment', comment);
-  return out;
-}
-
-/**
- * Zero-dependency YAML syntax highlighter for the `<pre>` mirror layer.
- * Preserves the input text character-for-character (HTML-escaped) so the
- * transparent textarea overlay stays pixel-aligned.
- */
-export function highlightYaml(raw: string): string {
-  const lines = raw.split('\n');
-  let out = '';
-  for (let i = 0; i < lines.length; i += 1) {
-    out += highlightYamlLine(lines[i]!);
-    if (i < lines.length - 1) out += '\n';
-  }
-  return out;
-}
-
 export class FrontmatterPanel {
   private readonly host: HTMLElement;
   private readonly onChange: (rawYaml: string) => void;
@@ -293,8 +65,6 @@ export class FrontmatterPanel {
   private rawYaml = '';
   private model: FrontmatterModel = { valid: true, isMap: true, error: null, fields: [] };
   private expanded = false;
-  private yamlMode = false;
-  private currentView: PanelView = 'visual';
 
   private readonly root: HTMLDivElement;
   private readonly headerEl: HTMLDivElement;
@@ -302,17 +72,11 @@ export class FrontmatterPanel {
   private readonly chevronEl: HTMLSpanElement;
   private readonly countEl: HTMLSpanElement;
   private readonly summaryEl: HTMLSpanElement;
-  private readonly yamlBtn: HTMLButtonElement;
   private readonly collapseEl: HTMLDivElement;
   private readonly dividerEl: HTMLDivElement;
   private readonly visualEl: HTMLDivElement;
   private readonly fieldsEl: HTMLDivElement;
   private readonly addBtn: HTMLButtonElement;
-  private readonly yamlViewEl: HTMLDivElement;
-  private readonly yamlPreEl: HTMLPreElement;
-  private readonly yamlCodeEl: HTMLElement;
-  private readonly yamlInputEl: HTMLTextAreaElement;
-  private readonly yamlHintEl: HTMLDivElement;
 
   private menuEl: HTMLDivElement | null = null;
   private menuTrigger: HTMLButtonElement | null = null;
@@ -333,7 +97,6 @@ export class FrontmatterPanel {
 
     this.root = make('div', 'wedit-fm');
     this.root.dataset.expanded = 'false';
-    this.root.dataset.view = 'visual';
 
     this.headerEl = make('div', 'wedit-fm-header');
     this.toggleBtn = make('button', 'wedit-fm-toggle');
@@ -349,13 +112,7 @@ export class FrontmatterPanel {
     this.summaryEl = make('span', 'wedit-fm-summary');
     this.toggleBtn.append(this.chevronEl, titleEl, this.countEl, this.summaryEl);
 
-    this.yamlBtn = make('button', 'wedit-fm-yaml-btn');
-    this.yamlBtn.type = 'button';
-    this.yamlBtn.textContent = text.fmYaml;
-    this.yamlBtn.title = text.fmEditYaml;
-    this.yamlBtn.setAttribute('aria-label', text.fmEditYaml);
-    this.yamlBtn.setAttribute('aria-pressed', 'false');
-    this.headerEl.append(this.toggleBtn, this.yamlBtn);
+    this.headerEl.append(this.toggleBtn);
 
     this.collapseEl = make('div', 'wedit-fm-collapse');
     this.collapseEl.id = 'wedit-fm-collapse';
@@ -374,28 +131,7 @@ export class FrontmatterPanel {
     this.addBtn.append(addIcon, addLabel);
     this.visualEl.append(this.fieldsEl, this.addBtn);
 
-    this.yamlViewEl = make('div', 'wedit-fm-yaml-view');
-    this.yamlViewEl.hidden = true;
-    const yamlShell = make('div', 'wedit-fm-yaml-shell');
-    this.yamlPreEl = make('pre', 'wedit-fm-yaml-pre');
-    this.yamlPreEl.setAttribute('aria-hidden', 'true');
-    this.yamlCodeEl = make('code');
-    this.yamlPreEl.append(this.yamlCodeEl);
-    this.yamlInputEl = make('textarea', 'wedit-fm-yaml-input');
-    this.yamlInputEl.setAttribute('spellcheck', 'false');
-    this.yamlInputEl.setAttribute('autocapitalize', 'off');
-    this.yamlInputEl.setAttribute('autocomplete', 'off');
-    this.yamlInputEl.setAttribute('autocorrect', 'off');
-    this.yamlInputEl.setAttribute('wrap', 'soft');
-    this.yamlInputEl.rows = 1;
-    this.yamlInputEl.setAttribute('aria-label', text.fmYaml);
-    yamlShell.append(this.yamlPreEl, this.yamlInputEl);
-    this.yamlHintEl = make('div', 'wedit-fm-yaml-hint');
-    this.yamlHintEl.hidden = true;
-    this.yamlHintEl.setAttribute('role', 'status');
-    this.yamlViewEl.append(yamlShell, this.yamlHintEl);
-
-    collapseInner.append(this.visualEl, this.yamlViewEl);
+    collapseInner.append(this.visualEl);
     this.collapseEl.append(collapseInner);
     this.dividerEl = make('div', 'wedit-fm-divider');
     this.dividerEl.setAttribute('aria-hidden', 'true');
@@ -405,10 +141,6 @@ export class FrontmatterPanel {
     this.toggleBtn.addEventListener('click', () => {
       this.setExpanded(!this.expanded);
     });
-    this.yamlBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      this.toggleYamlView();
-    });
     this.addBtn.addEventListener('click', () => {
       this.addProperty();
     });
@@ -417,19 +149,15 @@ export class FrontmatterPanel {
     this.fieldsEl.addEventListener('keydown', this.handleFieldsKeyDown);
     this.fieldsEl.addEventListener('focusout', this.handleFieldsFocusOut);
     this.fieldsEl.addEventListener('mousedown', this.handleRowControlMouseDown);
-    this.yamlInputEl.addEventListener('input', this.handleYamlInput);
-    this.yamlInputEl.addEventListener('keydown', this.handleYamlKeyDown);
 
     this.setFrontmatter(options.parts, true);
   }
 
-  /** Replace the displayed frontmatter while preserving session expand/raw preferences. */
+  /** Replace the displayed frontmatter while preserving the expanded state. */
   setFrontmatter(parts: FrontmatterParts, initial = false): void {
     if (!parts.hasFrontmatter) {
       this.host.hidden = true;
       this.expanded = false;
-      this.yamlMode = false;
-      this.currentView = 'visual';
       this.rawYaml = '';
       this.model = { valid: true, isMap: true, error: null, fields: [] };
       this.closeMenu();
@@ -448,9 +176,6 @@ export class FrontmatterPanel {
     this.rawYaml = parts.frontmatter;
     this.model = parseFrontmatterModel(this.rawYaml);
     const usable = this.model.valid && this.model.isMap;
-    this.currentView = this.yamlMode || !usable ? 'yaml' : 'visual';
-    // Invalid/non-map YAML opens directly in the raw fallback on first load; valid
-    // documents start collapsed and later refreshes preserve the session state.
     if (initial && !usable) this.expanded = true;
     this.closeMenu();
     this.clearToast();
@@ -459,15 +184,8 @@ export class FrontmatterPanel {
     this.renderAll();
   }
 
-  /** Move focus into the last field's value control (or YAML end), if open. */
   focusLastField(): boolean {
     if (!this.expanded) return false;
-    if (this.currentView === 'yaml') {
-      this.yamlInputEl.focus();
-      const end = this.yamlInputEl.value.length;
-      this.yamlInputEl.setSelectionRange(end, end);
-      return true;
-    }
     if (!this.model.valid || !this.model.isMap || this.model.fields.length === 0) return false;
     const index = this.model.fields.length - 1;
     return this.focusRowControl(index, 'value');
@@ -500,23 +218,12 @@ export class FrontmatterPanel {
     if (!next) {
       this.finishFlip();
       this.closeMenu();
-    } else if (this.currentView === 'yaml') {
-      this.autoGrowYaml();
     }
   }
 
   private renderAll(): void {
-    this.root.dataset.view = this.currentView;
     this.renderHeader();
-    if (this.currentView === 'visual') {
-      this.visualEl.hidden = false;
-      this.yamlViewEl.hidden = true;
-      this.renderFields();
-    } else {
-      this.visualEl.hidden = true;
-      this.yamlViewEl.hidden = false;
-      this.syncYamlView(true);
-    }
+    this.renderFields();
   }
 
   private renderHeader(): void {
@@ -525,14 +232,6 @@ export class FrontmatterPanel {
     if (usable) this.countEl.removeAttribute('data-invalid');
     else this.countEl.dataset.invalid = 'true';
     this.renderSummary();
-
-    const yamlActive = this.currentView === 'yaml';
-    this.yamlBtn.setAttribute('aria-pressed', String(yamlActive));
-    const canReturn = yamlActive && usable;
-    this.yamlBtn.disabled = yamlActive && !usable;
-    const title = canReturn ? text.fmBackToVisual : text.fmEditYaml;
-    this.yamlBtn.title = title;
-    this.yamlBtn.setAttribute('aria-label', title);
   }
 
   private renderSummary(): void {
@@ -573,6 +272,11 @@ export class FrontmatterPanel {
   private renderFields(): void {
     this.clearLeaveTimers();
     this.fieldsEl.replaceChildren();
+    this.addBtn.hidden = !this.model.valid || !this.model.isMap;
+    if (this.addBtn.hidden) {
+      this.fieldsEl.textContent = [this.model.error, text.fmSourceHint].filter(Boolean).join(' ');
+      return;
+    }
     for (let index = 0; index < this.model.fields.length; index += 1) {
       const field = this.model.fields[index]!;
       this.fieldsEl.append(this.createFieldShell(field, index));
@@ -591,7 +295,7 @@ export class FrontmatterPanel {
     typeBtn.setAttribute('aria-haspopup', 'menu');
     typeBtn.setAttribute('aria-expanded', 'false');
     const typeLabel = this.typeLabel(field.type);
-    const actionHint = field.type === 'complex' ? text.fmEditInYaml : text.fmChangeType;
+    const actionHint = field.type === 'complex' ? text.fmDeleteProperty : text.fmChangeType;
     typeBtn.title = `${typeLabel} · ${actionHint}`;
     typeBtn.setAttribute('aria-label', `${typeLabel} · ${actionHint}`);
     typeBtn.innerHTML = ICONS[field.type];
@@ -675,18 +379,16 @@ export class FrontmatterPanel {
       return;
     }
 
-    const button = make('button', 'wedit-fm-complex-btn');
-    button.type = 'button';
-    button.dataset.action = 'edit-yaml';
-    button.title = text.fmEditInYaml;
+    const preview = make('span', 'wedit-fm-complex-value');
+    preview.tabIndex = 0;
+    preview.title = text.fmSourceHint;
     const complexLabel = this.complexLabel(field);
-    button.setAttribute('aria-label', `${field.key} · ${complexLabel} · ${text.fmEditInYaml}`);
     const badge = make('span', 'wedit-fm-complex-badge');
     badge.textContent = complexLabel;
     const summary = make('span', 'wedit-fm-complex-summary');
     summary.textContent = field.summary || '…';
-    button.append(badge, summary);
-    container.append(button);
+    preview.append(badge, summary);
+    container.append(preview);
   }
 
   private createTagPill(tag: string, entering = false): HTMLSpanElement {
@@ -767,9 +469,6 @@ export class FrontmatterPanel {
     if (action === 'remove-tag' && actionEl) {
       this.removeTag(index, actionEl);
       return;
-    }
-    if (action === 'edit-yaml') {
-      this.enterYamlView(true);
     }
   };
 
@@ -939,7 +638,7 @@ export class FrontmatterPanel {
     const isValueInput = target.classList.contains('wedit-fm-value-input');
     const isTagsInput = target.classList.contains('wedit-fm-tags-input');
     const isSwitch = target.classList.contains('wedit-fm-switch');
-    const isComplex = target.classList.contains('wedit-fm-complex-btn');
+    const isComplex = target.classList.contains('wedit-fm-complex-value');
 
     if (isTagsInput) {
       if (event.key === 'Enter' || event.key === ',' || event.key === '，') {
@@ -1023,7 +722,7 @@ export class FrontmatterPanel {
     const selector =
       kind === 'key'
         ? '.wedit-fm-key-input'
-        : '.wedit-fm-value-input, .wedit-fm-tags-input, .wedit-fm-switch, .wedit-fm-complex-btn';
+        : '.wedit-fm-value-input, .wedit-fm-tags-input, .wedit-fm-switch, .wedit-fm-complex-value';
     const control = shell.querySelector<HTMLElement>(selector);
     if (!control) return false;
     control.focus();
@@ -1086,7 +785,7 @@ export class FrontmatterPanel {
       { once: true },
     );
     const target = shell.querySelector<HTMLElement>(
-      '.wedit-fm-value-input, .wedit-fm-tags-input, .wedit-fm-switch, .wedit-fm-complex-btn',
+      '.wedit-fm-value-input, .wedit-fm-tags-input, .wedit-fm-switch, .wedit-fm-complex-value',
     );
     target?.focus();
   }
@@ -1291,8 +990,6 @@ export class FrontmatterPanel {
     this.clearToast();
     this.rawYaml = snapshot;
     this.model = parseFrontmatterModel(snapshot);
-    this.yamlMode = false;
-    this.currentView = this.model.valid && this.model.isMap ? 'visual' : 'yaml';
     this.onChange(snapshot);
     this.renderAll();
   }
@@ -1302,163 +999,6 @@ export class FrontmatterPanel {
     this.leaveTimers.clear();
     this.finishFlip();
   }
-
-  // ---- YAML raw fallback view ------------------------------------------------
-
-  private toggleYamlView(): void {
-    if (this.currentView === 'yaml') {
-      if (!(this.model.valid && this.model.isMap)) return;
-      this.yamlMode = false;
-      this.currentView = 'visual';
-      this.renderAll();
-      return;
-    }
-    this.yamlMode = true;
-    this.currentView = 'yaml';
-    this.renderAll();
-    this.yamlInputEl.focus();
-    const end = this.yamlInputEl.value.length;
-    this.yamlInputEl.setSelectionRange(end, end);
-  }
-
-  private enterYamlView(focus: boolean): void {
-    this.closeMenu();
-    if (this.currentView !== 'yaml') {
-      this.yamlMode = true;
-      this.currentView = 'yaml';
-      this.renderAll();
-    }
-    if (focus) {
-      this.yamlInputEl.focus();
-      const end = this.yamlInputEl.value.length;
-      this.yamlInputEl.setSelectionRange(end, end);
-    }
-  }
-
-  private syncYamlView(forceValue: boolean): void {
-    if (forceValue || this.yamlInputEl.value !== this.rawYaml) {
-      this.yamlInputEl.value = this.rawYaml;
-    }
-    this.updateYamlHighlight();
-    this.updateYamlHint();
-    this.autoGrowYaml();
-  }
-
-  private updateYamlHighlight(): void {
-    this.yamlCodeEl.innerHTML = `${highlightYaml(this.rawYaml)}\u200b`;
-  }
-
-  private updateYamlHint(): void {
-    if (this.model.valid && this.model.isMap) {
-      this.yamlHintEl.hidden = true;
-      this.yamlHintEl.textContent = '';
-      delete this.yamlHintEl.dataset.tone;
-      return;
-    }
-    this.yamlHintEl.hidden = false;
-    if (!this.model.valid) {
-      this.yamlHintEl.dataset.tone = 'error';
-      this.yamlHintEl.textContent = `${text.fmYamlError}${this.model.error ?? ''}${text.fmYamlKeep}`;
-    } else {
-      this.yamlHintEl.dataset.tone = 'info';
-      this.yamlHintEl.textContent = text.fmYamlNotMap;
-    }
-  }
-
-  private autoGrowYaml(): void {
-    this.yamlInputEl.style.height = 'auto';
-    const height = Math.max(72, this.yamlInputEl.scrollHeight);
-    this.yamlInputEl.style.height = `${height}px`;
-  }
-
-  private handleYamlValueEdited(): void {
-    const nextRaw = this.yamlInputEl.value;
-    this.yamlMode = true;
-    this.currentView = 'yaml';
-    this.root.dataset.view = 'yaml';
-    this.rawYaml = nextRaw;
-    this.model = parseFrontmatterModel(nextRaw);
-    this.dismissUndoToast();
-    this.onChange(nextRaw);
-    this.renderHeader();
-    this.updateYamlHighlight();
-    this.updateYamlHint();
-    this.autoGrowYaml();
-  }
-
-  private handleYamlInput = (): void => {
-    this.handleYamlValueEdited();
-  };
-
-  private applyYamlIndent(input: HTMLTextAreaElement, unindent: boolean): void {
-    const value = input.value;
-    const start = input.selectionStart;
-    const end = input.selectionEnd;
-
-    if (!unindent && start === end) {
-      input.setRangeText('  ', start, end, 'end');
-      this.handleYamlValueEdited();
-      return;
-    }
-
-    const firstLineStart = value.lastIndexOf('\n', start - 1) + 1;
-    const endProbe = end > start ? end - 1 : end;
-    const lastLineNl = value.indexOf('\n', endProbe);
-    const lastLineEnd = lastLineNl === -1 ? value.length : lastLineNl;
-    const originalBlock = value.slice(firstLineStart, lastLineEnd);
-    const lines = originalBlock.split('\n');
-    let nextBlock: string;
-    if (unindent) {
-      nextBlock = lines
-        .map((line) => {
-          if (line.startsWith('\t')) return line.slice(1);
-          const match = /^( {1,2})/.exec(line);
-          return match ? line.slice(match[1]!.length) : line;
-        })
-        .join('\n');
-    } else {
-      nextBlock = lines.map((line) => `  ${line}`).join('\n');
-    }
-    if (nextBlock === originalBlock) return;
-    input.setRangeText(nextBlock, firstLineStart, lastLineEnd, 'preserve');
-    this.handleYamlValueEdited();
-  }
-
-  private handleYamlKeyDown = (event: KeyboardEvent): void => {
-    if (event.isComposing || event.keyCode === 229) return;
-    const input = this.yamlInputEl;
-    if (
-      event.key === 'ArrowDown' &&
-      !event.shiftKey &&
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey
-    ) {
-      if (!input.value.slice(input.selectionEnd).includes('\n')) {
-        event.preventDefault();
-        this.onBodyFocus();
-        return;
-      }
-    }
-    if (event.key === 'Tab') {
-      event.preventDefault();
-      this.applyYamlIndent(input, event.shiftKey);
-      return;
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      const value = input.value;
-      const start = input.selectionStart;
-      const end = input.selectionEnd;
-      const lineStart = value.lastIndexOf('\n', start - 1) + 1;
-      const beforeCaret = value.slice(lineStart, start);
-      const indent = /^[ \t]*/.exec(beforeCaret)?.[0] ?? '';
-      const isListItem = /^[ \t]*-(?:[ \t]+|$)/.test(beforeCaret);
-      const insert = `\n${indent}${isListItem ? '- ' : ''}`;
-      input.setRangeText(insert, start, end, 'end');
-      this.handleYamlValueEdited();
-    }
-  };
 
   // ---- Type menu -------------------------------------------------------------
 
@@ -1500,15 +1040,7 @@ export class FrontmatterPanel {
     menu.setAttribute('role', 'menu');
     const items: HTMLButtonElement[] = [];
 
-    if (field.type === 'complex') {
-      const editYaml = this.createMenuItem(ICONS.complex, text.fmEditInYaml);
-      editYaml.addEventListener('click', () => {
-        this.closeMenu();
-        this.enterYamlView(true);
-      });
-      menu.append(editYaml);
-      items.push(editYaml);
-    } else {
+    if (field.type !== 'complex') {
       const types: EditableFrontmatterKind[] = ['text', 'tags', 'date', 'bool'];
       for (const type of types) {
         const item = this.createMenuItem(ICONS[type], this.typeLabel(type), {
@@ -1521,11 +1053,10 @@ export class FrontmatterPanel {
         menu.append(item);
         items.push(item);
       }
+      const separator = make('div', 'wedit-fm-menu-sep');
+      separator.setAttribute('role', 'separator');
+      menu.append(separator);
     }
-
-    const separator = make('div', 'wedit-fm-menu-sep');
-    separator.setAttribute('role', 'separator');
-    menu.append(separator);
 
     const deleteItem = this.createMenuItem(ICONS.trash, text.fmDeleteProperty, { danger: true });
     deleteItem.addEventListener('click', () => {
