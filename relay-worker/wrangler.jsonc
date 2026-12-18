@@ -6,7 +6,8 @@
   "workers_dev": true,
   "observability": { "enabled": true },
   "vars": {
-    "MAX_BODY_SIZE": "104857600"
+    "MAX_BODY_SIZE": "104857600",
+    "MAX_TUNNEL_SECONDS": "0"
   },
   "durable_objects": {
     "bindings": [{ "name": "TUNNEL", "class_name": "Tunnel" }]
