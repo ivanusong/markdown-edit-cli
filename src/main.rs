@@ -646,13 +646,8 @@ async fn main() {
     let sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .expect("failed to install SIGTERM handler");
 
-    if cli.timeout > 0 {
-        tokio::spawn(server::wait_for_first_connection(
-            state.clone(),
-            Duration::from_secs(cli.timeout),
-        ));
-    }
-
+    let show_hint = !cli.json && !detach_child;
+    let inline_hint = show_hint && std::io::stdout().is_terminal();
     let file_display = file_path.display().to_string();
     if cli.json {
         let network_url = network_info.as_ref().map(|(_, u)| u.as_str());
@@ -681,6 +676,14 @@ async fn main() {
                 }
             }
         }
+        if show_hint {
+            let waiting = "Waiting for browser connection. Open or share the link above.";
+            if inline_hint {
+                print!("{waiting}");
+            } else {
+                println!("{waiting}");
+            }
+        }
         let _ = std::io::stdout().flush();
     }
     if detach_child
@@ -690,6 +693,27 @@ async fn main() {
             .is_err()
     {
         return;
+    }
+    if show_hint || cli.timeout > 0 {
+        let state = state.clone();
+        tokio::spawn(async move {
+            // The startup timeout and the hint share one Notify permit.
+            let connected = if cli.timeout > 0 {
+                server::wait_for_first_connection(state, Duration::from_secs(cli.timeout)).await
+            } else {
+                state.first_connection.notified().await;
+                true
+            };
+            if connected && show_hint {
+                let message = "Editor connected. Close the tab when done to exit.";
+                if inline_hint {
+                    print!("\r{message}\x1b[K");
+                    let _ = std::io::stdout().flush();
+                } else {
+                    println!("{message}");
+                }
+            }
+        });
     }
     let opened_rex_port = if cfg.open && !remote {
         open_browser(&url, actual_port, use_rex)
@@ -760,6 +784,9 @@ async fn main() {
     tokio::select! {
         _ = serve => {},
         _ = deadline, if sharing => warn!("abandoning unfinished relay requests"),
+    }
+    if inline_hint {
+        println!();
     }
     info!(file = %file_display, "shutdown complete");
     if detach_child {

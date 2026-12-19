@@ -1087,17 +1087,18 @@ async fn wait_for_shutdown_ack(socket: &mut WebSocket, timeout: Duration) -> Shu
     }
 }
 
-pub async fn wait_for_first_connection(state: AppState, timeout: Duration) {
+pub async fn wait_for_first_connection(state: AppState, timeout: Duration) -> bool {
     if tokio::time::timeout(timeout, state.first_connection.notified())
         .await
         .is_ok()
     {
-        return;
+        return true;
     }
     if let Ok(mut reason) = state.exit_reason.lock() {
         reason.get_or_insert("timeout");
     }
     state.shutdown_tx.send_replace(true);
+    false
 }
 
 async fn handle_ws(mut socket: WebSocket, state: AppState) {
