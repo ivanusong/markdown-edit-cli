@@ -54,76 +54,62 @@ fn is_executable_file(path: &Path) -> bool {
     }
 }
 
-/// Opens `url` in the browser (via `rex open` or the OS default opener).
-/// Returns `Some(port)` if opened via Rex so the caller can clean up forwards on exit.
-pub fn open_browser(url: &str, port: u16, use_rex: bool) -> Option<u16> {
-    info!(port, use_rex, "opening browser");
-
-    let (program, args): (&str, Vec<String>) = if use_rex {
-        ("rex", vec!["open".to_string(), url.to_string()])
-    } else {
-        #[cfg(target_os = "macos")]
-        {
-            ("open", vec![url.to_string()])
-        }
-        #[cfg(target_os = "windows")]
-        {
-            (
-                "cmd",
-                vec![
-                    "/C".to_string(),
-                    "start".to_string(),
-                    String::new(),
-                    url.to_string(),
-                ],
-            )
-        }
-        #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-        {
-            ("xdg-open", vec![url.to_string()])
-        }
-    };
-
-    let child = match Command::new(program)
-        .args(&args)
+fn launch(program: &str, args: &[&str], url: &str) -> std::io::Result<tokio::process::Child> {
+    Command::new(program)
+        .args(args)
+        .arg(url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-    {
-        Ok(child) => child,
-        Err(err) => {
-            eprintln!("Could not open the browser. Open {url} manually.");
-            debug!(program, error = %err, "failed to launch browser opener");
-            return None;
-        }
-    };
+}
 
+async fn opened(program: &str, child: std::io::Result<tokio::process::Child>) -> bool {
+    let result = match child {
+        Ok(mut child) => child.wait().await,
+        Err(err) => Err(err),
+    };
+    match result {
+        Ok(status) if status.success() => return true,
+        Ok(status) => debug!(program, %status, "browser opener failed"),
+        Err(err) => debug!(program, error = %err, "could not run browser opener"),
+    }
+    false
+}
+
+/// Track Rex forwards only when the native Rex command actually started.
+pub fn open_browser(url: &str, port: u16, use_rex: bool, remote: bool) -> Option<u16> {
+    info!(port, use_rex, remote, "opening browser");
+
+    #[cfg(target_os = "macos")]
+    let default = ("open", &[][..]);
+    #[cfg(target_os = "windows")]
+    let default = ("cmd", &["/C", "start", ""][..]);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let default = ("xdg-open", &[][..]);
+
+    let (program, args) = if use_rex {
+        ("rex", &["open"][..])
+    } else {
+        default
+    };
+    let child = launch(program, args, url);
+    let rex_port = (use_rex && child.is_ok()).then_some(port);
     let url = url.to_owned();
-    let program_name = program.to_string();
     tokio::spawn(async move {
-        match child.wait_with_output().await {
-            Ok(out) if !out.status.success() => {
-                eprintln!("Could not open the browser. Open {url} manually.");
-                debug!(
-                    program = %program_name,
-                    exit_code = ?out.status.code(),
-                    "browser opener exited with non-zero status"
-                );
-            }
-            Err(err) => {
-                eprintln!("Open {url} manually if the browser did not open.");
-                debug!(program = %program_name, error = %err, "failed waiting on browser opener");
-            }
-            _ => {}
+        if opened(program, child).await {
+            return;
+        }
+        // Some remote terminals only wrap `open` to forward localhost URLs.
+        #[cfg(target_os = "linux")]
+        if !use_rex && opened("open", launch("open", &[], &url)).await {
+            return;
+        }
+        if !remote {
+            eprintln!("Could not open the browser. Open {url} manually.");
         }
     });
-
-    if use_rex {
-        Some(port)
-    } else {
-        None
-    }
+    rex_port
 }
 
 #[derive(Deserialize)]

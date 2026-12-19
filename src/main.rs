@@ -715,8 +715,8 @@ async fn main() {
             }
         });
     }
-    let opened_rex_port = if cfg.open && !remote {
-        open_browser(&url, actual_port, use_rex)
+    let opened_rex_port = if cfg.open {
+        open_browser(&url, actual_port, use_rex, remote)
     } else {
         None
     };

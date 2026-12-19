@@ -68,7 +68,9 @@ With `-d` / `--detach`, `wedit` prints the editing URL and returns control to th
 
 By default, `wedit` listens on `127.0.0.1` using the first free port from `4101` through `4199`. If the entire port range is busy, the OS picks a free port. Use `--port 0` to skip straight to OS allocation. Run `wedit --help` for all options.
 
-In SSH and headless Linux sessions outside Rex, click the URL printed in the terminal. Alongside localhost, `wedit` listens on one additional IPv4 address. It tries Tailscale first (`tailscale ip -4`), then the private SSH server address or the private address used by the default route. It skips opening a browser on the server. Passing `--no-open` also binds Tailscale when available (unless `tailscale = "off"` or `--host` is set) so the printed URL can be shared directly.
+In SSH and headless Linux sessions outside Rex, `wedit` also tries to open the local URL so terminals with built-in port forwarding can handle it. On Linux it tries `xdg-open` first, then `open` if that fails. If no browser opens, use a printed link. Use `--no-open` to avoid launching a browser on the server.
+
+Alongside localhost, `wedit` listens on one additional IPv4 address. It tries Tailscale first (`tailscale ip -4`), then the private SSH server address or the private address used by the default route. Passing `--no-open` also binds Tailscale when available (unless `tailscale = "off"` or `--host` is set) so the printed URL can be shared directly.
 
 **Anyone with the full link can read and edit the document.** The ten lowercase alphanumeric characters after `#` encode a random key (~52-bit entropy) that expires when the process exits. Keep the suffix when copying the link and share it privately. Plain LAN HTTP is unencrypted. Use localhost, SSH forwarding or Tailscale for private files.
 
