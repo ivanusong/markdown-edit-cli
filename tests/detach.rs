@@ -171,6 +171,13 @@ async fn relay_config_requires_opt_in_and_failed_share_never_reports_ready() {
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     assert!(!String::from_utf8_lossy(&output.stderr).contains("private-token"));
+    let event: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(event["event"], "relay_error");
+    assert_eq!(event["official_relay"], "https://relay.wedit.app");
+    assert!(event["error"]
+        .as_str()
+        .unwrap()
+        .contains("--relay https://relay.wedit.app"));
 }
 
 fn shutdown_detached(ready: &serde_json::Value) {

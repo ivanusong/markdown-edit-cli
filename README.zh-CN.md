@@ -135,6 +135,8 @@ wedit notes.md -d --share --no-open --json
 wedit notes.md --relay https://edit.example.com --relay-token "$TOKEN"
 ```
 
+自定义中继启动分享失败时，wedit 会退出，不会自动切换。若接受官方中继可读取内容和 1 小时的时限，可改用 `--relay https://relay.wedit.app` 重试，并移除 `--relay-token`。使用 `--json` 时，标准错误会输出带 `official_relay` 的 `relay_error` 事件。
+
 分享时默认仅监听本机回环地址，跳过自动 Tailscale、LAN 和 Rex 转发。可用 `--host` 覆盖。握手成功后 `ready.url` 和 `relay_url` 包含完整分享链接，`local_url` 仍可本地使用。短暂断网会尝试恢复原链接，中继重启后需要重新分享。
 
 中继只在内存中转发，但可以看到文件内容和鉴权头。不同路径共享同一个浏览器源，仅允许可信客户端注册隧道。省略服务端令牌时，任何能连接中继的人都可注册。

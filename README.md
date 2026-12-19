@@ -129,6 +129,8 @@ wedit notes.md -d --share --no-open --json
 wedit notes.md --relay https://edit.example.com --relay-token "$TOKEN"
 ```
 
+If a custom relay fails to start a share, wedit exits without switching relays. To retry through the official relay (which can read content and has a 1-hour limit), use `--relay https://relay.wedit.app` and omit `--relay-token`. With `--json`, stderr includes a `relay_error` event with `official_relay`.
+
 Sharing binds to loopback unless you pass `--host` and skips automatic Tailscale, LAN and Rex forwarding. After the handshake, `ready.url` and `relay_url` carry the full link. Keep using `local_url` locally. The client attempts to resume the same link after brief outages. Restarting the relay invalidates links.
 
 The in-memory relay can see content and authentication headers. Paths share a browser origin, so only allow trusted tunnel clients. Omitting the server token lets anyone with network access register a tunnel.

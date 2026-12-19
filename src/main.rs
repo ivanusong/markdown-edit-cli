@@ -125,6 +125,11 @@ fn launch_detached(picked: Option<&Path>) -> std::io::Result<()> {
     }
     if output.last() != Some(&0) {
         let status = child.wait()?;
+        // Forward structured startup errors intact on stderr.
+        if let Ok(event) = serde_json::from_slice::<serde_json::Value>(&output) {
+            eprintln!("{event}");
+            std::process::exit(1);
+        }
         return Err(io::Error::other(format!(
             "background server exited ({status}): {}",
             String::from_utf8_lossy(&output).trim()
@@ -600,8 +605,29 @@ async fn main() {
         match tunnel::connect(&share.base, share.token.as_deref(), local_addr).await {
             Ok((link, tunnel)) => (Some(format!("{link}#{key}")), Some(tunnel)),
             Err(err) => {
-                error!(error = %err, "relay startup failed");
-                fail_startup(detach_child, &format!("relay startup failed: {err}"));
+                let mut message = format!("relay startup failed: {err}");
+                let official = config::DEFAULT_RELAY;
+                let custom = !share
+                    .base
+                    .trim_end_matches('/')
+                    .eq_ignore_ascii_case(official);
+                if custom {
+                    message.push_str(&format!(
+                        ". To retry via the official relay (can read content, 1-hour limit), \
+                         use --relay {official} without --relay-token"
+                    ));
+                }
+                if cli.json {
+                    let mut event = serde_json::json!({"event": "relay_error", "error": message});
+                    if custom {
+                        event["official_relay"] = official.into();
+                    }
+                    message = event.to_string();
+                }
+                if !detach_child {
+                    eprintln!("{message}");
+                }
+                fail_startup(detach_child, &message);
             }
         }
     } else {
