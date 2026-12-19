@@ -117,7 +117,7 @@ docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit relay --listen 0.0
 
 `wedit relay` serves bodyless `GET` and `HEAD` requests for matching embedded files under `/<id>/assets/...` directly. Missing assets, `index.html` and user attachments still go through the tunnel. The Cloudflare Workers relay forwards all static assets.
 
-Append `[[relays]]` entries in priority order at the end of the client config. For one relay, use just the first entry. Each `token` is optional. Legacy top-level `relay` and `relay_token` still work separately. Remove both when migrating.
+Append `[[relays]]` entries in priority order at the end of the client config. For one relay, use just the first entry. Each `token` is optional.
 
 ```bash
 wedit notes.md -d --share --no-open --json

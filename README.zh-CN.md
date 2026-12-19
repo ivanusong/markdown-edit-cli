@@ -123,7 +123,7 @@ docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit relay --listen 0.0
 
 `wedit relay` 直接响应 `/<id>/assets/...` 下命中内嵌资源且不带正文的 `GET` 和 `HEAD` 请求。未命中的资源、`index.html` 和用户附件仍经隧道转发。Cloudflare Workers 中继仍转发全部静态资源。
 
-在客户端配置文件末尾按优先级添加 `[[relays]]`。单个中继只需第一组，`token` 可省略。旧版顶层 `relay` 和 `relay_token` 仍可用，迁移时请删除这两个字段，避免混用。
+在客户端配置文件末尾按优先级添加 `[[relays]]`。单个中继只需第一组，`token` 可省略。
 
 ```bash
 wedit notes.md -d --share --no-open --json

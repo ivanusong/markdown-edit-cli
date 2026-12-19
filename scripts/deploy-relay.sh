@@ -121,7 +121,7 @@ elif [ "$ROTATE" = 1 ] || ! has_token; then
 fi
 
 echo
-echo "Add or update this entry at the end of ~/.config/wedit/config.toml (remove legacy relay/relay_token):"
+echo "Add or update this entry at the end of ~/.config/wedit/config.toml:"
 echo "[[relays]]"
 echo "url = \"${RELAY_URL}\""
 if [ -n "$NEW_TOKEN" ]; then

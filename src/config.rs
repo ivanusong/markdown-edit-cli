@@ -67,10 +67,8 @@ pub enum AutoSaveMode {
 }
 
 #[derive(Debug, Default, Clone, Deserialize, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct FileConfig {
-    pub relay: Option<String>,
-    pub relay_token: Option<String>,
     pub relays: Option<Vec<ShareConfig>>,
     pub tailscale: TailscaleMode,
     pub auto_save: AutoSaveMode,
@@ -119,6 +117,7 @@ pub struct CliOverrides {
 /// Explicit outbound sharing target (only enabled by `--share` / `--relay`).
 /// Also deserializes config entries from `[[relays]]` (`url`, `token`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ShareConfig {
     #[serde(rename = "url")]
     pub base: String,
@@ -250,8 +249,13 @@ pub fn load_config_with_default(
         }
     };
 
-    toml::from_str::<FileConfig>(&raw)
-        .map_err(|err| format!("failed to parse config file {}: {err}", path.display()))
+    toml::from_str::<FileConfig>(&raw).map_err(|err| {
+        format!(
+            "failed to parse config file {}: {}",
+            path.display(),
+            err.message()
+        )
+    })
 }
 
 pub fn normalize_assets_dir(raw: &str) -> Result<String, String> {
@@ -351,20 +355,11 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
 
     let close_grace_ms = file.close_grace_ms;
 
-    if file.relays.is_some() && (file.relay.is_some() || file.relay_token.is_some()) {
-        return Err(
-            "config cannot mix `relay`/`relay_token` with `[[relays]]`; use one form".to_string(),
-        );
-    }
-
     let share = if sharing {
         let mut relays = file.relays.clone().unwrap_or_else(|| {
             vec![ShareConfig {
-                base: file
-                    .relay
-                    .clone()
-                    .unwrap_or_else(|| DEFAULT_RELAY.to_owned()),
-                token: file.relay.as_ref().and(file.relay_token.clone()),
+                base: DEFAULT_RELAY.to_owned(),
+                token: None,
             }]
         });
         if let Some(base) = &cli.relay {
@@ -642,72 +637,12 @@ mod tests {
             share: true,
             ..Default::default()
         };
-        let file = FileConfig {
-            relay_token: Some("other-token".to_string()),
-            ..Default::default()
-        };
-        let resolved = merge_config(&cli, &file).unwrap();
+        let resolved = merge_config(&cli, &FileConfig::default()).unwrap();
         assert_eq!(
             resolved.share,
             Some(vec![ShareConfig {
                 base: DEFAULT_RELAY.to_string(),
                 token: None,
-            }])
-        );
-    }
-
-    #[test]
-    fn share_prefers_configured_relay_and_its_token() {
-        let cli = CliOverrides {
-            share: true,
-            ..Default::default()
-        };
-        let file = FileConfig {
-            relay: Some("https://edit.example.com".to_string()),
-            relay_token: Some("saved-token".to_string()),
-            ..Default::default()
-        };
-        let resolved = merge_config(&cli, &file).unwrap();
-        assert_eq!(
-            resolved.share,
-            Some(vec![ShareConfig {
-                base: "https://edit.example.com".to_string(),
-                token: Some("saved-token".to_string()),
-            }])
-        );
-    }
-
-    #[test]
-    fn cli_relay_override_does_not_inherit_other_relay_token() {
-        let cli = CliOverrides {
-            relay: Some("https://other.example.com".to_string()),
-            ..Default::default()
-        };
-        let file = FileConfig {
-            relay: Some("https://edit.example.com".to_string()),
-            relay_token: Some("saved-token".to_string()),
-            ..Default::default()
-        };
-        let resolved = merge_config(&cli, &file).unwrap();
-        assert_eq!(
-            resolved.share,
-            Some(vec![ShareConfig {
-                base: "https://other.example.com".to_string(),
-                token: None,
-            }])
-        );
-
-        let explicit_cli = CliOverrides {
-            relay: Some("https://other.example.com".to_string()),
-            relay_token: Some("cli-token".to_string()),
-            ..Default::default()
-        };
-        let resolved = merge_config(&explicit_cli, &file).unwrap();
-        assert_eq!(
-            resolved.share,
-            Some(vec![ShareConfig {
-                base: "https://other.example.com".to_string(),
-                token: Some("cli-token".to_string()),
             }])
         );
     }
@@ -752,24 +687,22 @@ mod tests {
     }
 
     #[test]
-    fn reject_empty_or_mixed_relay_config() {
+    fn invalid_relay_settings_never_select_the_default_relay() {
+        for raw in [
+            "relay = 'https://a.example.com'",
+            "relay_token = 'secret'",
+            "relais = []",
+        ] {
+            assert!(toml::from_str::<FileConfig>(raw).is_err());
+        }
         let cli = CliOverrides {
             share: true,
             ..Default::default()
         };
-        for old in [
-            "",
-            "relay = 'https://a.example.com'",
-            "relay_token = 'secret'",
-        ] {
-            let file = toml::from_str(&format!("{old}\nrelays = []")).unwrap();
-            let err = merge_config(&cli, &file).unwrap_err();
-            assert!(err.contains(if old.is_empty() {
-                "at least one"
-            } else {
-                "cannot mix"
-            }));
-        }
+        let file = toml::from_str("relays = []").unwrap();
+        assert!(merge_config(&cli, &file)
+            .unwrap_err()
+            .contains("at least one"));
     }
 
     #[test]

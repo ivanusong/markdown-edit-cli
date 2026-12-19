@@ -33,7 +33,7 @@ Rerunning `scripts/deploy-relay.sh` updates the Worker without changing your exi
 
 ## 2. Configure `wedit`
 
-Remove legacy top-level `relay` and `relay_token` settings before migrating. Add or update the entry at the end of `~/.config/wedit/config.toml` (or `$XDG_CONFIG_HOME/wedit/config.toml`):
+Add or update the entry at the end of `~/.config/wedit/config.toml` (or `$XDG_CONFIG_HOME/wedit/config.toml`):
 
 ```toml
 [[relays]]

@@ -146,7 +146,7 @@ async fn relay_config_requires_opt_in_and_failed_share_never_reports_ready() {
     let config = dir.path().join("config.toml");
     std::fs::write(
         &config,
-        "relay = \"invalid\"\nrelay_token = \"private-token\"",
+        "[[relays]]\nurl = \"invalid\"\ntoken = \"private-token\"",
     )
     .unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_wedit"));
