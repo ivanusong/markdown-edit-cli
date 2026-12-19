@@ -123,19 +123,26 @@ docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit relay --listen 0.0
 
 `wedit relay` 直接响应 `/<id>/assets/...` 下命中内嵌资源且不带正文的 `GET` 和 `HEAD` 请求。未命中的资源、`index.html` 和用户附件仍经隧道转发。Cloudflare Workers 中继仍转发全部静态资源。
 
-在客户端的 `config.toml` 中保存中继地址和可选令牌以覆盖默认中继。只有显式分享才会连接中继。
-
-```toml
-relay = "https://edit.example.com"
-relay_token = "替换为服务端令牌"
-```
+在客户端配置文件末尾按优先级添加 `[[relays]]`。单个中继只需第一组，`token` 可省略。旧版顶层 `relay` 和 `relay_token` 仍可用，迁移时请删除这两个字段，避免混用。
 
 ```bash
 wedit notes.md -d --share --no-open --json
 wedit notes.md --relay https://edit.example.com --relay-token "$TOKEN"
 ```
 
-自定义中继启动分享失败时，wedit 会退出，不会自动切换。若接受官方中继可读取内容和 1 小时的时限，可改用 `--relay https://relay.wedit.app` 重试，并移除 `--relay-token`。使用 `--json` 时，标准错误会输出带 `official_relay` 的 `relay_error` 事件。
+```toml
+[[relays]]
+url = "https://a.example.com"
+token = "token-a"
+
+[[relays]]
+url = "https://b.example.com"
+token = "token-b"
+```
+
+`--share` 先连接第一个中继，每隔 300 毫秒再尝试一个。某次连接失败时立即尝试下一个。最先完成握手的中继负责本次分享，其余尝试取消。首选中继响应慢时也可能选中备用中继，因此只列出可信地址。使用 `--relay` 可单次指定一个地址，多中继配置下请配合它使用 `--relay-token`。
+
+若所有自定义中继均失败，wedit 会退出。若接受官方中继可读取内容和 1 小时的时限，可改用 `--relay https://relay.wedit.app` 重试，并移除 `--relay-token`。使用 `--json` 时，标准错误会输出带 `official_relay` 的 `relay_error` 事件。
 
 分享时默认仅监听本机回环地址，跳过自动 Tailscale、LAN 和 Rex 转发。可用 `--host` 覆盖。握手成功后 `ready.url` 和 `relay_url` 包含完整分享链接，`local_url` 仍可本地使用。短暂断网会尝试恢复原链接，中继重启后需要重新分享。
 
@@ -147,7 +154,7 @@ wedit notes.md --relay https://edit.example.com --relay-token "$TOKEN"
 scripts/deploy-relay.sh
 ```
 
-脚本会用 Wrangler 部署 `relay-worker/`，自动生成随机 `RELAY_TOKEN` 并打印可直接粘贴进 `config.toml` 的 `relay` 与 `relay_token`；重复执行会复用已有令牌。`--public` 部署无令牌的开放注册实例（每条隧道 1 小时后自动断开，可用 `--ttl <秒>` 调整），`--rotate` 强制换新令牌，`--name <worker名>` 可自定义 Worker 名称，`--domain <主机名>` 可绑定同一账号下已托管的 Custom Domain。详细步骤见 [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)。
+脚本会用 Wrangler 部署 `relay-worker/`，自动生成随机 `RELAY_TOKEN` 并打印可直接粘贴进 `config.toml` 的 `[[relays]]` 配置；重复执行会复用已有令牌。`--public` 部署无令牌的开放注册实例（每条隧道 1 小时后自动断开，可用 `--ttl <秒>` 调整），`--rotate` 强制换新令牌，`--name <worker名>` 可自定义 Worker 名称，`--domain <主机名>` 可绑定同一账号下已托管的 Custom Domain。详细步骤见 [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)。
 
 ### ⚙️ 配置文件
 

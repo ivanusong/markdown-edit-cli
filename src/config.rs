@@ -38,9 +38,13 @@ pub const CONFIG_TEMPLATE: &str = r#"# wedit configuration file
 # auto_save = "md"             # "off" | "md" (default, both views) | "all"
 # close_grace_ms = 500         # adaptive by default; uncomment for a fixed delay in ms
 
-# Public sharing relay (used with --share)
-# relay = "https://relay.wedit.app"
-# relay_token = ""
+# Trusted relays for --share, in priority order. Keep these tables last.
+# The next relay starts after 300 ms or on failure. First handshake wins.
+# [[relays]]
+#   url = "https://a.example.com"
+#   token = "replace-with-server-token"
+# [[relays]]
+#   url = "https://b.example.com"
 "#;
 
 #[derive(Debug, Default, Clone, Copy, Deserialize, PartialEq)]
@@ -67,6 +71,7 @@ pub enum AutoSaveMode {
 pub struct FileConfig {
     pub relay: Option<String>,
     pub relay_token: Option<String>,
+    pub relays: Option<Vec<ShareConfig>>,
     pub tailscale: TailscaleMode,
     pub auto_save: AutoSaveMode,
     pub lan: Option<bool>,
@@ -112,8 +117,10 @@ pub struct CliOverrides {
 }
 
 /// Explicit outbound sharing target (only enabled by `--share` / `--relay`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Also deserializes config entries from `[[relays]]` (`url`, `token`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ShareConfig {
+    #[serde(rename = "url")]
     pub base: String,
     pub token: Option<String>,
 }
@@ -134,7 +141,7 @@ pub struct ResolvedConfig {
     pub custom_css: Option<PathBuf>,
     /// `None` means use adaptive pagehide grace based on measured WebSocket RTT.
     pub close_grace_ms: Option<u64>,
-    pub share: Option<ShareConfig>,
+    pub share: Option<Vec<ShareConfig>>,
 }
 
 pub fn default_config_path() -> Option<PathBuf> {
@@ -344,19 +351,47 @@ pub fn merge_config(cli: &CliOverrides, file: &FileConfig) -> Result<ResolvedCon
 
     let close_grace_ms = file.close_grace_ms;
 
+    if file.relays.is_some() && (file.relay.is_some() || file.relay_token.is_some()) {
+        return Err(
+            "config cannot mix `relay`/`relay_token` with `[[relays]]`; use one form".to_string(),
+        );
+    }
+
     let share = if sharing {
-        let base = cli
-            .relay
-            .clone()
-            .or_else(|| file.relay.clone())
-            .unwrap_or_else(|| DEFAULT_RELAY.to_owned());
-        // A one-off relay override must never receive another server's credentials.
-        let saved = file
-            .relay_token
-            .as_ref()
-            .filter(|_| file.relay.as_ref() == Some(&base));
-        let token = cli.relay_token.as_ref().or(saved).cloned();
-        Some(ShareConfig { base, token })
+        let mut relays = file.relays.clone().unwrap_or_else(|| {
+            vec![ShareConfig {
+                base: file
+                    .relay
+                    .clone()
+                    .unwrap_or_else(|| DEFAULT_RELAY.to_owned()),
+                token: file.relay.as_ref().and(file.relay_token.clone()),
+            }]
+        });
+        if let Some(base) = &cli.relay {
+            // Never forward a saved token to a different address.
+            let token = relays
+                .iter()
+                .find(|r| &r.base == base)
+                .and_then(|r| r.token.clone());
+            relays = vec![ShareConfig {
+                base: base.clone(),
+                token,
+            }];
+        }
+        if relays.is_empty() {
+            return Err("`[[relays]]` must contain at least one relay when sharing".into());
+        }
+        if let Some(token) = cli.relay_token.as_ref() {
+            if relays.len() > 1 {
+                return Err(format!(
+                    "`--relay-token` cannot be broadcast to {} relays; configure per-relay tokens or select one with `--relay`",
+                    relays.len()
+                ));
+            }
+            // `relays` is always non-empty here.
+            relays[0].token = Some(token.clone());
+        }
+        Some(relays)
     } else {
         None
     };
@@ -614,10 +649,10 @@ mod tests {
         let resolved = merge_config(&cli, &file).unwrap();
         assert_eq!(
             resolved.share,
-            Some(ShareConfig {
+            Some(vec![ShareConfig {
                 base: DEFAULT_RELAY.to_string(),
                 token: None,
-            })
+            }])
         );
     }
 
@@ -635,10 +670,10 @@ mod tests {
         let resolved = merge_config(&cli, &file).unwrap();
         assert_eq!(
             resolved.share,
-            Some(ShareConfig {
+            Some(vec![ShareConfig {
                 base: "https://edit.example.com".to_string(),
                 token: Some("saved-token".to_string()),
-            })
+            }])
         );
     }
 
@@ -656,10 +691,10 @@ mod tests {
         let resolved = merge_config(&cli, &file).unwrap();
         assert_eq!(
             resolved.share,
-            Some(ShareConfig {
+            Some(vec![ShareConfig {
                 base: "https://other.example.com".to_string(),
                 token: None,
-            })
+            }])
         );
 
         let explicit_cli = CliOverrides {
@@ -670,11 +705,71 @@ mod tests {
         let resolved = merge_config(&explicit_cli, &file).unwrap();
         assert_eq!(
             resolved.share,
-            Some(ShareConfig {
+            Some(vec![ShareConfig {
                 base: "https://other.example.com".to_string(),
                 token: Some("cli-token".to_string()),
-            })
+            }])
         );
+    }
+
+    #[test]
+    fn ordered_relays_and_token_overrides() {
+        let file: FileConfig = toml::from_str(
+            r#"
+            [[relays]]
+            url = "https://a.example.com"
+            [[relays]]
+            url = "https://b.example.com"
+            token = "token-b"
+        "#,
+        )
+        .unwrap();
+        let mut cli = CliOverrides::default();
+        assert!(merge_config(&cli, &file).unwrap().share.is_none());
+        cli.share = true;
+        let targets = || merge_config(&cli, &file).unwrap().share.unwrap();
+        assert_eq!(targets()[0].base, "https://a.example.com");
+        assert_eq!(targets()[1].token.as_deref(), Some("token-b"));
+        cli.relay_token = Some("override".into());
+        assert!(merge_config(&cli, &file)
+            .unwrap_err()
+            .contains("--relay-token"));
+        cli.relay = Some("https://b.example.com".into());
+        let selected = merge_config(&cli, &file).unwrap().share.unwrap();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].token.as_deref(), Some("override"));
+        cli.relay_token = None;
+        assert_eq!(
+            merge_config(&cli, &file).unwrap().share.unwrap()[0]
+                .token
+                .as_deref(),
+            Some("token-b")
+        );
+        cli.relay = Some(DEFAULT_RELAY.into());
+        assert!(merge_config(&cli, &file).unwrap().share.unwrap()[0]
+            .token
+            .is_none());
+    }
+
+    #[test]
+    fn reject_empty_or_mixed_relay_config() {
+        let cli = CliOverrides {
+            share: true,
+            ..Default::default()
+        };
+        for old in [
+            "",
+            "relay = 'https://a.example.com'",
+            "relay_token = 'secret'",
+        ] {
+            let file = toml::from_str(&format!("{old}\nrelays = []")).unwrap();
+            let err = merge_config(&cli, &file).unwrap_err();
+            assert!(err.contains(if old.is_empty() {
+                "at least one"
+            } else {
+                "cannot mix"
+            }));
+        }
     }
 
     #[test]

@@ -24,19 +24,21 @@ What the script does:
 3. Generates a random `RELAY_TOKEN` secret on first deploy and prints ready-to-paste client config:
 
 ```toml
-relay = "https://wedit-relay.<your-subdomain>.workers.dev"
-relay_token = "<generated-token>"
+[[relays]]
+url = "https://wedit-relay.<your-subdomain>.workers.dev"
+token = "<generated-token>"
 ```
 
 Rerunning `scripts/deploy-relay.sh` updates the Worker without changing your existing token.
 
 ## 2. Configure `wedit`
 
-Add the printed lines to `~/.config/wedit/config.toml` (or `$XDG_CONFIG_HOME/wedit/config.toml`):
+Remove legacy top-level `relay` and `relay_token` settings before migrating. Add or update the entry at the end of `~/.config/wedit/config.toml` (or `$XDG_CONFIG_HOME/wedit/config.toml`):
 
 ```toml
-relay = "https://wedit-relay.<your-subdomain>.workers.dev"
-relay_token = "<generated-token>"
+[[relays]]
+url = "https://wedit-relay.<your-subdomain>.workers.dev"
+token = "<generated-token>"
 ```
 
 Now share any file:

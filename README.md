@@ -117,19 +117,26 @@ docker run -d --name wedit-relay -p 127.0.0.1:4201:4201 wedit relay --listen 0.0
 
 `wedit relay` serves bodyless `GET` and `HEAD` requests for matching embedded files under `/<id>/assets/...` directly. Missing assets, `index.html` and user attachments still go through the tunnel. The Cloudflare Workers relay forwards all static assets.
 
-Save the URL and optional token in the client's `config.toml` to override the default relay. Sharing is opt-in.
-
-```toml
-relay = "https://edit.example.com"
-relay_token = "replace-with-server-token"
-```
+Append `[[relays]]` entries in priority order at the end of the client config. For one relay, use just the first entry. Each `token` is optional. Legacy top-level `relay` and `relay_token` still work separately. Remove both when migrating.
 
 ```bash
 wedit notes.md -d --share --no-open --json
 wedit notes.md --relay https://edit.example.com --relay-token "$TOKEN"
 ```
 
-If a custom relay fails to start a share, wedit exits without switching relays. To retry through the official relay (which can read content and has a 1-hour limit), use `--relay https://relay.wedit.app` and omit `--relay-token`. With `--json`, stderr includes a `relay_error` event with `official_relay`.
+```toml
+[[relays]]
+url = "https://a.example.com"
+token = "token-a"
+
+[[relays]]
+url = "https://b.example.com"
+token = "token-b"
+```
+
+With `--share`, wedit starts the first connection immediately and another every 300 ms, advancing immediately on failure. The first successful handshake wins for the session and cancels pending attempts. Only list trusted relays, since a slow primary can also trigger a backup. Use `--relay` to select just one address for a run. Pair `--relay-token` with `--relay` when multiple relays are configured.
+
+If all custom relays fail, wedit exits. To retry through the official relay (which can read content and has a 1-hour limit), use `--relay https://relay.wedit.app` and omit `--relay-token`. With `--json`, stderr includes a `relay_error` event with `official_relay`.
 
 Sharing binds to loopback unless you pass `--host` and skips automatic Tailscale, LAN and Rex forwarding. After the handshake, `ready.url` and `relay_url` carry the full link. Keep using `local_url` locally. The client attempts to resume the same link after brief outages. Restarting the relay invalidates links.
 
@@ -141,7 +148,7 @@ To skip running a server, deploy the bundled Cloudflare Workers relay with one c
 scripts/deploy-relay.sh
 ```
 
-It deploys `relay-worker/` with Wrangler and creates a random `RELAY_TOKEN`, then prints the `relay` and `relay_token` lines for `config.toml`; reruns keep the existing token. Use `--public` for an open instance without a token (each tunnel expires after 1 hour; `--ttl <seconds>` overrides), `--rotate` to replace the token, `--name <worker>` to choose the Worker name, or `--domain <host>` to bind a custom domain hosted in the same Cloudflare account. See [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md) for the full guide.
+It deploys `relay-worker/` with Wrangler and creates a random `RELAY_TOKEN`, then prints a `[[relays]]` entry for `config.toml`; reruns keep the existing token. Use `--public` for an open instance without a token (each tunnel expires after 1 hour; `--ttl <seconds>` overrides), `--rotate` to replace the token, `--name <worker>` to choose the Worker name, or `--domain <host>` to bind a custom domain hosted in the same Cloudflare account. See [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md) for the full guide.
 
 ## Configuration
 

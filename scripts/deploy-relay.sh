@@ -121,10 +121,11 @@ elif [ "$ROTATE" = 1 ] || ! has_token; then
 fi
 
 echo
-echo "Add to ~/.config/wedit/config.toml:"
-echo "relay = \"${RELAY_URL}\""
+echo "Add or update this entry at the end of ~/.config/wedit/config.toml (remove legacy relay/relay_token):"
+echo "[[relays]]"
+echo "url = \"${RELAY_URL}\""
 if [ -n "$NEW_TOKEN" ]; then
-  echo "relay_token = \"${NEW_TOKEN}\""
+  echo "token = \"${NEW_TOKEN}\""
 elif [ "$PUBLIC" = 0 ]; then
   echo "# RELAY_TOKEN already exists and was not rotated (existing secrets cannot be read back); pass --rotate to replace it"
 fi

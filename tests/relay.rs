@@ -282,6 +282,68 @@ async fn spawn_relay(extra_args: &[&str]) -> (Child, std::net::SocketAddr) {
     (relay, addr)
 }
 
+#[tokio::test]
+async fn share_races_slow_relay_and_stops_after_first_success() {
+    use tokio::io::AsyncReadExt;
+    use tokio::net::TcpListener;
+    use tokio::time::timeout;
+
+    let slow = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (_relay, addr) = spawn_relay(&[]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.toml");
+    std::fs::write(
+        &config,
+        format!(
+            r#"[[relays]]
+url = "http://{}"
+token = "first"
+[[relays]]
+url = "http://{addr}"
+token = "test"
+[[relays]]
+url = "http://{}"
+"#,
+            slow.local_addr().unwrap(),
+            unused.local_addr().unwrap()
+        ),
+    )
+    .unwrap();
+    let start = Instant::now();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_wedit"))
+        .current_dir(dir.path())
+        .env("WEDIT_CONFIG", config)
+        .args(["notes.md", "--share", "--json", "--no-open", "--port", "0"])
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+    let limit = Duration::from_secs(4);
+    let (mut pending, _) = timeout(limit, slow.accept()).await.unwrap().unwrap();
+    let line = timeout(limit, stdout.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let ready: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert!(ready["relay_url"]
+        .as_str()
+        .unwrap()
+        .starts_with(&format!("http://{addr}/")));
+    assert!(start.elapsed() >= Duration::from_millis(300));
+    let mut request = String::new();
+    timeout(limit, pending.read_to_string(&mut request))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(request.contains("Bearer first"));
+    assert!(timeout(Duration::from_millis(350), unused.accept())
+        .await
+        .is_err());
+}
+
 async fn stalled_upload(addr: std::net::SocketAddr, url: &str, key: &str) -> TcpStream {
     let path = url.parse::<hyper::Uri>().unwrap();
     let mut stream = TcpStream::connect(addr).await.unwrap();

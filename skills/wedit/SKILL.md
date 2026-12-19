@@ -44,7 +44,7 @@ wedit .env --no-open --json
 
 ## Temporary public links
 
-When the user requests public sharing through a trusted configured relay, run `wedit notes.md -d --share --no-open --json`. Return the full `ready.url` including the fragment. A one-off `--relay https://edit.example.com` also enables sharing. The relay can see file contents.
+When the user requests public sharing through a trusted configured relay, run `wedit notes.md -d --share --no-open --json`. Return the full `ready.url` including the fragment. With `[[relays]]`, even a slow primary can cause another listed relay to win. A one-off `--relay https://edit.example.com` enables sharing through that address alone. If sharing fails, ask before retrying via the official relay. The relay can see file contents.
 
 ## Useful Flags
 

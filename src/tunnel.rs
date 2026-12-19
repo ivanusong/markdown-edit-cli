@@ -1,7 +1,7 @@
 use axum::body::Body;
 use base64::{engine::general_purpose::STANDARD, Engine};
 
-use futures_util::{stream, SinkExt, StreamExt};
+use futures_util::{stream, stream::FuturesUnordered, SinkExt, StreamExt};
 use http_body_util::BodyExt;
 use hyper::{header, HeaderMap, Request, Uri};
 use hyper_util::rt::TokioIo;
@@ -405,6 +405,40 @@ pub async fn connect(
             local,
         },
     ))
+}
+
+pub async fn connect_first(
+    relays: &[crate::config::ShareConfig],
+    local: SocketAddr,
+) -> std::result::Result<(String, Tunnel), String> {
+    if relays.is_empty() {
+        return Err("no relay configured".into());
+    }
+    if relays.len() == 1 {
+        let share = &relays[0];
+        return connect(&share.base, share.token.as_deref(), local).await;
+    }
+
+    let mut inflight = FuturesUnordered::new();
+    let mut pending = relays.iter().enumerate();
+    let mut errors = vec![String::new(); relays.len()];
+    loop {
+        if let Some((i, relay)) = pending.next() {
+            inflight.push(async move {
+                (i, connect(&relay.base, relay.token.as_deref(), local).await)
+            });
+        }
+        // Either a failure or the stagger timer starts the next candidate.
+        tokio::select! {
+            biased;
+            result = inflight.next() => match result {
+                Some((_, Ok(tunnel))) => return Ok(tunnel),
+                Some((i, Err(err))) => errors[i] = format!("relay #{}: {err}", i + 1),
+                None => return Err(errors.join("; ")),
+            },
+            _ = sleep(Duration::from_millis(300)), if pending.len() > 0 => {}
+        }
+    }
 }
 
 fn permanent(err: &(dyn std::error::Error + 'static)) -> bool {

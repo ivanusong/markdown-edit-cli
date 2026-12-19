@@ -466,9 +466,11 @@ async fn main() {
 
     // When editing the config file itself (`--config`), fall back to defaults if the
     // existing file is broken so the user can still open and fix it in wedit.
+    // A broken config must not silently send a share to the default relay.
+    let repair_config = cli.config && !cli.options.share && cli.options.relay.is_none();
     let file_cfg = match config::load_config() {
         Ok(cfg) => cfg,
-        Err(err) if cli.config => {
+        Err(err) if repair_config => {
             warn!(error = %err, "existing configuration failed to load; falling back to defaults while editing config");
             config::FileConfig::default()
         }
@@ -482,7 +484,7 @@ async fn main() {
     };
     let cfg = match config::merge_config(&cli.options, &file_cfg) {
         Ok(resolved) => resolved,
-        Err(err) if cli.config => {
+        Err(err) if repair_config => {
             warn!(error = %err, "existing configuration is invalid; falling back to defaults while editing config");
             match config::merge_config(&cli.options, &config::FileConfig::default()) {
                 Ok(resolved) => resolved,
@@ -601,16 +603,15 @@ async fn main() {
     let url = format!("{}/#{key}", format_browser_url(&cfg.host, actual_port));
 
     let sharing = cfg.share.is_some();
-    let (relay_url, tunnel) = if let Some(share) = &cfg.share {
-        match tunnel::connect(&share.base, share.token.as_deref(), local_addr).await {
+    let (relay_url, tunnel) = if let Some(relays) = &cfg.share {
+        match tunnel::connect_first(relays, local_addr).await {
             Ok((link, tunnel)) => (Some(format!("{link}#{key}")), Some(tunnel)),
             Err(err) => {
                 let mut message = format!("relay startup failed: {err}");
                 let official = config::DEFAULT_RELAY;
-                let custom = !share
-                    .base
-                    .trim_end_matches('/')
-                    .eq_ignore_ascii_case(official);
+                let custom = !relays.iter().any(|relay| {
+                    relay.base.trim_end_matches('/').eq_ignore_ascii_case(official)
+                });
                 if custom {
                     message.push_str(&format!(
                         ". To retry via the official relay (can read content, 1-hour limit), \
