@@ -8,3 +8,4 @@
 /relay-worker/node_modules
 /relay-worker/.wrangler
 /relay-worker/.dev.vars
+/deploy-local
